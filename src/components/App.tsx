@@ -1,11 +1,13 @@
-import React from 'react';
+import React from "react";
 
-import Root from "components/Root";
+import AppRouter from "routers/Routes"
+import MainNavbar from "components/MainNavbar/MainNavbar";
 
 function App() {
   return (
     <React.StrictMode>
-      <Root />
+      <MainNavbar/>
+      <AppRouter />
     </React.StrictMode>
   );
 }
