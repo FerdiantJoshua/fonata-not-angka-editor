@@ -1,0 +1,176 @@
+"use client"
+
+import { useState } from "react"
+import {
+  Music,
+  File,
+  FileText,
+  Download,
+  Upload,
+  Settings,
+  ChevronDown,
+  Undo2,
+  Redo2,
+  HelpCircle,
+} from "lucide-react"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+
+interface TopBarProps {
+  filename: string
+  onNewFile: () => void
+  onOpenFile: () => void
+  onSaveFile: () => void
+  onExportPdf: () => void
+  onExportMusicXml: () => void
+  onImportMusicXml: () => void
+  onUndo: () => void
+  onRedo: () => void
+  canUndo: boolean
+  canRedo: boolean
+  onShowShortcuts: () => void
+  onOpenSettings: () => void
+}
+
+export function TopBar({
+  filename,
+  onNewFile,
+  onOpenFile,
+  onSaveFile,
+  onExportPdf,
+  onExportMusicXml,
+  onImportMusicXml,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
+  onShowShortcuts,
+  onOpenSettings,
+}: TopBarProps) {
+  return (
+    <header className="flex h-12 items-center justify-between border-b border-border bg-card px-3">
+      {/* Left section: Logo + File menu */}
+      <div className="flex items-center gap-1">
+        {/* Logo */}
+        <div className="flex items-center gap-2 px-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary">
+            <Music className="h-4 w-4 text-primary-foreground" />
+          </div>
+          <span className="text-sm font-semibold tracking-tight">Not Angka</span>
+        </div>
+
+        <div className="mx-2 h-5 w-px bg-border" />
+
+        {/* File Menu */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-sm">
+              File
+              <ChevronDown className="h-3 w-3 opacity-60" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuItem onClick={onNewFile}>
+              <File className="mr-2 h-4 w-4" />
+              New Score
+              <DropdownMenuShortcut>Ctrl+N</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onOpenFile}>
+              <Upload className="mr-2 h-4 w-4" />
+              Open...
+              <DropdownMenuShortcut>Ctrl+O</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={onSaveFile}>
+              <FileText className="mr-2 h-4 w-4" />
+              Save
+              <DropdownMenuShortcut>Ctrl+S</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={onImportMusicXml}>
+              <Upload className="mr-2 h-4 w-4" />
+              Import MusicXML...
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onExportMusicXml}>
+              <Download className="mr-2 h-4 w-4" />
+              Export MusicXML
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {/* Edit Menu */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-sm">
+              Edit
+              <ChevronDown className="h-3 w-3 opacity-60" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-48">
+            <DropdownMenuItem onClick={onUndo} disabled={!canUndo}>
+              <Undo2 className="mr-2 h-4 w-4" />
+              Undo
+              <DropdownMenuShortcut>Ctrl+Z</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onRedo} disabled={!canRedo}>
+              <Redo2 className="mr-2 h-4 w-4" />
+              Redo
+              <DropdownMenuShortcut>Ctrl+Y</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {/* View Menu */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-sm">
+              View
+              <ChevronDown className="h-3 w-3 opacity-60" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-48">
+            <DropdownMenuItem onClick={onShowShortcuts}>
+              <HelpCircle className="mr-2 h-4 w-4" />
+              Keyboard Shortcuts
+              <DropdownMenuShortcut>?</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      {/* Center section: Filename */}
+      <div className="absolute left-1/2 -translate-x-1/2">
+        <span className="text-sm text-muted-foreground">{filename}</span>
+      </div>
+
+      {/* Right section: Export + Settings */}
+      <div className="flex items-center gap-2">
+        <Button
+          variant="default"
+          size="sm"
+          className="h-8 gap-1.5 px-3"
+          onClick={onExportPdf}
+        >
+          <Download className="h-3.5 w-3.5" />
+          Export PDF
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8"
+          onClick={onOpenSettings}
+        >
+          <Settings className="h-4 w-4" />
+          <span className="sr-only">Settings</span>
+        </Button>
+      </div>
+    </header>
+  )
+}

@@ -1,0 +1,169 @@
+"use client"
+
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { ScrollArea } from "@/components/ui/scroll-area"
+
+interface KeyboardShortcutsModalProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+
+interface ShortcutGroup {
+  title: string
+  shortcuts: { keys: string[]; description: string }[]
+}
+
+const shortcutGroups: ShortcutGroup[] = [
+  {
+    title: "Pitch Entry",
+    shortcuts: [
+      { keys: ["1", "–", "7"], description: "Enter note (scale degree)" },
+      { keys: ["0"], description: "Enter rest" },
+      { keys: ["Shift", "↑"], description: "Raise octave (dot above)" },
+      { keys: ["Shift", "↓"], description: "Lower octave (dot below)" },
+      { keys: ["Shift", "S"], description: "Toggle sharp" },
+      { keys: ["Shift", "F"], description: "Toggle flat" },
+      { keys: ["N"], description: "Toggle natural" },
+    ],
+  },
+  {
+    title: "Duration",
+    shortcuts: [
+      { keys: ["Shift", "1"], description: "Whole note" },
+      { keys: ["Shift", "2"], description: "Half note" },
+      { keys: ["Shift", "4"], description: "Quarter note" },
+      { keys: ["Shift", "8"], description: "Eighth note" },
+      { keys: ["Shift", "6"], description: "Sixteenth note" },
+      { keys: ["."], description: "Toggle dotted" },
+      { keys: ["-"], description: "Toggle tie" },
+    ],
+  },
+  {
+    title: "Articulation",
+    shortcuts: [
+      { keys: ["Shift", "A"], description: "Toggle accent" },
+      { keys: ["Shift", "D"], description: "Toggle staccato" },
+      { keys: ["Shift", "E"], description: "Toggle fermata" },
+    ],
+  },
+  {
+    title: "Tuplets",
+    shortcuts: [
+      { keys: ["Ctrl", "3"], description: "Apply/remove triplet on selection" },
+      { keys: ["Ctrl", "5"], description: "Apply/remove quintuplet on selection" },
+    ],
+  },
+  {
+    title: "Slur",
+    shortcuts: [
+      { keys: ["Ctrl", "Shift", "S"], description: "Apply/remove slur on selection" },
+    ],
+  },
+  {
+    title: "Navigation",
+    shortcuts: [
+      { keys: ["←", "→"], description: "Move cursor left/right" },
+      { keys: ["↑", "↓"], description: "Move to voice above/below" },
+      { keys: ["Tab"], description: "Next measure" },
+      { keys: ["Shift", "Tab"], description: "Previous measure" },
+      { keys: ["Shift", "←", "→"], description: "Extend selection" },
+      { keys: ["Ctrl", "A"], description: "Select all in current voice" },
+    ],
+  },
+  {
+    title: "Editing",
+    shortcuts: [
+      { keys: ["Delete"], description: "Delete note, replace with rest" },
+      { keys: ["Ctrl", "Z"], description: "Undo" },
+      { keys: ["Ctrl", "Y"], description: "Redo" },
+      { keys: ["Ctrl", "C"], description: "Copy" },
+      { keys: ["Ctrl", "V"], description: "Paste" },
+      { keys: ["Ctrl", "X"], description: "Cut" },
+      { keys: ["Ctrl", "D"], description: "Duplicate measure" },
+      { keys: ["Ctrl", "Enter"], description: "Insert measure after cursor" },
+      { keys: ["Ctrl", "Backspace"], description: "Delete current measure" },
+      { keys: ["Ctrl", "Shift", "Enter"], description: "Force line break" },
+    ],
+  },
+  {
+    title: "Lyrics",
+    shortcuts: [
+      { keys: ["Ctrl", "L"], description: "Enter lyrics mode" },
+      { keys: ["Space"], description: "Advance to next note (in lyrics mode)" },
+      { keys: ["-"], description: "Syllable break within word" },
+      { keys: ["Enter"], description: "Exit lyrics mode" },
+    ],
+  },
+  {
+    title: "File",
+    shortcuts: [
+      { keys: ["Ctrl", "N"], description: "New score" },
+      { keys: ["Ctrl", "O"], description: "Open file" },
+      { keys: ["Ctrl", "S"], description: "Save file" },
+      { keys: ["?"], description: "Show this help" },
+    ],
+  },
+]
+
+function Kbd({ children }: { children: React.ReactNode }) {
+  return (
+    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-muted px-1.5 text-[10px] font-medium text-muted-foreground">
+      {children}
+    </kbd>
+  )
+}
+
+export function KeyboardShortcutsModal({
+  open,
+  onOpenChange,
+}: KeyboardShortcutsModalProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="text-lg">Keyboard Shortcuts</DialogTitle>
+        </DialogHeader>
+        <ScrollArea className="max-h-[70vh]">
+          <div className="grid grid-cols-2 gap-6 p-1">
+            {shortcutGroups.map((group) => (
+              <div key={group.title} className="flex flex-col gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {group.title}
+                </h3>
+                <div className="flex flex-col gap-1.5">
+                  {group.shortcuts.map((shortcut, i) => (
+                    <div
+                      key={i}
+                      className="flex items-center justify-between gap-4 rounded-md px-2 py-1.5 hover:bg-muted/50"
+                    >
+                      <span className="text-sm text-foreground">
+                        {shortcut.description}
+                      </span>
+                      <div className="flex items-center gap-0.5">
+                        {shortcut.keys.map((key, j) => (
+                          <span key={j} className="flex items-center">
+                            {j > 0 && (
+                              <span className="mx-0.5 text-[10px] text-muted-foreground">
+                                +
+                              </span>
+                            )}
+                            <Kbd>{key}</Kbd>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </ScrollArea>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -1,0 +1,780 @@
+# Not Angka Editor — Product Specification
+
+**Version:** 0.3  
+**Status:** Draft — under review  
+**Last updated:** 2026
+
+---
+
+## Table of Contents
+
+1. [Overview](#1-overview)
+2. [Not Angka Notation — Visual Conventions](#2-not-angka-notation--visual-conventions)
+3. [Feature Specification (v1)](#3-feature-specification-v1)
+4. [Technical Architecture](#4-technical-architecture)
+5. [UI Layout](#5-ui-layout)
+6. [Out of Scope](#6-out-of-scope)
+7. [Open Questions](#7-open-questions)
+8. [Build Milestones](#8-build-milestones)
+
+---
+
+## 1. Overview
+
+### 1.1 Problem Statement
+
+Not angka (solmisasi) is the dominant music notation system used in Indonesian choral, school, and folk music contexts. Despite its widespread use, there is no adequate digital tool to write it:
+
+- **Parnumation (Word macro):** functional but extremely tedious, slow, error-prone, and requires Microsoft Word.
+- **LilyPond + solmisasi-lily:** produces high-quality output but requires coding knowledge and significant cognitive overhead.
+- **Solmisasi Android app:** unmaintained, Android-only, ugly UI, no MusicXML support.
+- **JianPu editors (Chinese market):** closest in spirit, but Mac/iOS-only, expensive, and not adapted to Indonesian conventions.
+- **MuseScore Jianpu plugin:** overlays numbers on top of staff notation — not a native not angka experience.
+
+No existing tool offers a keyboard-first, native not angka editing experience in a maintained, cross-platform web app with MusicXML interoperability.
+
+### 1.2 Visual Reference
+
+The target output quality is based on scores produced with Parnumation + Microsoft Word (reference images provided). The app must match or exceed this quality, with specific improvements:
+
+- **Slur curves:** smoother and better proportioned (Parnumation's slurs are thick and angular).
+- **Vertical spacing:** sufficient room above each voice row for dynamics and key-change annotations.
+- **Duration overlines:** clean, consistent weight, properly grouped by beat.
+- **Overall:** print-ready output without any manual adjustment.
+
+### 1.3 Target Users
+
+| User type | Primary workflow | Key needs |
+|---|---|---|
+| Choir director / music teacher | Transcribing or creating scores to distribute to singers | Fast input, clean printable output, SATB layout, lyrics |
+| Arranger / composer | Creating multi-voice arrangements from scratch | Fluid editing, voice management, MusicXML export |
+| Music student / hobbyist | Writing simple melodies or studying existing scores | Low barrier to entry, playback, single-voice simplicity |
+
+### 1.4 Design Principles
+
+1. **Not angka first.** The mental model is always numbers (1–7), never staff positions. Staff notation is never shown to the user.
+2. **Keyboard-first.** Every note-entry action has a keyboard shortcut. Mouse is optional, never required for note entry.
+3. **What you see is what you print.** The canvas is a live preview of the exact PDF output.
+4. **Automatic layout.** The app handles line breaks, measure spacing, voice alignment, and overline grouping. The user never places anything manually except where they explicitly want to override.
+5. **Interoperable.** MusicXML is the interchange format. All data round-trips cleanly to/from MusicXML — no proprietary extensions needed for core music data.
+6. **No account required.** Works offline. Auto-saves to localStorage. Files saved to disk.
+
+---
+
+## 2. Not Angka Notation — Visual Conventions
+
+This section defines every visual element the renderer must produce, derived from the reference scores. These are the ground truth for rendering decisions.
+
+### 2.1 Pitch
+
+| Element | Visual convention |
+|---|---|
+| Scale degrees | Numerals 1–7 in upright roman style. Consistent size. |
+| Rest | `0` (zero), same size as note numerals. |
+| Octave above | Small dot above the numeral. Stack dots for multiple octaves up. |
+| Octave below | Small dot below the numeral. Stack dots for multiple octaves down. |
+| Sharp | Raised `#` symbol immediately after the numeral, smaller than the numeral. |
+| Flat | Raised `b` symbol immediately after the numeral, smaller than the numeral. |
+| Natural | Raised `♮` symbol, cancels a previous accidental within a measure. |
+
+### 2.2 Duration — Overlines
+
+Duration is indicated by **overlines** (lines drawn above the numeral). This matches the reference scores and is the correct Indonesian not angka convention.
+
+| Duration | Visual convention |
+|---|---|
+| Whole note | Numeral with no line. Occupies a full measure in 4/4. |
+| Half note | Numeral with no line. Occupies two beats. |
+| Quarter note | Numeral with no line. The default duration. |
+| Eighth note | Numeral with **one overline**. |
+| Sixteenth note | Numeral with **two overlines** stacked above. |
+| Dotted note | Numeral followed by a small raised dot to the right (adds half the base duration). |
+
+#### 2.2.1 Beam Grouping Algorithm
+
+Consecutive overlined notes are visually grouped by **beat boundary** into beam groups. Each beat gets its own continuous overline segment. A new beam group starts at each beat.
+
+- In **4/4**, eight eighth notes form **four pairs** of beams (beats 1+2+3+4), not one continuous overline.
+- In **3/4**, six eighth notes form **three pairs**.
+- In **6/8**, six eighth notes form **two groups of three**.
+
+Mixed durations within a beat (e.g. dotted eighth + sixteenth) use **partial secondary overlines**: the full-beat primary overline spans both notes; the secondary overline (for the sixteenth) is shorter, covering only the sixteenth note. This matches the reference score patterns exactly.
+
+> **Dedicated algorithm spec needed.** The beam grouping logic is a core rendering challenge and must be specified in detail before implementation. See [Open Questions §7.6](#76-overline-rendering-for-mixed-durations).
+
+#### 2.2.2 Tied Notes
+
+A **tie** connects two notes of the same pitch, indicating the second is not re-attacked — the duration is simply extended. Rendered as a thin curved arc between the two noteheads, spanning across a barline or within a measure.
+
+- Ties are stored in the data model as `tied: true` on the first note.
+- In MusicXML: `<tie type="start"/>` on the first note, `<tie type="stop"/>` on the second, with matching `<tied>` in `<notations>`.
+
+### 2.3 Slur
+
+A slur connects a sequence of two or more notes, indicating legato (smooth, connected) performance. Unlike a tie, both notes are fully attacked.
+
+- Rendered as a thin, smooth Bézier arc spanning from the first to the last note of the slurred group.
+- Arc drawn **above** the notes by default.
+- Slur arcs must be **thinner and smoother** than Parnumation's output.
+- In MusicXML: `<slur type="start" number="1"/>` on the first note's `<notations>`, `<slur type="stop" number="1"/>` on the last note's `<notations>`. Multiple simultaneous slurs use different `number` attributes.
+- Bézier control points are computed by the renderer — not stored in the data model. On MusicXML export, the renderer's computed Bézier values are written into the `bezier-x`/`bezier-y` attributes for fidelity.
+
+### 2.4 Score Structure
+
+| Element | Visual convention |
+|---|---|
+| Barline | Vertical bar `\|` separating measures. Spans all voice rows. |
+| Double barline | `\|\|` at section boundaries. |
+| Final barline | Thin + thick bar at the very end. |
+| Repeat open | `\|:` at start of repeated section. |
+| Repeat close | `:\|` at end. |
+| Time signature | Fraction (e.g. `4/4`, `3/4`, `6/8`) at score start; repeated inline when a time change occurs (e.g. a single `5/4` measure within a `4/4` score, as in the Bagimu Negeri reference). |
+| Key / tonal center | `Do = C` style in the score header. Inline key changes written as `(Do=E)` or `Do=Ab` above the measure where the change occurs. |
+| Modulation cue | `[1=7]` style annotation (seen in Rayuan Pulau Kelapa) indicating a transposition relationship for performers. Stored as a text annotation — no structural effect on pitch data. |
+| Tempo marking | Text above the first measure, e.g. `Tenderly (♩= c. 88)` or `Driving (♩= ca.138)`. |
+| Bar number | Displayed in a small **bordered box** at the left of each system row, showing the first measure number in that row. Matches reference style (boxed `1`, `5`, `9`, etc.). |
+| Section labels | Text above a row, e.g. `Intro`, `SA` (soprano-alto unison), `Dsc.` (descant). Smaller font, rendered above the voice label. |
+
+### 2.5 Articulation & Expression
+
+| Element | Visual convention |
+|---|---|
+| Accent (`>`) | Accent mark `>` above the note. |
+| Staccato | Small dot above the note (distinct from the octave dot — different position and size). |
+| Fermata | Pause symbol (arc + dot) above the note. |
+| Dynamics | Text above the voice row: `p`, `mp`, `mf`, `f`, `ff`, `pp`, `sfz`. Italicized. Horizontally positioned at the note where the dynamic begins. |
+| Cresc. / decresc. | Text annotation `cresc.` or `decresc.` above the row (v1). Hairpin graphics (< >) are a v2 feature. |
+| `unis.` | Text label above the row indicating unison between voices. |
+
+### 2.6 Multi-voice Layout
+
+**v1 ships with Mode A only.** Mode B (two voices per row) is deferred to v2.
+
+#### Mode A — One row per voice (v1)
+
+Each voice (S, A, T, B, Dsc., or custom) occupies its own horizontal row. Barlines are vertically aligned across all voices. Voice label appears at the left margin of each row. Each row has its own dynamics zone above it.
+
+**Lyrics in multi-voice Mode A:**  
+When Soprano and Alto share the same lyrics (common in SATB choral), lyrics are written **only under Alto**. When Tenor and Bass share lyrics, written **only under Bass**. When lyrics differ between voices, each voice gets its own lyric row. This matches the reference score convention.
+
+#### Mode B — Two voices per row (v2)
+
+Upper pair (S+A) shares one row; lower pair (T+B) shares the second. Deferred — not in v1 scope.
+
+### 2.7 Rest Grouping
+
+In intro, interlude, and ending sections, a voice may have many consecutive empty measures. The user can manually select a range of empty measures and **collapse** them into a multi-measure rest block.
+
+- Visual: a horizontal thick bar spanning the measures, with the measure count written above.
+- The user opts in manually — the app does not auto-collapse or suggest collapsing.
+- The collapsed state is a display preference stored in `.notangka`. On MusicXML export, the individual rest measures are written out normally (MusicXML has its own multi-measure rest element: `<measure-rest/>`).
+
+---
+
+## 3. Feature Specification (v1)
+
+### 3.1 Score Setup
+
+When creating a new score, a setup panel collects:
+
+| Field | Details |
+|---|---|
+| Title | Free text |
+| Subtitle / note | Free text, optional (e.g. `versi 2025`) |
+| Composer | Free text, optional |
+| Arranger | Free text, optional (displayed as e.g. `SATB by FERDIANT J. M.`) |
+| Key (`Do = ?`) | Dropdown: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B |
+| Time signature | Dropdown: 2/4, 3/4, 4/4, 6/8, or custom |
+| Tempo | BPM number + optional text label (Tenderly, Andante, Driving, etc.) |
+| Number of voices | 1–5. Voice names editable (defaults: S, A, T, B, Dsc.) |
+| Initial bar count | Number of measures to create. Freely adjustable after setup. |
+
+### 3.2 Note Input — Philosophy
+
+Note input is keyboard-first. A **cursor** (highlighted cell) shows the active input position. **Duration mode is sticky** — once a duration is selected, all subsequent notes use that duration until changed. This matches the feel of handwriting: decide the rhythm mode, then write the pitches.
+
+> The currently active duration is **always visible** in the toolbar as a highlighted button. The user should never be unsure what duration they are entering.
+
+### 3.3 Keyboard Shortcuts — Pitch
+
+| Key | Action |
+|---|---|
+| `1` – `7` | Enter note at cursor (scale degree) |
+| `0` | Enter rest |
+| `← →` | Move cursor left / right by one note |
+| `↑ ↓` | Move cursor to voice above / below (multi-voice mode) |
+| `Shift+↑` | Raise octave (add dot above) |
+| `Shift+↓` | Lower octave (add dot below) |
+| `Shift+S` | Toggle sharp on selected note |
+| `Shift+F` | Toggle flat on selected note |
+| `N` | Toggle natural (remove accidental) |
+| `Delete` / `Backspace` | Delete note at cursor, replace with rest |
+
+### 3.4 Keyboard Shortcuts — Duration
+
+Duration shortcuts use a **number-based mnemonic**: the number represents the denominator of the note value fraction (e.g. `4` = quarter note = 1/4).
+
+| Key | Duration | Note value |
+|---|---|---|
+| `Shift+1` | Whole note | 1/1 |
+| `Shift+2` | Half note | 1/2 |
+| `Shift+4` | Quarter note (default) | 1/4 |
+| `Shift+8` | Eighth note | 1/8 |
+| `Shift+6` | Sixteenth note | 1/16 (`6` chosen as `Shift+16` is impractical) |
+| `.` (period) | Toggle dot | Adds half the base duration |
+| `-` (minus) | Toggle tie | Creates curved arc to next note |
+
+### 3.5 Keyboard Shortcuts — Tuplets
+
+Tuplet input is **selection-first**: enter the notes at nominal duration first, then select them and apply the tuplet modifier. The app adjusts playback duration to fit the tuplet ratio and renders the bracket + number above the group.
+
+| Key | Action |
+|---|---|
+| `Ctrl+3` | Apply / remove **triplet** (3 in the space of 2) on selected notes |
+| `Ctrl+5` | Apply / remove **quintuplet** (5 in the space of 4) on selected notes |
+
+The tuplet bracket and numeral are rendered above the overline of the group.
+
+### 3.6 Keyboard Shortcuts — Articulation
+
+| Key | Action |
+|---|---|
+| `Shift+A` | Toggle accent (`>`) on selected note |
+| `Shift+D` | Toggle staccato on selected note |
+| `Shift+E` | Toggle fermata on selected note |
+
+### 3.7 Slur Input
+
+A slur connects two or more notes. Input is **selection-first**:
+
+**Keyboard:**
+1. Move cursor to the first note.
+2. Hold `Shift` and press `→` to extend the selection across multiple notes.
+3. Press `Ctrl+Shift+S` to apply the slur to the selection.
+
+**Mouse:**
+1. Click the first note.
+2. `Shift+Click` the last note to create a range selection.
+3. Click the Slur button in the toolbar or press `Ctrl+Shift+S`.
+
+To **remove** a slur: select any note within it and press `Ctrl+Shift+S` again (toggle off), or click the slur arc and press `Delete`.
+
+> **Ties vs. slurs:** Ties connect two notes of the **same pitch** across a barline (stored on the Note as `tied: true`). Slurs connect 2+ notes of **any pitch** (stored as a separate `Slur` object). Both render as arcs but must be visually distinct — ties are shorter, same-pitch, and span barlines; slurs are graceful multi-note arcs.
+
+### 3.8 Keyboard Shortcuts — Navigation & Editing
+
+| Key | Action |
+|---|---|
+| `Tab` | Move cursor to first note of next measure |
+| `Shift+Tab` | Move cursor to first note of previous measure |
+| `Ctrl+Z` | Undo |
+| `Ctrl+Shift+Z` / `Ctrl+Y` | Redo |
+| `Ctrl+C` / `V` / `X` | Copy / paste / cut selected notes |
+| `Shift+←` / `→` | Extend selection left/right |
+| `Ctrl+A` | Select all notes in current voice |
+| `Ctrl+D` | Duplicate current measure |
+| `Ctrl+Enter` | Insert new measure after cursor |
+| `Ctrl+Backspace` | Delete current measure (confirmation if not empty) |
+| `Ctrl+Shift+Enter` | Force line break before current measure |
+| `Ctrl+L` | Enter lyrics input mode for current note |
+| `Escape` | Exit note input mode → selection mode |
+| `Enter` / `I` | Enter note input mode from selection mode |
+| `Space` | Play / pause (when not in note input or lyrics mode) |
+| `?` | Show keyboard shortcut reference overlay |
+
+### 3.9 Toolbar — Visual State
+
+The toolbar is always visible below the top bar and provides mouse-accessible equivalents for all key actions.
+
+#### Duration mode strip (always visible)
+
+A row of **clickable square buttons** for each duration. The active duration is highlighted. Clicking is equivalent to the keyboard shortcut.
+
+| Button | Label |
+|---|---|
+| Whole | `𝅝` or `1` |
+| Half | `𝅗` or `2` |
+| Quarter | `♩` or `4` |
+| Eighth | `♪` or `8` |
+| Sixteenth | `𝅘𝅥𝅯` or `16` |
+| Dot modifier | `•` — toggles dotted |
+| Tie modifier | `⌢` — toggles tie |
+
+#### Pitch modifier buttons
+
+`↑` (octave up), `↓` (octave down), `#` (sharp), `b` (flat), `♮` (natural). Each acts on the selected note.
+
+#### Articulation buttons
+
+`>` (accent), `·` (staccato), `𝄐` (fermata). Available in the toolbar, collapsed into an overflow section if space is tight.
+
+#### Slur button
+
+Arc icon (`⌢`). Applies a slur to the current selection.
+
+### 3.10 Lyrics Input
+
+| Key | Action |
+|---|---|
+| `Ctrl+L` | Activate lyrics mode for selected note |
+| `Space` | Advance to next note (one syllable per note) |
+| `-` | Syllable break within a word (draws a dash connector) |
+| `_` | Melisma extender (draws a horizontal line under subsequent notes) |
+| `Enter` / `Escape` | Exit lyrics mode |
+
+Multiple lyric lines (verse 1, verse 2) are supported — user adds rows in Voice Settings.
+
+**Automatic spacing:** measure width expands when lyrics are long, preventing syllable overlap.
+
+**Multi-voice lyrics:** In SATB Mode A, when S and A share the same text, lyrics are written **only under Alto**; T and B share text written **only under Bass**. Each voice can be independently configured for this in Voice Settings.
+
+### 3.11 Dynamics & Text Annotations
+
+Annotations float above the voice row at a specific horizontal position.
+
+- **Placing:** click the annotation zone above a voice row at the desired horizontal position, then select the annotation type from a context menu or toolbar.
+- **Dynamic palette:** `pp`, `p`, `mp`, `mf`, `f`, `ff`, `sfz` — clickable buttons.
+- **Text annotations:** `cresc.`, `decresc.`, `a tempo`, `rit.`, `unis.`, `div.`, free text — entered via a text field.
+- **Repositioning:** drag horizontally within the annotation zone.
+- **Deleting:** select and press `Delete`.
+- **Key change:** `Ctrl+K` at a measure opens a dialog to set an inline key change (`Do=X`). Rendered above the measure.
+- **Modulation cue:** `[1=7]` style — entered as free text annotation, no structural effect.
+
+### 3.12 Bar Numbers
+
+- Displayed in a small **bordered box** at the left of each system row.
+- Bar 1 is always labeled; subsequent rows show their starting measure number.
+- Auto-updates when measures are inserted or deleted.
+- Toggleable in Print Settings (on by default).
+
+### 3.13 Layout Control
+
+#### Default: auto-layout
+
+The layout engine arranges measures into rows automatically. User sets a **target measures per row** (default: 4, options: 2–8 or custom). The engine tries to fit that many measures per row, expanding spacing as needed for lyrics.
+
+#### Manual line break
+
+`Ctrl+Shift+Enter` forces a line break **before** the current measure. Useful when phrase boundaries don't align with the default measure count.
+
+- Stored as `<print new-system="yes"/>` in MusicXML — **fully supported, no extension needed**.
+- Shown as a small marker icon on the measure; click to remove.
+
+#### Measures per row
+
+Global setting in Score Settings panel. Can also be overridden per-row by using manual line breaks.
+
+### 3.14 Multi-voice Editing
+
+- The active voice row is highlighted with a colored left border.
+- `↑` / `↓` moves between voice rows in note input mode.
+- Each voice is independently editable.
+- **Measure validation:** if a measure does not sum to the correct duration for the time signature, it is flagged with an orange border. Incomplete measures are valid during editing but flagged.
+- Barlines are always vertically aligned across all voices.
+
+### 3.15 Collapsed Multi-rest
+
+- The user **manually** selects a range of empty measures (all rests) and collapses them via right-click → "Collapse to multi-rest".
+- Visual: a thick horizontal bar spanning the collapsed measures, with the measure count above.
+- To expand: right-click the collapsed block → "Expand".
+- MusicXML export: individual rest measures are written normally (or using `<measure-rest/>`).
+
+### 3.16 Audio Playback (v2)
+
+> **Playback is deferred to v2.** v1 ships without audio. The data model fully supports it.
+
+v2 features:
+- Playback powered by Tone.js with a sampled piano soundfont.
+- `Space` toggles Play/Pause.
+- Playback cursor moves through the score.
+- Voice mute/solo in the bottom bar.
+- Tempo override for playback.
+- Loop range selection.
+
+### 3.17 Full Playback (v3)
+
+> **Full playback is v3.** This means instrument assignment per voice, dynamics affecting playback volume, tempo changes, and possibly MIDI export.
+
+### 3.18 Save & File Management
+
+Following the draw.io model: **autosave to localStorage + explicit save to local file**.
+
+| Mechanism | Behaviour |
+|---|---|
+| Auto-save (localStorage) | Score saved every 30s and on every significant edit. Survives browser refresh without user action. |
+| Save to file (`Ctrl+S`) | Exports `.notangka` file (JSON) to disk. |
+| Open file (`Ctrl+O`) | Loads `.notangka` or MusicXML (`.xml` / `.mxl`) from disk. |
+| New score (`Ctrl+N`) | Opens setup panel. Prompts to save if unsaved changes. |
+| Recent files | File names + timestamps stored in localStorage. Re-opening requires user to locate the file (browser security). |
+
+> **`.notangka` format** is JSON storing: score metadata (with `version` field for migrations), all notes in not angka terms (scale degree + octave, not absolute pitch), lyrics, slurs, annotations, layout preferences (manual line breaks, voice label names, collapsed rests, layout mode). MusicXML is always **derived** from it, never the reverse.
+
+### 3.19 MusicXML Import / Export
+
+#### Export
+
+- File → Export → MusicXML generates a standard **MusicXML 4.0** file.
+- All voices, notes, durations, lyrics, dynamics, slurs, ties, and key/time signatures are exported.
+- Manual line breaks → `<print new-system="yes"/>`.
+- Slurs → `<slur type="start/stop" number="N"/>` with computed Bézier values.
+- Ties → `<tie type="start/stop"/>` + `<tied type="start/stop"/>`.
+- Beam grouping → `<beam>` elements derived algorithmically from duration data.
+- Voice label names and layout mode (Mode A/B) → stored in a minimal custom extension namespace (the only non-standard data).
+- Compatible with MuseScore, Sibelius, Finale, Flat.io.
+
+#### Import
+
+- File → Import → MusicXML converts absolute pitch (C4, D4…) to scale degrees (1, 2…) relative to the detected key.
+- If no key is present in the file, the app prompts the user to specify it.
+- Up to 5 voices (parts) supported in v1.
+- Lyrics, slurs, ties, dynamics, and tempo imported where present.
+- A **conversion report** is shown for unsupported or ambiguous elements.
+
+### 3.20 PDF Export
+
+- File → Export → PDF renders the score to a print-ready PDF.
+- **v1:** Browser Print API with a print-specific CSS stylesheet. The score SVG renders identically in print mode.
+- **Architecture note:** The rendering layer is kept **decoupled from the print mechanism** from the start — the SVG renderer produces a self-contained SVG document that can be passed to any output pipeline. This makes it straightforward to add a PDF library (jsPDF, PDFKit) or a server-side Puppeteer pipeline in v2 without restructuring the renderer.
+- Print settings (v1): page size (A4/Letter/A3), margins, font size, measures per row override, bar numbers on/off.
+
+---
+
+## 4. Technical Architecture
+
+### 4.1 Tech Stack
+
+| Layer | Choice & Rationale |
+|---|---|
+| Framework | React 19 + Vite. SPA — no SSR needed. Vite for fast dev loop and trivial static deployment (GitHub Pages, Cloudflare Pages, Netlify — free tier). |
+| Language | TypeScript throughout. Rich typed data model prevents runtime bugs in pitch conversion and MusicXML serialization. |
+| State management | Zustand + zundo middleware. Lightweight, middleware-friendly. zundo handles undo/redo with configurable depth (100 steps). |
+| Score rendering | **Custom SVG renderer.** Not OSMD — OSMD is a display library for staff notation. A custom renderer gives full control over overline grouping, slur curves, cursor positioning, hit-testing, and selection. |
+| Audio playback | Tone.js + Soundfont-Player (sampled piano). — **v2.** |
+| MusicXML handling | `musicxml-interfaces` (TypeScript types) + `fast-xml-parser` for reading. Hand-written serializer for writing (deterministic, compact, auditable). |
+| PDF export | Browser Print API + print CSS (v1). Decoupled SVG renderer allows jsPDF / Puppeteer as a drop-in v2 upgrade. |
+| Styling | Tailwind CSS for UI shell. Plain CSS / inline SVG styles for the score canvas. |
+| Deployment | Static files on Cloudflare Pages or GitHub Pages. No backend required for v1 or v2. |
+
+### 4.2 Typography / Font
+
+The rendered not angka numerals must be clear, unambiguous, and consistent in weight. The font is applied to the SVG text elements in the score canvas.
+
+#### Recommended fonts (in priority order)
+
+| Font | Notes |
+|---|---|
+| **Cambria Math** | Available on Windows/macOS, has strong numeral rendering, works well at small sizes. Good starting point. |
+| **Adobe Caslon Pro** | Classic, elegant, very readable numerals. Available via Adobe Fonts (license required). |
+| **EB Garamond** | Open-source, available via Google Fonts, very close to classical engraving aesthetics. Strong candidate for the default web font. |
+| **Libre Baskerville** | Open-source Google Font, clean and legible numerals, good at small sizes. |
+| **Lora** | Open-source Google Font, serif with distinctive but readable numerals. |
+
+> **Recommendation:** Start with **EB Garamond** loaded via Google Fonts (free, open-source, no license concerns, closest to the printed not angka aesthetic). Provide a CSS variable (`--score-font`) so it can be swapped easily during development. Test Cambria Math as a system font fallback for offline use.
+
+> **Special characters:** Octave dots, sharp/flat symbols, and accents are rendered as SVG elements (circles, text glyphs, path shapes), not as font characters. Only the numerals 0–7 and lyric text use the score font.
+
+### 4.3 Data Model
+
+The `Score` object is the root. Everything derives from it. Serialized to `.notangka` (JSON) and converted to MusicXML 4.0 on export.
+
+#### Score
+
+```typescript
+interface Score {
+  id: string;                        // UUID
+  version: string;                   // .notangka format version, e.g. "1.0"
+  title: string;
+  subtitle: string | null;
+  composer: string | null;
+  arranger: string | null;
+  key: string;                       // tonic, e.g. "C", "Eb", "Bb"
+  timeSignature: { numerator: number; denominator: number };
+  tempo: { bpm: number; label: string | null };
+  voices: Voice[];                   // ordered, 1–5
+  layoutMode: "onePerRow";           // v1 only; "twoPerRow" reserved for v2
+  measuresPerRow: number;            // default auto-layout target (default: 4)
+  lineBreaks: Set<number>;           // measure indices where a forced line break occurs before that measure
+  slurs: Slur[];                     // all slur spans across all voices
+  annotations: Annotation[];         // dynamics, text labels, key changes, modulation cues
+  createdAt: string;                 // ISO timestamp
+  updatedAt: string;
+}
+```
+
+#### Voice
+
+```typescript
+interface Voice {
+  id: string;
+  name: string;                      // e.g. "S", "A", "T", "B", "Dsc."
+  measures: Measure[];
+  lyricLines: LyricLine[];           // one per verse, default one empty line
+  sharedLyricsWith: string | null;   // voice ID of the voice whose lyrics are displayed for this voice
+                                     // if set, this voice has no lyric rows of its own
+}
+```
+
+#### Measure
+
+```typescript
+interface Measure {
+  index: number;                     // 0-based
+  notes: Note[];
+  barlineEnd: "normal" | "double" | "final" | "repeatOpen" | "repeatClose";
+  timeSignatureChange: { numerator: number; denominator: number } | null;
+  keyChange: string | null;          // new key at this measure, e.g. "E"
+  collapsed: boolean;                // part of a collapsed multi-rest block
+  collapseGroupSize: number | null;  // if first of a collapsed group: how many measures
+}
+```
+
+#### Note
+
+```typescript
+interface Note {
+  id: string;                        // UUID, stable across edits
+  type: "note" | "rest";
+  degree: 1 | 2 | 3 | 4 | 5 | 6 | 7 | null;   // null for rest
+  octave: number;                    // 0 = reference, +1 = one dot above, -1 = one dot below
+  accidental: "sharp" | "flat" | "natural" | null;
+  duration: "whole" | "half" | "quarter" | "eighth" | "sixteenth";
+  dotted: boolean;
+  tied: boolean;                     // this note is tied to the next (curved arc rendered between them)
+  tuplet: {
+    type: "triplet" | "quintuplet";
+    position: "start" | "middle" | "end";
+  } | null;
+  accent: boolean;
+  staccato: boolean;
+  fermata: boolean;
+}
+```
+
+#### Slur
+
+```typescript
+interface Slur {
+  id: string;
+  voiceId: string;
+  startNoteId: string;
+  endNoteId: string;
+  direction: "above" | "below";      // default "above"
+}
+```
+
+#### Annotation
+
+```typescript
+interface Annotation {
+  id: string;
+  voiceId: string | null;            // which voice row it appears above; null = above all voices
+  measureIndex: number;              // horizontal anchor
+  noteId: string | null;            // precise horizontal anchor within the measure
+  type: "dynamic" | "text" | "keyChange" | "modulationCue" | "tempoChange";
+  value: string;                     // e.g. "mf", "cresc.", "Do=E", "[1=7]", "a tempo"
+  italic: boolean;
+}
+```
+
+#### LyricLine & Syllable
+
+```typescript
+interface LyricLine {
+  verseNumber: number;               // 1-based
+  syllables: Map<string, Syllable>;  // noteId → Syllable
+}
+
+interface Syllable {
+  text: string;
+  connector: "hyphen" | "extend" | "none";
+}
+```
+
+### 4.4 MusicXML Round-trip Fidelity
+
+All core music data maps to standard MusicXML 4.0 with **no custom extensions needed**, except for two app-specific display preferences.
+
+| Data | MusicXML mapping | Notes |
+|---|---|---|
+| Notes (pitch as scale degree + octave) | `<pitch><step><alter><octave>` | Converted from scale degree + key on export; back on import |
+| Rests | `<rest/>` | Standard |
+| Durations | `<type>` + `<duration>` + `<dot>` | Standard |
+| Ties | `<tie type="start/stop"/>` + `<tied>` in `<notations>` | Standard |
+| Slurs | `<slur type="start/stop" number="N"/>` in `<notations>` | Standard; Bézier values computed on export |
+| Beam grouping | `<beam number="1">begin/continue/end</beam>` | Derived algorithmically from duration data on export; not stored |
+| Lyrics | `<lyric>` with `<syllabic>`, `<text>`, `<extend>` | Standard |
+| Dynamics | `<dynamics>` in `<direction>` | Standard |
+| Text annotations | `<words>` in `<direction>` | Standard |
+| Key changes | `<key>` in `<attributes>` | Standard |
+| Time sig changes | `<time>` in `<attributes>` | Standard |
+| Tempo | `<metronome>` + `<words>` in `<direction>` | Standard |
+| Accents, staccato, fermata | `<accent>`, `<staccato>`, `<fermata>` in `<notations>` | Standard |
+| Tuplets | `<time-modification>` + `<tuplet>` in `<notations>` | Standard |
+| Forced line breaks | `<print new-system="yes"/>` | Standard |
+| Bar numbers | Derived from measure ordering | Standard (not stored separately) |
+| Collapsed multi-rest | `<measure-rest/>` or individual rest measures | Standard |
+| **Voice label names** | **Custom extension** | e.g. `<part-name>` is standard but display formatting is app-specific |
+| **Layout mode (A/B)** | **Custom extension** | No MusicXML equivalent for this display preference |
+
+> The custom extension namespace covers only two display preferences. All music data is 100% standard MusicXML.
+
+### 4.5 Rendering Architecture
+
+The renderer is a **pure function**: `Score + LayoutPlan → SVG`. Called on every state change (debounced ~16ms).
+
+**Rendering passes (in order):**
+
+1. **Layout engine** — computes measure widths (base + expansion for lyrics), determines row breaks (respecting forced breaks and the measures-per-row target), assigns each measure to a row and horizontal position. Output: `LayoutPlan`.
+
+2. **Note renderer** — for each note: renders the numeral, octave dots, accidental, and articulation marks (accent, staccato, fermata). Does not draw overlines yet.
+
+3. **Overline renderer (beam grouping)** — a separate pass after note rendering, because it needs final x-positions of all notes. Groups notes by beat boundary. Draws continuous overline segments per beam group. Handles double overlines for sixteenth notes, partial secondary overlines for mixed-duration beats. See [§7.6](#76-overline-rendering-for-mixed-durations).
+
+4. **Tie / slur renderer** — draws curved Bézier arcs for ties and slurs using computed note positions. Arc control points are computed to avoid colliding with overlines. Slur arcs are longer and more graceful than tie arcs.
+
+5. **Annotation renderer** — places dynamic marks, key change labels, and text annotations at anchored positions above the appropriate voice row. Handles horizontal overlap resolution (offset annotations that would collide).
+
+6. **Lyric renderer** — places syllable text below note positions. Draws hyphen connectors and melisma extender lines.
+
+7. **Cursor overlay** — a separate SVG layer above the score showing the selection cursor and active input position. Redrawn independently from the score for performance.
+
+**Hit testing:** each rendered note element tracks its bounding box so mouse clicks can resolve to a specific note / voice / measure position.
+
+### 4.6 State Management & Undo/Redo
+
+- **Zustand store** holds:
+  - `score: Score` — the source of truth
+  - `editorState` — cursor position, active voice, input mode, selection range, active duration mode
+  - `uiState` — panel visibility, playback state (v2), settings
+- All score mutations go through **typed action creators** — no direct state mutation.
+- **zundo** snapshots `score` before each action. Undo limit: 100 steps.
+- Score state persisted to localStorage on every change, debounced 2s.
+
+---
+
+## 5. UI Layout
+
+### 5.1 Application Shell — 6 Zones
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│ Top bar: logo | filename | File Edit View menus | Export | ⚙     │
+├─────────────────────────────────────────────────────────────────┤
+│ Toolbar: [1][2][4][8][16][•][⌢] | ↑↓ #b♮ | >·𝄐 | slur        │
+├──────────────────┬──────────────────────────┬───────────────────┤
+│ Left panel       │                          │ Right panel       │
+│ Voice list:      │   Score canvas (SVG)     │ Context:          │
+│ [S] [A] [T] [B]  │   Scrollable vertically  │ Note properties   │
+│ + Add voice      │                          │ or Score settings │
+│ (collapsible)    │                          │ (collapsible)     │
+├──────────────────┴──────────────────────────┴───────────────────┤
+│ Bottom bar: ▶ ■ | tempo | [S][A][T][B] mute/solo  (v2)         │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### 5.2 Score Canvas — Interaction
+
+- **Single click** on a note: move cursor, enter selection mode.
+- **Double click** on a note: enter note input mode at that position.
+- **Click on empty measure space:** enter note input mode there.
+- **Click in annotation zone** (above voice row): place an annotation.
+- **Right-click:** context menu (insert measure, delete measure, collapse rests, force line break, etc.).
+
+### 5.3 Keyboard Shortcut Reference
+
+Pressing `?` opens a modal overlay with all shortcuts organized by category.
+
+---
+
+## 6. Out of Scope
+
+| Feature | Rationale |
+|---|---|
+| Mode B (two voices per row) | v2. Deferred to simplify v1 renderer. |
+| Audio playback | v2. |
+| Full playback (instruments, dynamics affecting audio, MIDI export) | v3. |
+| User accounts / cloud sync | Significant backend complexity. Post-PMF. |
+| Hairpin crescendo/decrescendo graphics | Text-only (`cresc.`, `decresc.`) is standard in reference scores. v2. |
+| Real-time collaboration | Requires backend. |
+| Mobile / touch input | Keyboard-first model is desktop-centric. Post v1. |
+| MIDI import | MusicXML import is richer (includes key, lyrics). |
+| Transposition tool | Useful but not blocking for v1. |
+| PWA / installable app | v2. Low effort, high perceived value — worth revisiting after v1 ships. |
+| Plugin / extension system | Over-engineering for v1. |
+| Guitar tabs / other notation | Out of scope. |
+
+---
+
+## 7. Open Questions
+
+### 7.1 Sharp shortcut conflict (resolved)
+`Shift+S` = sharp, `Shift+F` = flat. `Ctrl+3` = triplet, `Ctrl+5` = quintuplet. **No conflict.** ✅
+
+### 7.2 PDF rendering approach (resolved)
+v1: Browser Print API + print CSS. Architecture keeps the SVG renderer decoupled so a PDF library can be added in v2 without restructuring. ✅
+
+### 7.3 Font choice (resolved)
+Start with **EB Garamond** (Google Fonts, open-source) as default. Cambria Math as system font fallback. Font exposed as CSS variable for easy swapping. ✅
+
+### 7.4 MusicXML round-trip (resolved)
+All core music data maps to standard MusicXML 4.0. Custom extension namespace needed only for: voice label names and layout mode (A/B). ✅
+
+### 7.5 `.notangka` format versioning
+The `version` field on `Score` is the version of the `.notangka` JSON schema. A migration module runs on file load: if the file's version is older than the current app version, it applies a sequence of migration functions (one per version delta) to upgrade the data. This must be designed before v1 ships to avoid orphaned files.
+
+> **Decision needed:** Define the initial version string convention (e.g. `"1.0"`) and the migration module interface before implementation.
+
+### 7.6 Overline rendering for mixed durations
+The beam grouping algorithm for mixed-duration beats (e.g. dotted eighth + sixteenth within one beat) requires a dedicated specification. The reference scores show this pattern frequently. The algorithm must handle:
+- Primary overline spanning all notes in the beat group
+- Secondary overline (partial) covering only the shorter notes
+- Three-overline stacking (thirty-second notes — probably not needed for v1 but should be designed for)
+- Interaction with tuplet brackets above the overlines
+
+> **Action required:** Write a dedicated algorithm spec for the overline renderer before implementation of M1.
+
+### 7.7 Collapsed multi-rest MusicXML
+When exporting a collapsed multi-rest block, should we emit `<measure-rest/>` elements (compact) or individual rest-filled measures (verbose)? Individual measures are safer for import compatibility. Needs a decision.
+
+### 7.8 Staccato key conflict
+`Shift+D` for staccato — check if this conflicts with any OS-level shortcut or browser shortcut. May need adjustment.
+
+---
+
+## 8. Build Milestones
+
+### v1 — Core editor (no playback)
+
+| Milestone | Deliverable |
+|---|---|
+| **M1 — Data model + renderer** | TypeScript data model defined. Custom SVG renderer displaying a hardcoded score: numerals, octave dots, overlines with beam grouping, barlines, bar number boxes. Overline algorithm spec written and implemented. No interaction. |
+| **M2 — Keyboard input (single voice)** | Cursor, note input mode, all pitch and duration shortcuts, undo/redo, localStorage save/load. Can write a single-voice melody. |
+| **M3 — Slur, ties, articulation** | Tie arcs across barlines, slur input (selection + shortcut), slur arc renderer (Bézier). Accent, staccato, fermata. |
+| **M4 — Lyrics** | Lyrics input mode, syllable alignment, hyphen/extend connectors, multi-verse. Automatic measure width expansion for long lyrics. |
+| **M5 — Dynamics & annotations** | Dynamic marks, text annotations, key change inline labels, modulation cues. Annotation placement, drag-to-reposition, delete. |
+| **M6 — Multi-voice (SATB)** | Voice management (up to 5 voices), Mode A layout, voice-aware cursor navigation, shared lyrics (S shares with A, T shares with B), measure duration validation. |
+| **M7 — Layout control** | Manual line breaks (`Ctrl+Shift+Enter`), measures-per-row setting, multi-rest collapse/expand (manual opt-in), bar number rendering. |
+| **M8 — Import / Export** | MusicXML export (full, standard 4.0), MusicXML import (pitch → scale degree conversion), `.notangka` file format with versioning, PDF export via browser print. |
+| **M9 — Polish & release** | Keyboard shortcut overlay (`?`), error states, user feedback toasts, score setup dialog, print settings dialog. Deploy to Cloudflare Pages. |
+
+### v2 — Playback + refinements
+
+- Audio playback (Tone.js + piano soundfont)
+- Voice mute/solo
+- Mode B layout (two voices per row)
+- Hairpin crescendo/decrescendo graphics
+- PWA manifest (installable)
+- PDF via jsPDF or Puppeteer (higher fidelity)
+- Transposition tool
+
+### v3 — Full playback
+
+- Instrument assignment per voice
+- Dynamics affecting playback volume
+- Tempo changes affecting playback
+- MIDI export
+- Possibly: real-time collaboration (requires backend decision)
+
+---
+
+*— End of Specification v0.3 —*
