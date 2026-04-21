@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.3  
+**Version:** 0.3.1  
 **Status:** Draft — under review  
-**Last updated:** 2026
+**Last updated:** 2026-04-12
 
 ---
 
@@ -88,6 +88,7 @@ Duration is indicated by **overlines** (lines drawn above the numeral). This mat
 | Quarter note | Numeral with no line. The default duration. |
 | Eighth note | Numeral with **one overline**. |
 | Sixteenth note | Numeral with **two overlines** stacked above. |
+| 32nd note | Numeral with **three overlines** stacked above. |
 | Dotted note | Numeral followed by a small raised dot to the right (adds half the base duration). |
 
 #### 2.2.1 Beam Grouping Algorithm
@@ -182,7 +183,10 @@ When creating a new score, a setup panel collects:
 | Title | Free text |
 | Subtitle / note | Free text, optional (e.g. `versi 2025`) |
 | Composer | Free text, optional |
+| Composer label | Free text, optional — the attribution prefix displayed before the composer name. Not hardcoded. E.g. `Composed by`, `Words and music:`, `Traditional arr.`. Defaults to empty. |
+| Lyricist | Free text, optional — displayed on the left side of the score header, as a counterpart to the right-side arranger credit. |
 | Arranger | Free text, optional (displayed as e.g. `SATB by FERDIANT J. M.`) |
+| Footer text | Free text, optional — displayed at the bottom of the score (e.g. choir name + date). |
 | Key (`Do = ?`) | Dropdown: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B |
 | Time signature | Dropdown: 2/4, 3/4, 4/4, 6/8, or custom |
 | Tempo | BPM number + optional text label (Tenderly, Andante, Driving, etc.) |
@@ -221,6 +225,7 @@ Duration shortcuts use a **number-based mnemonic**: the number represents the de
 | `Shift+4` | Quarter note (default) | 1/4 |
 | `Shift+8` | Eighth note | 1/8 |
 | `Shift+6` | Sixteenth note | 1/16 (`6` chosen as `Shift+16` is impractical) |
+| `Shift+3` | 32nd note | 1/32 (`3` as mnemonic for "thirty-second") |
 | `.` (period) | Toggle dot | Adds half the base duration |
 | `-` (minus) | Toggle tie | Creates curved arc to next note |
 
@@ -297,6 +302,7 @@ A row of **clickable square buttons** for each duration. The active duration is 
 | Quarter | `♩` or `4` |
 | Eighth | `♪` or `8` |
 | Sixteenth | `𝅘𝅥𝅯` or `16` |
+| 32nd | `32` |
 | Dot modifier | `•` — toggles dotted |
 | Tie modifier | `⌢` — toggles tie |
 
@@ -445,7 +451,7 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 
 | Layer | Choice & Rationale |
 |---|---|
-| Framework | React 19 + Vite. SPA — no SSR needed. Vite for fast dev loop and trivial static deployment (GitHub Pages, Cloudflare Pages, Netlify — free tier). |
+| Framework | React 19 + **Next.js 16.2** (App Router). The UI prototype scaffold uses Next.js; SSR is not needed but Next.js is acceptable for static export. Deployment target: Cloudflare Pages or GitHub Pages (static export). See §7.9 for the Vite vs Next.js decision. |
 | Language | TypeScript throughout. Rich typed data model prevents runtime bugs in pitch conversion and MusicXML serialization. |
 | State management | Zustand + zundo middleware. Lightweight, middleware-friendly. zundo handles undo/redo with configurable depth (100 steps). |
 | Score rendering | **Custom SVG renderer.** Not OSMD — OSMD is a display library for staff notation. A custom renderer gives full control over overline grouping, slur curves, cursor positioning, hit-testing, and selection. |
@@ -486,7 +492,10 @@ interface Score {
   title: string;
   subtitle: string | null;
   composer: string | null;
+  composerLabel: string | null;      // free-form attribution prefix, e.g. "Composed by", "Traditional arr."
+  lyricist: string | null;           // displayed left of score header, counterpart to right-side arranger
   arranger: string | null;
+  footerText: string | null;         // e.g. choir name + date, shown at bottom of printed score
   key: string;                       // tonic, e.g. "C", "Eb", "Bb"
   timeSignature: { numerator: number; denominator: number };
   tempo: { bpm: number; label: string | null };
@@ -537,7 +546,7 @@ interface Note {
   degree: 1 | 2 | 3 | 4 | 5 | 6 | 7 | null;   // null for rest
   octave: number;                    // 0 = reference, +1 = one dot above, -1 = one dot below
   accidental: "sharp" | "flat" | "natural" | null;
-  duration: "whole" | "half" | "quarter" | "eighth" | "sixteenth";
+  duration: "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond";
   dotted: boolean;
   tied: boolean;                     // this note is tied to the next (curved arc rendered between them)
   tuplet: {
@@ -624,7 +633,9 @@ The renderer is a **pure function**: `Score + LayoutPlan → SVG`. Called on eve
 
 **Rendering passes (in order):**
 
-1. **Layout engine** — computes measure widths (base + expansion for lyrics), determines row breaks (respecting forced breaks and the measures-per-row target), assigns each measure to a row and horizontal position. Output: `LayoutPlan`.
+1. **Layout engine** — computes measure widths and **beat-column positions** within each measure, determines row breaks (respecting forced breaks and the measures-per-row target), assigns each measure to a row and horizontal position. Output: `LayoutPlan`.
+
+   **Beat alignment requirement:** Within each measure, the horizontal position of each note is determined by its beat position — not by its index in the notes array. All voices sharing the same measure must have their notes aligned to the same beat-column grid. A beat column is as wide as the widest note (or note group) that falls on that beat across all voices. This ensures that beat 1 of soprano and beat 1 of alto are vertically aligned, even if one voice has more subdivisions in that beat than another. Left-alignment within each beat column (v1).
 
 2. **Note renderer** — for each note: renders the numeral, octave dots, accidental, and articulation marks (accent, staccato, fermata). Does not draw overlines yet.
 
@@ -739,6 +750,45 @@ When exporting a collapsed multi-rest block, should we emit `<measure-rest/>` el
 ### 7.8 Staccato key conflict
 `Shift+D` for staccato — check if this conflicts with any OS-level shortcut or browser shortcut. May need adjustment.
 
+### 7.9 Framework: Vite vs Next.js
+The prototype scaffold uses Next.js 16.2 (App Router). The original spec proposed Vite. Both can produce static exports. Next.js is heavier but has a mature ecosystem and the prototype is already built on it.
+
+> **Decision needed:** Keep Next.js or migrate to Vite before M1. Key consideration: Next.js adds ~200 KB and some SSR conventions that are unnecessary for a pure client-side editor; Vite migration is low effort at this stage.
+
+### 7.10 Data model: articulation representation
+The spec §4.3 `Note` has three separate boolean fields (`accent`, `staccato`, `fermata`). The UI prototype uses `articulationMarks: ArticulationMark[]` (an array of string literals). The array approach is more extensible but slightly more verbose to query.
+
+> **Decision needed:** Settle on one form before M1 data model implementation. Recommendation: keep the array form for extensibility.
+
+### 7.11 Data model: slur storage location
+The spec §4.3 stores slurs in `Score.slurs: Slur[]` (a top-level array keyed by note ID). The UI prototype puts `slurStart`, `slurEnd`, `slurPosition` directly on `Note`. The top-level array is cleaner for multi-measure spanning slurs and avoids orphaned references.
+
+> **Decision needed:** Confirm top-level `Slur[]` as canonical before M3 implementation. The prototype approach is acceptable for UI demo purposes but should not be carried forward.
+
+### 7.12 Data model: dynamics and text annotation storage
+The spec §4.3 stores all dynamics and text annotations in `Score.annotations: Annotation[]` (anchored by `measureIndex` + optional `noteId`). The UI prototype puts `dynamic` and `textAbove` directly on `Note`. The Annotation array approach supports annotations not attached to specific notes (e.g. a dynamic placed mid-measure between two notes), which the reference scores show.
+
+> **Decision needed:** Confirm top-level `Annotation[]` as canonical before M5 implementation.
+
+### 7.13 Data model: line break storage location
+The spec §4.3 stores forced line breaks in `Score.lineBreaks: Set<number>` (set of measure indices). The UI prototype puts `lineBreakAfter: boolean` on `Measure`. Both are equivalent in expressiveness. The `Set<number>` approach is slightly cleaner (avoids mutating every Measure object).
+
+> **Decision needed:** Confirm before M7 implementation. Recommendation: keep `Score.lineBreaks: Set<number>` as specified.
+
+### 7.14 DisplaySettings: where to store
+The UI prototype has a `DisplaySettings` interface (zoom, margins, font size, line spacing, voice label width) that controls rendering. This is not yet in the spec's data model. It belongs either in:
+- `Score` (persisted per-score, part of `.notangka` file), or
+- A separate `UserPreferences` / `ViewState` (persisted in localStorage, not in the file).
+
+Display settings like zoom are clearly per-user; margin and font size are per-score (affect print output).
+
+> **Decision needed:** Split into per-score settings (margin, font size, measures-per-row) stored in `Score`, and per-user view settings (zoom) stored separately in localStorage.
+
+### 7.15 32nd note shortcut conflict
+`Shift+3` for 32nd note — `Shift+3` is `#` on US keyboard layouts. This conflicts with no existing shortcut in the spec, but `#` (sharp) is already `Shift+S`. However, on some keyboards `Shift+3` is `£`. Needs cross-keyboard testing.
+
+> **Decision needed:** Confirm `Shift+3` is safe, or pick an alternative (e.g. `Shift+0`).
+
 ---
 
 ## 8. Build Milestones
@@ -777,4 +827,4 @@ When exporting a collapsed multi-rest block, should we emit `<measure-rest/>` el
 
 ---
 
-*— End of Specification v0.3 —*
+*— End of Specification v0.3.1 —*

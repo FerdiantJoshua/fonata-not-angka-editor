@@ -1,0 +1,41 @@
+schema: spec-driven
+
+context: |
+  Project: Not Angka Editor — a keyboard-first, web-based editor for not angka (solmisasi),
+  the Indonesian music notation system using numerals 1–7.
+
+  Tech stack:
+    - Next.js 16.2 (App Router) + React 19 + TypeScript
+    - Tailwind CSS v4 for UI shell
+    - Radix UI (shadcn/ui convention) for UI components in components/ui/
+    - Custom SVG renderer for the score canvas (components/editor/score-canvas.tsx)
+    - pnpm for package management
+
+  Architecture:
+    - Score canvas is a pure SVG renderer — takes props, outputs SVG, no internal state
+    - Score data model lives in app/page.tsx (prototype) — moving to Zustand store later
+    - All types defined in page.tsx for now; definitive model is in not-angka-editor-spec-v3.md
+    - Custom rendering pipeline: layout engine → note renderer → overline renderer → slur/tie renderer → annotation renderer → lyric renderer → cursor overlay
+
+  Domain knowledge:
+    - Not angka uses numerals 1–7 for scale degrees, 0 for rest
+    - Duration shown by overlines above the numeral (1 overline = eighth, 2 = sixteenth, 3 = 32nd)
+    - Octave shown by dots above/below the numeral
+    - Overlines are grouped by beat boundary (beam grouping algorithm)
+    - Target output quality matches Parnumation (Word macro) but better — smoother slurs, better spacing
+    - Key is expressed as "Do = X" (e.g. Do = C, Do = Eb)
+    - SATB choral layout: one voice per row (Mode A), with shared lyrics convention (A carries SA lyrics, B carries TB lyrics)
+
+  Source of truth: not-angka-editor-spec-v3.md
+
+rules:
+  proposal:
+    - Always reference the relevant spec section(s) the change touches
+    - If the change requires a spec update, note which open questions it resolves or introduces
+    - Non-goals section is required for any feature proposal
+    - Keep proposals under 600 words
+  tasks:
+    - Each task must be independently implementable
+    - Tasks touching the data model must also update not-angka-editor-spec-v3.md to stay in sync
+    - Tasks touching the renderer must reference the rendering pass they belong to (§4.5)
+    - Break tasks into chunks of max 2–3 hours of implementation work
