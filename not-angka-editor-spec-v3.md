@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.3.1  
+**Version:** 0.4  
 **Status:** Draft — under review  
-**Last updated:** 2026-04-12
+**Last updated:** 2026-04-21
 
 ---
 
@@ -216,16 +216,16 @@ Note input is keyboard-first. A **cursor** (highlighted cell) shows the active i
 
 ### 3.4 Keyboard Shortcuts — Duration
 
-Duration shortcuts use a **number-based mnemonic**: the number represents the denominator of the note value fraction (e.g. `4` = quarter note = 1/4).
+Duration shortcuts use a **sequential layout**: `Shift+1` through `Shift+6` map to increasing subdivision, from whole to 32nd. This is intentional — shorter notes get higher numbers, matching intuition. The old denominator-based scheme (Shift+4 = quarter, Shift+8 = eighth) is replaced because it didn't scale cleanly to 32nd notes.
 
 | Key | Duration | Note value |
 |---|---|---|
 | `Shift+1` | Whole note | 1/1 |
 | `Shift+2` | Half note | 1/2 |
-| `Shift+4` | Quarter note (default) | 1/4 |
-| `Shift+8` | Eighth note | 1/8 |
-| `Shift+6` | Sixteenth note | 1/16 (`6` chosen as `Shift+16` is impractical) |
-| `Shift+3` | 32nd note | 1/32 (`3` as mnemonic for "thirty-second") |
+| `Shift+3` | Quarter note (default) | 1/4 |
+| `Shift+4` | Eighth note | 1/8 |
+| `Shift+5` | Sixteenth note | 1/16 |
+| `Shift+6` | 32nd note | 1/32 |
 | `.` (period) | Toggle dot | Adds half the base duration |
 | `-` (minus) | Toggle tie | Creates curved arc to next note |
 
@@ -415,6 +415,33 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 
 > **`.notangka` format** is JSON storing: score metadata (with `version` field for migrations), all notes in not angka terms (scale degree + octave, not absolute pitch), lyrics, slurs, annotations, layout preferences (manual line breaks, voice label names, collapsed rests, layout mode). MusicXML is always **derived** from it, never the reverse.
 
+#### `.notangka` versioning convention
+
+- Version string format: `"MAJOR.MINOR"` — e.g. `"1.0"`.
+- **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
+- **MINOR** bump: additive change only (new optional field added). Old files load without a migration.
+- Initial version: `"1.0"`.
+- The app defines a constant `CURRENT_VERSION = "1.0"`. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
+
+#### Migration module interface
+
+```typescript
+// Each migration handles one version step.
+interface Migration {
+  from: string;                          // source version, e.g. "1.0"
+  to: string;                            // target version, e.g. "2.0"
+  migrate: (raw: unknown) => Score;      // transforms old shape to the new Score type
+}
+
+// On file load (pseudo-code):
+// 1. Parse JSON → raw object, read raw.version
+// 2. Find the ordered chain: from raw.version → ... → CURRENT_VERSION
+// 3. Apply each Migration.migrate() in sequence
+// 4. Return fully-typed Score
+```
+
+> Migrations are registered in a single array sorted by `from` version. If no path exists, the app shows an error ("file was created with a newer version of the editor").
+
 ### 3.19 MusicXML Import / Export
 
 #### Export
@@ -451,7 +478,7 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 
 | Layer | Choice & Rationale |
 |---|---|
-| Framework | React 19 + **Next.js 16.2** (App Router). The UI prototype scaffold uses Next.js; SSR is not needed but Next.js is acceptable for static export. Deployment target: Cloudflare Pages or GitHub Pages (static export). See §7.9 for the Vite vs Next.js decision. |
+| Framework | React 19 + **Vite**. SPA — no SSR needed. Vite for fast dev loop and trivial static deployment (GitHub Pages, Cloudflare Pages, Netlify — free tier). Note: the current UI prototype scaffold used Next.js 16.2; this will be migrated to Vite before M1 implementation begins (see resolved §7.9). |
 | Language | TypeScript throughout. Rich typed data model prevents runtime bugs in pitch conversion and MusicXML serialization. |
 | State management | Zustand + zundo middleware. Lightweight, middleware-friendly. zundo handles undo/redo with configurable depth (100 steps). |
 | Score rendering | **Custom SVG renderer.** Not OSMD — OSMD is a display library for staff notation. A custom renderer gives full control over overline grouping, slur curves, cursor positioning, hit-testing, and selection. |
@@ -505,8 +532,28 @@ interface Score {
   lineBreaks: Set<number>;           // measure indices where a forced line break occurs before that measure
   slurs: Slur[];                     // all slur spans across all voices
   annotations: Annotation[];         // dynamics, text labels, key changes, modulation cues
+  displaySettings: ScoreDisplaySettings;  // persisted per-score; affects print output
   createdAt: string;                 // ISO timestamp
   updatedAt: string;
+}
+
+// Persisted in .notangka — affects print/PDF output. Not the same as view zoom (below).
+interface ScoreDisplaySettings {
+  fontSize: number;                  // base numeral size in px (default: 16)
+  lineSpacing: number;               // extra vertical gap between voice rows in px (default: 6)
+  voiceRowHeight: number;            // height of each voice row in px (default: 32)
+  voiceLabelWidth: number;           // width of the voice label column in px (default: 28)
+  margins: {                         // page margins in mm (for print/PDF)
+    top: number;                     // default: 15
+    right: number;                   // default: 15
+    bottom: number;                  // default: 15
+    left: number;                    // default: 15
+  };
+}
+
+// Stored in localStorage only — per-user, not part of the .notangka file.
+interface UserViewState {
+  zoom: number;                      // canvas zoom level, default 1.0
 }
 ```
 
@@ -553,9 +600,7 @@ interface Note {
     type: "triplet" | "quintuplet";
     position: "start" | "middle" | "end";
   } | null;
-  accent: boolean;
-  staccato: boolean;
-  fermata: boolean;
+  articulations: ("accent" | "staccato" | "fermata")[];   // extensible array; empty = no articulation
 }
 ```
 
@@ -730,64 +775,40 @@ Start with **EB Garamond** (Google Fonts, open-source) as default. Cambria Math 
 ### 7.4 MusicXML round-trip (resolved)
 All core music data maps to standard MusicXML 4.0. Custom extension namespace needed only for: voice label names and layout mode (A/B). ✅
 
-### 7.5 `.notangka` format versioning
-The `version` field on `Score` is the version of the `.notangka` JSON schema. A migration module runs on file load: if the file's version is older than the current app version, it applies a sequence of migration functions (one per version delta) to upgrade the data. This must be designed before v1 ships to avoid orphaned files.
+### 7.5 `.notangka` format versioning ✅
+**Resolved.** Version string: `"MAJOR.MINOR"`, initial version `"1.0"`. Migration module interface defined in §3.18. Detailed per-version migration guides are not required now — the interface contract is sufficient to implement before M1.
 
-> **Decision needed:** Define the initial version string convention (e.g. `"1.0"`) and the migration module interface before implementation.
+### 7.6 Overline rendering for mixed durations ✅
+**Resolved.** A dedicated overline/beam-grouping algorithm spec will be written as a subtask of M1, before the renderer is implemented. The algorithm must cover: primary overline per beat group, partial secondary overlines for shorter notes, three-overline stacking for 32nd notes, and interaction with tuplet brackets.
 
-### 7.6 Overline rendering for mixed durations
-The beam grouping algorithm for mixed-duration beats (e.g. dotted eighth + sixteenth within one beat) requires a dedicated specification. The reference scores show this pattern frequently. The algorithm must handle:
-- Primary overline spanning all notes in the beat group
-- Secondary overline (partial) covering only the shorter notes
-- Three-overline stacking (thirty-second notes — probably not needed for v1 but should be designed for)
-- Interaction with tuplet brackets above the overlines
+### 7.7 Collapsed multi-rest MusicXML ✅
+**Resolved.** Export individual rest-filled measures. Safer for import compatibility with MuseScore and other tools.
 
-> **Action required:** Write a dedicated algorithm spec for the overline renderer before implementation of M1.
+### 7.8 Staccato key conflict ✅
+**Resolved.** `Shift+D` is safe. Shift-based shortcuts do not conflict with OS or browser shortcuts. Only `Ctrl`/`Alt` combinations need checking; those are used sparingly in this spec.
 
-### 7.7 Collapsed multi-rest MusicXML
-When exporting a collapsed multi-rest block, should we emit `<measure-rest/>` elements (compact) or individual rest-filled measures (verbose)? Individual measures are safer for import compatibility. Needs a decision.
+### 7.9 Framework: Vite vs Next.js ✅
+**Resolved.** Migrate to Vite. The UI prototype scaffold (Next.js 16.2) was used to generate the baseline UI, but Vite is the correct choice for a pure client-side app: smaller bundle, no SSR concepts leaking into editor code, aligns with spec §4.1 from the start. Migration cost is low at this stage.
 
-### 7.8 Staccato key conflict
-`Shift+D` for staccato — check if this conflicts with any OS-level shortcut or browser shortcut. May need adjustment.
+### 7.10 Data model: articulation representation ✅
+**Resolved.** Use `articulations: ("accent" | "staccato" | "fermata")[]` (extensible array). Spec §4.3 `Note` updated accordingly. The three separate boolean fields are removed.
 
-### 7.9 Framework: Vite vs Next.js
-The prototype scaffold uses Next.js 16.2 (App Router). The original spec proposed Vite. Both can produce static exports. Next.js is heavier but has a mature ecosystem and the prototype is already built on it.
+### 7.11 Data model: slur storage location ✅
+**Resolved.** Canonical model: `Score.slurs: Slur[]`. The UI prototype's per-Note slur flags (`slurStart`, `slurEnd`, `slurPosition`) are acceptable for demo purposes only and must not be carried forward to M3 implementation.
 
-> **Decision needed:** Keep Next.js or migrate to Vite before M1. Key consideration: Next.js adds ~200 KB and some SSR conventions that are unnecessary for a pure client-side editor; Vite migration is low effort at this stage.
+### 7.12 Data model: dynamics and text annotation storage ✅
+**Resolved.** Canonical model: `Score.annotations: Annotation[]`. Annotations are not stored on `Note`. This supports mid-measure placement and span-based annotations correctly.
 
-### 7.10 Data model: articulation representation
-The spec §4.3 `Note` has three separate boolean fields (`accent`, `staccato`, `fermata`). The UI prototype uses `articulationMarks: ArticulationMark[]` (an array of string literals). The array approach is more extensible but slightly more verbose to query.
+### 7.13 Data model: line break storage location ✅
+**Resolved.** Canonical model: `Score.lineBreaks: Set<number>` as already specified in §4.3. The per-`Measure` `lineBreakAfter` flag in the prototype is not carried forward.
 
-> **Decision needed:** Settle on one form before M1 data model implementation. Recommendation: keep the array form for extensibility.
+### 7.14 DisplaySettings: where to store ✅
+**Resolved.** Split:
+- **Per-score** (in `Score.displaySettings: ScoreDisplaySettings`): font size, line spacing, voice row height, voice label width, margins. Persisted in `.notangka`. Affects print/PDF output. Defined in §4.3.
+- **Per-user view** (`UserViewState` in localStorage): zoom only. Not part of the file.
 
-### 7.11 Data model: slur storage location
-The spec §4.3 stores slurs in `Score.slurs: Slur[]` (a top-level array keyed by note ID). The UI prototype puts `slurStart`, `slurEnd`, `slurPosition` directly on `Note`. The top-level array is cleaner for multi-measure spanning slurs and avoids orphaned references.
-
-> **Decision needed:** Confirm top-level `Slur[]` as canonical before M3 implementation. The prototype approach is acceptable for UI demo purposes but should not be carried forward.
-
-### 7.12 Data model: dynamics and text annotation storage
-The spec §4.3 stores all dynamics and text annotations in `Score.annotations: Annotation[]` (anchored by `measureIndex` + optional `noteId`). The UI prototype puts `dynamic` and `textAbove` directly on `Note`. The Annotation array approach supports annotations not attached to specific notes (e.g. a dynamic placed mid-measure between two notes), which the reference scores show.
-
-> **Decision needed:** Confirm top-level `Annotation[]` as canonical before M5 implementation.
-
-### 7.13 Data model: line break storage location
-The spec §4.3 stores forced line breaks in `Score.lineBreaks: Set<number>` (set of measure indices). The UI prototype puts `lineBreakAfter: boolean` on `Measure`. Both are equivalent in expressiveness. The `Set<number>` approach is slightly cleaner (avoids mutating every Measure object).
-
-> **Decision needed:** Confirm before M7 implementation. Recommendation: keep `Score.lineBreaks: Set<number>` as specified.
-
-### 7.14 DisplaySettings: where to store
-The UI prototype has a `DisplaySettings` interface (zoom, margins, font size, line spacing, voice label width) that controls rendering. This is not yet in the spec's data model. It belongs either in:
-- `Score` (persisted per-score, part of `.notangka` file), or
-- A separate `UserPreferences` / `ViewState` (persisted in localStorage, not in the file).
-
-Display settings like zoom are clearly per-user; margin and font size are per-score (affect print output).
-
-> **Decision needed:** Split into per-score settings (margin, font size, measures-per-row) stored in `Score`, and per-user view settings (zoom) stored separately in localStorage.
-
-### 7.15 32nd note shortcut conflict
-`Shift+3` for 32nd note — `Shift+3` is `#` on US keyboard layouts. This conflicts with no existing shortcut in the spec, but `#` (sharp) is already `Shift+S`. However, on some keyboards `Shift+3` is `£`. Needs cross-keyboard testing.
-
-> **Decision needed:** Confirm `Shift+3` is safe, or pick an alternative (e.g. `Shift+0`).
+### 7.15 Duration shortcut scheme ✅
+**Resolved.** Switched to sequential scheme: `Shift+1`–`Shift+6` map to whole through 32nd (see §3.4). The old denominator-based mapping is dropped. All six shortcuts are safe — `Shift+1`–`Shift+6` produce `!@#$%^` on standard layouts, none of which conflict with browser or OS shortcuts. Sharp/flat remain on `Shift+S` / `Shift+F`.
 
 ---
 
@@ -827,4 +848,4 @@ Display settings like zoom are clearly per-user; margin and font size are per-sc
 
 ---
 
-*— End of Specification v0.3.1 —*
+*— End of Specification v0.4 —*

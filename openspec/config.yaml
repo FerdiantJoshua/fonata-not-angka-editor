@@ -5,7 +5,7 @@ context: |
   the Indonesian music notation system using numerals 1–7.
 
   Tech stack:
-    - Next.js 16.2 (App Router) + React 19 + TypeScript
+    - Vite + React 19 + TypeScript (target; current prototype is Next.js 16.2 — Vite migration pending before M1)
     - Tailwind CSS v4 for UI shell
     - Radix UI (shadcn/ui convention) for UI components in components/ui/
     - Custom SVG renderer for the score canvas (components/editor/score-canvas.tsx)

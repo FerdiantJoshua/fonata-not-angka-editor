@@ -10,15 +10,15 @@ The primary goal of v1 is a **print-ready, WYSIWYG score editor**. Audio playbac
 
 | Layer | In use |
 |---|---|
-| Framework | **Next.js 16.2** (App Router) + React 19 |
+| Framework | **Vite** + React 19 (target). Current prototype scaffold is Next.js 16.2 — Vite migration pending before M1. |
 | Language | TypeScript |
 | Styling | Tailwind CSS v4 |
 | UI components | Radix UI (shadcn/ui convention) — see `components/ui/` |
 | Score rendering | Custom SVG renderer — `components/editor/score-canvas.tsx` |
 | State | React `useState` for now (Zustand + zundo planned) |
-| Dev | `pnpm` — run `pnpm dev` to start |
+| Dev | `pnpm` — run `pnpm dev` to start (Next.js until Vite migration) |
 
-> **Note:** The spec (§4.1) says Vite — the actual scaffold is Next.js. This is a known divergence tracked in spec open question §7.9.
+> **Pending migration:** The UI baseline prototype runs on Next.js 16.2. Decision made (spec §7.9 resolved) to migrate to Vite before M1 implementation begins.
 
 ## Key Files
 
