@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.5  
+**Version:** 0.6  
 **Status:** Draft — under review  
-**Last updated:** 2026-05-01
+**Last updated:** 2026-05-03
 
 ---
 
@@ -89,7 +89,7 @@ Duration is indicated by **overlines** (lines drawn above the numeral). This mat
 | Eighth note | Numeral with **one overline**. |
 | Sixteenth note | Numeral with **two overlines** stacked above. |
 | 32nd note | Numeral with **three overlines** stacked above. |
-| Dotted note | Numeral followed by a small raised dot to the right (adds half the base duration). |
+| Dotted note | Numeral followed by a small dot rendered in its own horizontal slot (adds half the base duration). Stored as **two consecutive Note objects**: the base note and a `type: "dot"` note whose duration = half the base duration. The dot circle occupies its own TickSlot proportional to its musical duration. |
 
 #### 2.2.1 Beam Grouping Algorithm
 
@@ -227,21 +227,23 @@ Duration shortcuts use a **sequential layout**: `Shift+1` through `Shift+6` map 
 | `Shift+4` | Eighth note | 1/8 |
 | `Shift+5` | Sixteenth note | 1/16 |
 | `Shift+6` | 32nd note | 1/32 |
-| `.` (period) | Toggle dot | Adds half the base duration |
+| `.` (period) | Insert dot note | Inserts a `type: "dot"` Note immediately after the current note. The dot note's duration is auto-computed as half the preceding note's duration. Cannot be inserted at position 0 or after a rest. |
 | `-` (minus) | Toggle tie | Creates curved arc to next note |
 
 ### 3.5 Keyboard Shortcuts — Tuplets
 
 Tuplet input is **selection-first**: enter the notes at nominal duration first, then select them and apply the tuplet modifier. The app adjusts playback duration to fit the tuplet ratio and renders the bracket + number above the group.
 
-| Key | Action | Ratio |
-|---|---|---|
-| `Ctrl+2` | Apply / remove **duplet** (2 in the space of 3) | 2 : 3 |
-| `Ctrl+3` | Apply / remove **triplet** (3 in the space of 2) | 3 : 2 |
-| `Ctrl+4` | Apply / remove **quadruplet** (4 in the space of 3) | 4 : 3 |
-| `Ctrl+5` | Apply / remove **quintuplet** (5 in the space of 4) | 5 : 4 |
-| `Ctrl+6` | Apply / remove **sextuplet** (6 in the space of 4) | 6 : 4 |
-| `Ctrl+7` | Apply / remove **septuplet** (7 in the space of 4) | 7 : 4 |
+| Key | `ratio.actual` | `ratio.normal` | Meaning |
+|---|---|---|---|
+| `Ctrl+2` | 2 | 3 | Duplet: 2 notes in the space of 3 |
+| `Ctrl+3` | 3 | 2 | Triplet: 3 notes in the space of 2 |
+| `Ctrl+4` | 4 | 3 | Quadruplet: 4 notes in the space of 3 |
+| `Ctrl+5` | 5 | 4 | Quintuplet: 5 notes in the space of 4 |
+| `Ctrl+6` | 6 | 4 | Sextuplet: 6 notes in the space of 4 |
+| `Ctrl+7` | 7 | 4 | Septuplet: 7 notes in the space of 4 (or `normal=6` for 3-beat span) |
+
+The `tuplet.type` enum (`"triplet"`, `"quintuplet"`, etc.) is removed from the data model. Tuplets are identified solely by `ratio: { actual, normal }` and `position`. The bracket numeral displayed above the group is `ratio.actual`.
 
 The tuplet bracket and numeral are rendered above the overline group. **Tuplet overlines are always drawn as a single connected beam regardless of beat boundaries** — a septuplet spanning 3 beats has one unbroken overline.
 
@@ -362,7 +364,7 @@ Annotations float above the voice row at a specific horizontal position.
 
 #### Default: auto-layout
 
-The layout engine arranges measures into rows automatically. User sets a **target measures per row** (default: 4, options: 2–8 or custom). The engine tries to fit that many measures per row, expanding spacing as needed for lyrics.
+The layout engine arranges measures into rows automatically. User sets a **maximum measures per row** (default: 4, options: 2–8 or custom). The engine places at most that many measures per row. If total minimum note widths (plus lyric syllable widths) exceed the row's available width, the last measure in the current row overflows to the next row automatically — no manual adjustment needed.
 
 #### Manual line break
 
@@ -535,8 +537,7 @@ interface Score {
   parts: Part[];                     // ordered, 1–5 (formerly "voices" — renamed to align with MusicXML)
   layoutMode: "onePerRow";           // v1 only; "twoPerRow" reserved for v2
   measuresPerRow: number;            // default auto-layout target (default: 4)
-  lineBreaks: Set<number>;           // measure indices where a forced line break occurs before that measure
-                                     // serialized as number[] in .notangka JSON
+  lineBreaks: number[];              // sorted measure indices where a forced line break occurs before that measure
   slurs: Slur[];                     // all slur spans across all parts
   annotations: Annotation[];         // dynamics, text labels, key changes, modulation cues
   displaySettings: ScoreDisplaySettings;  // persisted per-score; affects print output
@@ -624,24 +625,39 @@ interface Measure {
 ```typescript
 interface Note {
   id: string;                        // UUID, stable across edits
-  type: "note" | "rest";
-  degree: 1 | 2 | 3 | 4 | 5 | 6 | 7 | null;   // null for rest
+  type: "note" | "rest" | "dot";    // "dot" = augmentation dot (independent note object)
+                                     // A dotted quarter = [{type:"note",duration:"quarter"}, {type:"dot",duration:"eighth"}]
+                                     // "dot" notes: degree=null, overlineCount=0, never in beam groups
+                                     // Invalid dot positions (index 0 or after rest): rendered as "0" (rest)
+  degree: 1 | 2 | 3 | 4 | 5 | 6 | 7 | null;   // null for rest and dot
   octave: number;                    // 0 = reference, +1 = one dot above, -1 = one dot below
-  accidental: "sharp" | "flat" | "natural" | null;
+                                     // irrelevant for dot and rest
+  accidental: "sharp" | "flat" | "natural" | null;  // irrelevant for dot and rest
   duration: "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond";
-  dotted: boolean;
+                                     // for "dot": the augmentation duration (half the preceding note's duration)
+  // NOTE: no `dotted` boolean field — a dotted note is two consecutive Note objects
   tied: boolean;                     // this note is tied to the next (curved arc rendered between them)
   voice: number;                     // 1-based voice within the part (default: 1)
                                      // enables S1/S2 splits without creating a new Part
   tuplet: {
-    type: "duplet" | "triplet" | "quadruplet" | "quintuplet" | "sextuplet" | "septuplet";
     position: "start" | "middle" | "end";
     ratio: { actual: number; normal: number }; // e.g. triplet = { actual: 3, normal: 2 }
-                                               // determines tick duration: note_ticks = beat_ticks × normal / actual
+                                               // septuplet over 3 beats = { actual: 7, normal: 6 }
+                                               // tick duration: note_ticks = baseDuration_ticks × normal / actual
+    // NOTE: no `type` enum field — ratio is self-sufficient; bracket numeral = ratio.actual
   } | null;
   articulations: ("accent" | "staccato" | "fermata")[];   // extensible array; empty = no articulation
 }
 ```
+
+**Dot note → preceding note duration mapping:**
+| Preceding note duration | Dot note duration |
+|---|---|
+| whole | half |
+| half | quarter |
+| quarter | eighth |
+| eighth | sixteenth |
+| sixteenth | thirtysecond |
 
 #### Slur
 
@@ -713,43 +729,113 @@ All core music data maps to standard MusicXML 4.0 with **no custom extensions ne
 
 ### 4.5 Rendering Architecture
 
-The renderer is a **pure function**: `Score + LayoutPlan → SVG`. Called on every state change (debounced ~16ms).
+The M1 renderer is a **pure function component** (`ScoreCanvas`): `(Score, canvasWidth) → SVG`. It executes five passes in order with explicit data contracts:
 
-**Rendering passes (in order):**
+```
+Score + canvasWidth
+  │
+  ▼ Pass 1: computeLayout()
+LayoutPlan
+  │                     Score
+  ▼ Pass 2: renderNotes() ◄──────
+ReactElement[] (SVG)  +  MeasureOverlineData[]
+                           │
+                           ▼ Pass 3: renderOverlines()
+                       ReactElement[] (SVG)
 
-1. **Layout engine** — computes per-measure **dynamic division**, assigns each note a `tickOffset`, builds `TickSlot[]` for the measure, determines row breaks, and assigns each measure to a row and horizontal position. Output: `LayoutPlan`.
+LayoutPlan + Score
+  │
+  ▼ Pass 4: renderBarlines()
+ReactElement[] (SVG)
 
-   **Dynamic measure division (MusicXML `<divisions>` concept):**
-   - The division value = number of ticks per quarter note for a given measure.
-   - Default starting value: **60** (divisible by 2, 3, 4, 5, 6, 10, 12, 15 — covers all common tuplet ratios).
-   - Per measure, division is adjusted to the LCM of 60 and all required denominators: `division = lcm(60, all_tuplet_ratio_denominators_in_measure)`. For a measure with 32nd notes (denom=8) and triplets (denom=3): `lcm(60, 8, 3) = 120`. For septuplets (denom=7): `lcm(60, 7) = 420`.
-   - Each note's `tickOffset` = its position in ticks from measure start.
-   - Duration in ticks for a note with `tuplet.ratio = { actual, normal }`: `noteTicks = baseDuration_ticks × normal / actual`.
+Score + LayoutPlan
+  │
+  ▼ Pass 5: renderHeader()
+ReactElement[] (SVG)
+```
 
-   **Tick slot alignment:**
-   A `TickSlot` is created for each unique `tickOffset` across all parts in the measure, plus one extra slot per dotted note (for the visual dot, which occupies its own space equal to the augmentation duration). All notes with the same `tickOffset` share the same x position. Slot width = max natural note width across all parts at that offset. Slots accumulate left to right. This guarantees beat and tuplet alignment across all parts without any beat-level accumulation.
+**Pass 1 — Layout engine**
 
-   **Beat alignment requirement (unchanged):** Parts are always vertically aligned — if Part 1 and Part 2 both have notes at `tickOffset=0`, they share the same x column.
+Computes per-measure **dynamic division**, assigns each note a `tickOffset`, builds `TickSlot[]` per measure, packs measures into rows, computes y-positions for all parts. Output: one shared `LayoutPlan` for all parts.
 
-2. **Note renderer** — for each note: renders the numeral, octave dots, accidental, and articulation marks (accent, staccato, fermata). Does not draw overlines yet.
+**Dynamic measure division (MusicXML `<divisions>` concept):**
+- The division value = number of ticks per quarter note for a given measure.
+- Default: **120** (= 2³×3×5 — natively covers 32nd notes (÷8), triplets (÷3), quintuplets (÷5) without LCM adjustment).
+- Per measure: `division = lcm(120, all_tuplet_ratio.actual_in_measure)`. For septuplets (actual=7): `lcm(120, 7) = 840`.
+- Tick formulas:
+  - Non-tuplet note of duration `d`: `ticks = 4 × division / denominator(d)` where denominator(quarter)=4, (eighth)=8, (32nd)=32, etc.
+  - Tuplet note: `ticks = baseDuration_ticks × ratio.normal / ratio.actual`
+  - Dot note (`type: "dot"`): `ticks = 4 × division / denominator(dot.duration)` — same formula, using the dot note's own `duration` field.
+- Each note's `tickOffset` = sum of tick durations of all preceding notes in the same voice.
 
-3. **Overline renderer (beam grouping)** — a separate pass after note rendering, because it needs final x-positions of all notes. Groups notes by beat boundary (or by tuplet membership for tuplet notes). Draws continuous overline segments per group.
+**TickSlot alignment:**
+A `TickSlot` is created for each unique `tickOffset` across all parts in the measure (including `type: "dot"` notes). All notes with the same `tickOffset` share the same x position. Slot width = `max(BASE_NOTE_WIDTH + accidental_extra, lyric_syllable_width)` across all notes at that tick from all parts. Natural accidental adds `fontSize × 0.4` to width; dot note slot width = `fontSize × 0.35`. Lyric syllable widths are pre-computed (cached by string) before the slot loop.
 
-   **Stacking direction — top-down:** Level 1 (primary, shared by all notes in the group) is the **topmost** overline, furthest from the numeral. Higher level numbers sit progressively closer to the numeral. Level-N y-center = `note_top_y − bottom_gap − (maxLevel − N) × (strokeWidth + interGap)`. This matches hand-engraved not angka convention (the shared beam is at top; subdivision beams are closer to the note heads).
+**LayoutPlan structure (single shared plan for all parts):**
+```typescript
+interface LayoutPlan {
+  canvasWidth: number
+  canvasHeight: number
+  rows: RowLayout[]
+  partOrder: string[]              // visible partIds in render order
+}
+interface RowLayout {
+  rowIndex: number
+  y: number                        // absolute SVG y of system row top
+  height: number
+  partTops: Record<string, number> // partId → absolute SVG y of that part's note row top
+  measures: MeasureLayout[]
+}
+interface MeasureLayout {
+  measureIndex: number
+  x: number
+  width: number
+  division: number                 // per-measure LCM-computed division
+  tickSlots: TickSlot[]
+}
+interface TickSlot {
+  tickOffset: number
+  x: number
+  width: number
+}
+```
 
-   **Tuplet overlines always connected:** Tuplet notes form one unbroken beam group regardless of beat boundaries. A septuplet spanning 3 beats has a single primary overline spanning all 7 notes.
+**Row packing with overflow:**
+`score.measuresPerRow` is a **maximum**. The layout engine may place fewer measures per row when they don't fit:
+- `maxRowWidth = canvasWidth − margins.left − margins.right − voiceLabelWidth − BAR_NUMBER_BOX_WIDTH`
+- Default canvas width: 794px (A4 at 96dpi).
+- Algorithm: accumulate measures greedily; if count ≥ `measuresPerRow` OR sum(minWidth) > `maxRowWidth`, pop the last measure, emit the row, start a new row with the popped measure. If a single measure alone exceeds `maxRowWidth`, emit it anyway (no infinite retry). Forced breaks (`score.lineBreaks`) always start a new row.
+- Lyric syllable widths are already factored into TickSlot widths, so row overflow detection accounts for them automatically.
 
-   See full algorithm spec in the M1 OpenSpec change (`openspec/changes/m1-data-model-renderer/specs/overline-algorithm/spec.md`).
+**Pass 2 — Note draw**
 
-4. **Tie / slur renderer** — draws curved Bézier arcs for ties and slurs using computed note positions. Arc control points are computed to avoid colliding with overlines. Slur arcs are longer and more graceful than tie arcs.
+For each note in each visible part (voice 1 only in M1), renders: numeral `<text>`, octave dots `<circle>`, accidental slash `<line>` or `♮` text, articulation marks. For `type: "dot"`: renders `<circle>` in the dot TickSlot. Also produces `MeasureOverlineData[]` (tickOffset, x, y, width, overlineCount per note) for Pass 3.
 
-5. **Annotation renderer** — places dynamic marks, key change labels, and text annotations at anchored positions above the appropriate voice row. Handles horizontal overlap resolution (offset annotations that would collide).
+**Pass 3 — Overline renderer**
 
-6. **Lyric renderer** — places syllable text below note positions. Draws hyphen connectors and melisma extender lines.
+Groups notes into beam groups and draws overline `<line>` elements. Uses only pre-computed `NoteLayout` fields — does NOT recompute tick offsets. `type: "dot"` notes always have `overlineCount = 0` and are excluded from all beam groups.
 
-7. **Cursor overlay** — a separate SVG layer above the score showing the selection cursor and active input position. Redrawn independently from the score for performance.
+**Stacking direction — top-down:** Level 1 (primary) is the **topmost** overline (furthest from numeral). Formula: `level_k_y = note_top_y − bottom_gap − (maxLevel − k) × (strokeWidth + interGap)`.
 
-**Hit testing:** each rendered note element tracks its bounding box so mouse clicks can resolve to a specific note / voice / measure position.
+**Tuplet overlines always connected:** Tuplet notes form one unbroken beam group regardless of beat boundaries. A septuplet spanning 3 beats has a single primary overline spanning all 7 notes.
+
+See full algorithm spec: `openspec/changes/m1-data-model-renderer/specs/overline-algorithm/spec.md`.
+
+**Pass 4 — Barline renderer**
+
+Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]` to `row.partTops[lastVisiblePartId] + voiceRowHeight`. Includes bar number boxes.
+
+**Pass 5 — Header renderer**
+
+Renders title, subtitle, lyricist, composer+composerLabel, arranger, key+time+tempo line, part labels, inline key change annotations. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.).
+
+**Later passes (M3–M6):**
+- Tie / slur renderer — Bézier arcs for ties and slurs.
+- Annotation renderer — dynamics, text, key change labels.
+- Lyric renderer — syllable text below notes.
+- Cursor overlay — selection cursor layer.
+
+**Hit testing:** each rendered note element tracks its bounding box so mouse clicks can resolve to a specific note / part / measure position.
 
 ### 4.6 State Management & Undo/Redo
 
@@ -855,7 +941,7 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 **Resolved.** Canonical model: `Score.annotations: Annotation[]`. Annotations are not stored on `Note`. This supports mid-measure placement and span-based annotations correctly.
 
 ### 7.13 Data model: line break storage location ✅
-**Resolved.** Canonical model: `Score.lineBreaks: Set<number>` as already specified in §4.3. The per-`Measure` `lineBreakAfter` flag in the prototype is not carried forward.
+**Resolved.** Canonical model: `Score.lineBreaks: number[]` (sorted array of measure indices with forced breaks) as specified in §4.3. The per-`Measure` `lineBreakAfter` flag in the prototype is not carried forward.
 
 ### 7.14 DisplaySettings: where to store ✅
 **Resolved.** Split:

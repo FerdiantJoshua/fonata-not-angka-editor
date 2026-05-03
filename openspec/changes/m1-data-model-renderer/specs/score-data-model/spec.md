@@ -17,15 +17,15 @@ type BarlineType = "normal" | "double" | "final" | "repeatOpen" | "repeatClose"
 type DynamicValue = "pp" | "p" | "mp" | "mf" | "f" | "ff" | "sfz"
 type LayoutMode = "onePerRow"
 
-// Key signature: circle-of-fifths position (MusicXML <fifths> concept, split into direction + magnitude)
+// Key signature: circle-of-fifths position (MusicXML <fifths> concept)
 interface KeySignature {
   type: "fifths" | "fourths" | null  // null = C (no accidentals)
   value: number                       // 0 for C, 1-6 for keys with accidentals
 }
 
 // Tonal mode: which scale degree is "home" for display purposes.
-// Controls score header prefix: "Do = C", "La = A", "Sol = G", etc.
-// v1 implements "do" and "la". Others are data-model-reserved for future extension.
+// Controls score header prefix: "Do = C", "La = A", etc.
+// v1 implements "do" and "la". Others reserved for future extension.
 type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti"
 
 // Bidirectional key name mapping (keyed by type+value, values are major tonic names):
@@ -43,14 +43,14 @@ interface Score {
   lyricist: string | null
   arranger: string | null
   footerText: string | null
-  keySignature: KeySignature             // replaces `key: string`
-  tonicMode: TonicMode                   // replaces the implied "Do = ..." convention
+  keySignature: KeySignature
+  tonicMode: TonicMode
   timeSignature: { numerator: number; denominator: number }
   tempo: { bpm: number; label: string | null }
   parts: Part[]                          // replaces `voices: Voice[]`
   layoutMode: LayoutMode
-  measuresPerRow: number
-  lineBreaks: number[]                   // sorted array of measure indices with forced line breaks
+  measuresPerRow: number             // maximum measures per row (layout may use fewer)
+  lineBreaks: number[]               // sorted measure indices with forced line breaks
   slurs: Slur[]
   annotations: Annotation[]
   displaySettings: ScoreDisplaySettings
@@ -73,26 +73,26 @@ interface Measure {
   notes: Note[]
   barlineEnd: BarlineType
   timeSignatureChange: { numerator: number; denominator: number } | null
-  keyChange: string | null               // new key at this measure, expressed as tonic name e.g. "E"
+  keyChange: string | null
   collapsed: boolean
   collapseGroupSize: number | null
 }
 
 interface Note {
   id: string
-  type: "note" | "rest"
-  degree: 1 | 2 | 3 | 4 | 5 | 6 | 7 | null
-  octave: number                         // 0 = reference, +1 = dot above, -1 = dot below
-  accidental: Accidental | null
-  duration: Duration
-  dotted: boolean
-  tied: boolean
-  voice: number                          // 1-based voice within the part (default 1)
+  type: "note" | "rest" | "dot"      // "dot" = augmentation dot (independent note object)
+  degree: 1 | 2 | 3 | 4 | 5 | 6 | 7 | null  // null for rest and dot
+  octave: number                     // irrelevant for dot and rest
+  accidental: Accidental | null      // irrelevant for dot and rest
+  duration: Duration                 // for "dot": the augmentation duration (half the preceding note)
+  voice: number                      // 1-based voice within the part (default 1)
   tuplet: {
-    type: "duplet" | "triplet" | "quadruplet" | "quintuplet" | "sextuplet" | "septuplet"
     position: "start" | "middle" | "end"
-    ratio: { actual: number; normal: number }  // e.g. triplet = { actual: 3, normal: 2 }
+    ratio: { actual: number; normal: number }  // actual=notes in group, normal=beats they fill
+                                               // e.g. triplet: {actual:3, normal:2}
+                                               // septuplet over 3 beats: {actual:7, normal:6}
   } | null
+  tied: boolean
   articulations: ArticulationMark[]
 }
 
@@ -140,7 +140,7 @@ interface UserViewState {
 
 #### Scenario: Model file is the single import source
 - **WHEN** any component or module needs a score data type
-- **THEN** it imports from `src/model` (or `src/model/index.ts`), never from `App.tsx` or any other file
+- **THEN** it imports from `src/model`, never from `App.tsx` or any other file
 
 #### Scenario: `parts` replaces `voices` throughout
 - **WHEN** code accesses the list of Soprano/Alto/etc. rows
@@ -158,9 +158,55 @@ interface UserViewState {
 - **WHEN** the score key is C major
 - **THEN** `score.keySignature` equals `{ type: null, value: 0 }`
 
-#### Scenario: All fields are present in a freshly constructed Score
+#### Scenario: All fields present in a freshly constructed Score
 - **WHEN** a new Score is created programmatically
-- **THEN** it has all required fields including `version: "1.0"`, `displaySettings` with all sub-fields populated to defaults, and `lineBreaks: []`, `slurs: []`, `annotations: []`
+- **THEN** it has `version: "1.0"`, `displaySettings` fully populated to defaults, and `lineBreaks: []`, `slurs: []`, `annotations: []`
+
+---
+
+### Requirement: Dot note is an independent Note with type "dot"
+
+A dotted note SHALL be stored as **two consecutive Note objects** in `Part.measures[i].notes`:
+1. The base note: `{ type: "note", duration: "quarter", ... }`
+2. The dot note: `{ type: "dot", duration: "eighth", ... }` (duration = half the preceding note's duration)
+
+The `Note.type` field SHALL include `"dot"` in its union. The `Note.dotted` boolean field SHALL NOT exist.
+
+**Dot note duration mapping** (preceding note duration → dot note duration):
+| Preceding note | Dot note duration |
+|---|---|
+| whole | half |
+| half | quarter |
+| quarter | eighth |
+| eighth | sixteenth |
+| sixteenth | thirtysecond |
+
+**Rendering:** A dot note renders as a small `<circle>` (radius 2px, fill `#1a1a1a`) centered in its TickSlot. It produces no numeral and no overlines (`overlineCount = 0` always).
+
+**Validation rules:**
+- A dot note SHALL NOT appear at position 0 in a measure's notes array (no preceding note exists).
+- A dot note SHALL NOT appear immediately after a `type: "rest"` note.
+- If either rule is violated (e.g., via data import), the dot note SHALL be rendered as a rest (`0`).
+
+**Keyboard input:** Pressing `.` inserts a dot note immediately after the current note. The dot note's duration is auto-computed from the preceding note.
+
+**MusicXML export:** The exporter detects consecutive `[note, dot]` pairs and serializes them as a single `<note>` with `<dot/>` — the MusicXML standard form for dotted notes.
+
+#### Scenario: Dotted quarter = two Note objects
+- **WHEN** a measure contains a dotted quarter note
+- **THEN** `measure.notes` contains two entries: `{ type: "note", duration: "quarter" }` followed by `{ type: "dot", duration: "eighth" }`
+
+#### Scenario: Dot note has no degree
+- **WHEN** a Note has `type: "dot"`
+- **THEN** `note.degree` is `null` and the renderer draws a circle, not a numeral
+
+#### Scenario: Dot after rest is invalid — renders as rest
+- **WHEN** a dot note appears immediately after a rest note
+- **THEN** the renderer treats it as a rest (renders `0`)
+
+#### Scenario: No `dotted` field on Note
+- **WHEN** TypeScript compiles code that accesses `note.dotted`
+- **THEN** a type error is emitted — the field does not exist
 
 ---
 
@@ -194,34 +240,52 @@ M1 renderer renders `voice: 1` only. Notes with `voice > 1` are ignored in M1.
 
 ---
 
-### Requirement: Note tuplet expanded to duplet through septuplet
+### Requirement: Tuplet uses ratio only — no type enum
 
-The `Note.tuplet` field SHALL support all tuplet types from duplet to septuplet, with a `ratio` field that encodes the actual time modification:
+`Note.tuplet` SHALL use only `position` and `ratio` — the `type` enum (`"duplet" | "triplet" | ...`) is REMOVED. The bracket numeral displayed above the group = `ratio.actual`.
 
-| Type | ratio.actual | ratio.normal | Common description |
+```typescript
+tuplet: {
+  position: "start" | "middle" | "end"
+  ratio: { actual: number; normal: number }
+} | null
+```
+
+**Standard ratios** applied by keyboard shortcuts:
+| Shortcut | actual | normal | Common description |
 |---|---|---|---|
-| duplet | 2 | 3 | 2 in the space of 3 |
-| triplet | 3 | 2 | 3 in the space of 2 |
-| quadruplet | 4 | 3 | 4 in the space of 3 |
-| quintuplet | 5 | 4 | 5 in the space of 4 |
-| sextuplet | 6 | 4 | 6 in the space of 4 |
-| septuplet | 7 | 4 | 7 in the space of 4 |
+| Ctrl+2 | 2 | 3 | 2 in the space of 3 |
+| Ctrl+3 | 3 | 2 | 3 in the space of 2 |
+| Ctrl+4 | 4 | 3 | 4 in the space of 3 |
+| Ctrl+5 | 5 | 4 | 5 in the space of 4 |
+| Ctrl+6 | 6 | 4 | 6 in the space of 4 |
+| Ctrl+7 | 7 | 4 | 7 in the space of 4 |
 
-Tick duration of a tuplet note = `base_duration_ticks × ratio.normal / ratio.actual`.
+**Septuplet across 3 beats:** `{ actual: 7, normal: 6 }` — 7 notes in the space of 6 eighth notes (= 3 quarter beats).
 
-#### Scenario: Triplet ratio is 3:2
-- **WHEN** a note has `tuplet: { type: "triplet", position: "start", ratio: { actual: 3, normal: 2 } }`
-- **THEN** its tick duration = `quarter_ticks × 2/3 = division × 2/3`
+The layout engine computes tick duration as: `baseDuration_ticks × normal / actual`. The display bracket numeral is `ratio.actual`.
 
-#### Scenario: Septuplet ratio is 7:4
-- **WHEN** a note has `tuplet: { type: "septuplet", ratio: { actual: 7, normal: 4 } }`
-- **THEN** its tick duration = `quarter_ticks × 4/7`
+#### Scenario: Triplet has no type field
+- **WHEN** a note has `tuplet: { position: "start", ratio: { actual: 3, normal: 2 } }`
+- **THEN** TypeScript accepts it without error and there is no `type` field required
+
+#### Scenario: Bracket numeral from ratio.actual
+- **WHEN** a tuplet group has `ratio.actual = 5`
+- **THEN** the rendered bracket shows the numeral `5`
+
+#### Scenario: Septuplet ratio on 3 beat is 7:4
+- **WHEN** a note has `tuplet: { ratio: { actual: 7, normal: 4 } }`
+- **THEN** its tick duration = `baseDuration_ticks × 4/7`
+
+#### Scenario: Septuplet across 3 beats
+- **WHEN** a note has `tuplet: { ratio: { actual: 7, normal: 6 } }`
+- **THEN** its tick duration = `baseDuration_ticks × 6/7`
 
 ---
 
 ### Requirement: Articulations stored as array, not separate booleans
 
-The `Note.articulations` field SHALL be an array of `ArticulationMark` values. The fields `accent`, `staccato`, and `fermata` as separate booleans SHALL NOT exist on the Note interface. An empty array means no articulations.
+`Note.articulations: ArticulationMark[]`. An empty array means no articulations.
 
 #### Scenario: Note with multiple articulations
 - **WHEN** a Note has both accent and staccato
@@ -243,19 +307,17 @@ Slurs SHALL be stored in `Score.slurs: Slur[]`. The `Note` interface SHALL NOT h
 
 #### Scenario: No slurs
 - **WHEN** a score has no slurs
-- **THEN** `Score.slurs` is an empty array `[]`
+- **THEN** `Score.slurs` is `[]`
 
 ---
 
-### Requirement: Annotations stored at Score level, not on Note
+### Requirement: Annotations stored at Score level
 
-All dynamics, text annotations, key changes, and modulation cues SHALL be stored in `Score.annotations: Annotation[]`. The `Note` interface SHALL NOT have `dynamic` or `textAbove` fields.
-
-Each annotation is anchored by `measureIndex` and optionally `noteId` for precise horizontal positioning.
+`Score.annotations: Annotation[]`. No `dynamic` or `textAbove` on Note.
 
 #### Scenario: Dynamic marking on a specific note
-- **WHEN** an `mf` dynamic is placed at the start of bar 5 on the Soprano part
-- **THEN** `Score.annotations` contains one entry with `type: "dynamic"`, `value: "mf"`, `measureIndex: 4` (0-based), `partId: <soprano-id>`, and `noteId` pointing to the first note of that measure
+- **WHEN** an `mf` dynamic is placed at the start of bar 5
+- **THEN** `Score.annotations` has `{ type: "dynamic", value: "mf", measureIndex: 4, partId: <id> , noteId: <id>}`
 
 #### Scenario: Global tempo change annotation
 - **WHEN** a tempo annotation `rit.` appears above all parts
@@ -294,7 +356,7 @@ Default values:
 
 #### Scenario: Zoom is NOT in the file
 - **WHEN** a score file is inspected
-- **THEN** there is no `zoom` field in the JSON — zoom lives only in `UserViewState` in localStorage
+- **THEN** there is no `zoom` field — zoom lives only in `UserViewState` in localStorage
 
 ---
 
@@ -303,11 +365,11 @@ Default values:
 A hardcoded demo score SHALL be defined in `src/model/demo-score.ts` and exported as `DEMO_SCORE: Score`. It SHALL include at minimum:
 
 - All six note durations (whole, half, quarter, eighth, sixteenth, thirtysecond)
-- Dotted notes (dotted quarter, dotted eighth)
+- Dotted notes represented as `[note, dot]` pairs (dotted quarter, dotted eighth)
 - Octave up (1 and 2 dots above) and octave down (1 dot below)
 - All three accidentals (sharp, flat, natural)
 - All three articulations (accent, staccato, fermata)
-- All four barline types (normal, double, final, one of repeatOpen/repeatClose)
+- All four barline types (normal, double, final, both of repeatOpen/repeatClose)
 - At least **three** tied note pairs
 - At least one key change annotation
 - At least **three** text annotations (e.g., `cresc.`, `unis.`, `rit.`)
@@ -321,6 +383,7 @@ A hardcoded demo score SHALL be defined in `src/model/demo-score.ts` and exporte
   4. Septuplet spanning 3 beats
 - `version: "1.0"`, `keySignature`, `tonicMode`, `parts` (not `voices`)
 - All `Slur` objects in `Score.slurs` (not on Note), all annotations in `Score.annotations`
+- No `Note.dotted` field anywhere in the demo score
 
 #### Scenario: Demo score has no TypeScript type errors
 - **WHEN** the demo score is compiled
@@ -330,9 +393,13 @@ A hardcoded demo score SHALL be defined in `src/model/demo-score.ts` and exporte
 - **WHEN** `DEMO_SCORE.version` is read
 - **THEN** the value is `"1.0"`
 
-#### Scenario: Demo score contains four tuplet groups
-- **WHEN** `DEMO_SCORE.parts` is searched for notes with `tuplet !== null`
-- **THEN** at least four distinct tuplet groups (each with position "start", "middle", "end" notes) are found
+#### Scenario: Demo score uses ratio-only tuplets
+- **WHEN** tuplet notes in DEMO_SCORE are inspected
+- **THEN** every `note.tuplet` object has `position` and `ratio` fields, and NO `type` field
+
+#### Scenario: Demo score dot notes are separate objects
+- **WHEN** `DEMO_SCORE` is inspected for dotted notes
+- **THEN** each appears as two consecutive Note objects (`type: "note"` followed by `type: "dot"`), never as `dotted: true` on a single Note
 
 #### Scenario: Demo score uses `parts` not `voices`
 - **WHEN** `DEMO_SCORE` is inspected

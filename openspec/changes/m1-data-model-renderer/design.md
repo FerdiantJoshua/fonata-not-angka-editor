@@ -66,9 +66,9 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 
 ---
 
-### D4 — Dynamic measure division via LCM; TickSlot replaces BeatColumn
+### D4 — Dynamic measure division via LCM; TickSlot replaces BeatColumn; DEFAULT_DIVISION = 120
 
-**Decision:** Per-measure `division` (ticks per quarter note) = `lcm(60, d1, d2, ...)` where each `di` is the tuplet `ratio.actual` denominator for notes in that measure. Default is 60 (no tuplets). `BeatColumn` is renamed `TickSlot`. A TickSlot represents one unique `tickOffset` where at least one note begins.
+**Decision:** Per-measure `division` (ticks per quarter note) = `lcm(120, d1, d2, ...)` where each `di` is the tuplet `ratio.actual` denominator for notes in that measure. Default is 120 (no tuplets). `BeatColumn` is renamed `TickSlot`. A TickSlot represents one unique `tickOffset` where at least one note begins.
 
 **Tick duration formula:**
 - Non-tuplet note of base duration `b`: `ticks = 4 × division / denominator_of_b`
@@ -76,9 +76,9 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 - Tuplet note with ratio `{actual, normal}` at base duration `b`: `ticks = base_ticks × normal / actual`
   - Triplet eighth (3:2): `ticks = (division/2) × 2/3 = division/3`
   - Septuplet quarter (7:4): `ticks = division × 4/7`
-- Dotted note: total ticks = `base_ticks × 1.5`. Dot slot at `tickOffset + base_ticks` (separate TickSlot).
+- Dot note (type "dot"): tick duration = `base_ticks` where `base_ticks` is computed from the dot note's own `duration` field. Dot slot at `tickOffset + baseDuration_ticks_of_preceding_note`.
 
-**Why 60 as default:** 60 is the LCM of 3, 4, 5, 6, 10, 12, 15 — covers most common simple and compound subdivisions. Dynamic adjustment handles tuplets.
+**Why 120 as default:** 120 = 2³×3×5. This natively covers: 32nd notes (÷8), triplets (÷3), quintuplets (÷5), compound subdivisions — without requiring an LCM adjustment for the most common cases. A septuplet is the first tuplet requiring LCM adjustment: `lcm(120, 7) = 840`.
 
 **Why TickSlot (not proportional x):** Proportional spacing wastes space (a whole note would be 32× wider than a 32nd). Per-slot widths based on note glyph widths are more legible.
 
@@ -86,7 +86,7 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 
 ---
 
-### D5 — Overline algorithm: top-down stacking, tuplet-always-connected, measure-first input
+### D5 — Overline algorithm: top-down stacking, tuplet-always-connected, measure-first input; tickOffset pre-computed by Pass 1
 
 **Decision:** See `specs/overline-algorithm/spec.md` for the full algorithm. Key decisions:
 
@@ -95,6 +95,10 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 **Tuplet overlines always connected (Rule 2):** Tuplet notes form one unbroken beam group regardless of beat boundaries. Normal notes still group by tickOffset beat boundary (Rule 1).
 
 **OverlineRenderer input — measure-first:** The renderer receives `MeasureOverlineData[]` — a flat array where each entry holds the measure's `division` and a `parts: Record<partId, NoteLayout[]>` map. `division` is a per-measure property; placing it at the measure level avoids duplication across parts.
+
+**tickOffset belongs to Pass 1, not Pass 3:** All `tickOffset`, `x`, `y`, and `width` values in `NoteLayout` are pre-computed by the layout pass (Pass 1) and the note draw pass (Pass 2). The overline renderer does NOT compute tick offsets — it only reads them. This is why the overline spec no longer contains a tick-offset formula section.
+
+**Dot notes excluded from overlines:** A `type: "dot"` note always has `overlineCount = 0` and is never added to any beam group. The dot's TickSlot is reserved space only; it produces no NoteLayout entry.
 
 **Alternative considered (part-first):** `Record<partId, Array<{measureIndex, division, notes}>>`. Rejected: `division` would need duplication per-part, and the rendering loop would need to re-group by measure for barlines.
 
@@ -108,13 +112,43 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 
 ---
 
-### D7 — Dotted note as two independent tick slots
+### D6b — Tuplet ratio-only (no type enum)
 
-**Decision:** A dotted note occupies two TickSlots: the note slot (at `tickOffset`) and a dot slot (at `tickOffset + baseDuration_ticks`). The dot slot width = the natural width of the augmentation duration. The augmentation dot `<circle>` renders in the dot slot's x-range, not adjacent to the numeral.
+**Decision:** `Note.tuplet.type` (the `"duplet" | "triplet" | ...` enum) is removed entirely. The tuplet is described only by `ratio: { actual: number, normal: number }` and `position: "start" | "middle" | "end"`. The bracket numeral shown above the group is `ratio.actual`.
+
+**Rationale:** The enum was a redundant encoding of information already present in `ratio.actual`. Removing it eliminates a mapping layer, allows arbitrary tuplet ratios (custom values, mixed irregular groupings), and avoids an enum extension every time a new tuplet type is added. The UI uses keyboard shortcuts `Ctrl+2`–`Ctrl+7` to set `ratio.actual`; the controller derives the correct `ratio.normal` from musical convention.
+
+**Standard ratios:**
+| Shortcut | actual | normal |
+|---|---|---|
+| Ctrl+2 | 2 | 3 |
+| Ctrl+3 | 3 | 2 |
+| Ctrl+4 | 4 | 3 |
+| Ctrl+5 | 5 | 4 |
+| Ctrl+6 | 6 | 4 |
+| Ctrl+7 | 7 | 4 |
+
+**Septuplet across 3 beats:** `{ actual: 7, normal: 6 }` — 7 notes in the space of 6 eighth notes (3 quarter beats). `ratio.normal` must be adjusted from the table above for this case.
+
+---
+
+### D7 — Dotted note as two independent Note objects; dot is a first-class Note type
+
+**Decision:** A dotted note is stored as two consecutive `Note` objects in `measure.notes`:
+1. Base note: `{ type: "note", duration: "quarter", ... }`
+2. Dot note: `{ type: "dot", duration: "eighth", ... }` (duration = half the base duration)
+
+`Note.type` union is `"note" | "rest" | "dot"`. `Note.dotted: boolean` does NOT exist.
+
+The dot note occupies its own TickSlot (at `tickOffset + baseDuration_ticks`). The augmentation dot `<circle>` renders in that slot, not adjacent to the numeral.
+
+**Validation:** A dot note at position 0 in a measure (no preceding note) or immediately after a `type: "rest"` is invalid. The renderer draws it as `0` (rest style). The editor prevents creation in these positions via keyboard input guards.
 
 **Why not place the dot beside the numeral:** Placing the dot adjacent causes beat misalignment when voice 1 has a dotted eighth and voice 2 has two sixteenths. The dot slot occupies space proportional to its musical duration; subsequent notes align correctly.
 
-**Impact on overline algorithm:** The dot slot is NOT a `NoteLayout` entry — only actual notes have `NoteLayout` rows. The dot slot is a `TickSlot` with no associated note; it reserves horizontal space.
+**Why independent Note object instead of `dotted: boolean`:** Each Note maps to exactly one TickSlot. A dotted note needs two TickSlots; making the dot an independent Note naturally gives it its own slot, tickOffset, and `overlineCount = 0`. No special-case logic in the layout engine.
+
+**Impact on overline algorithm:** A `type: "dot"` Note always has `overlineCount = 0` and is NEVER included in any beam group. The dot TickSlot reserves horizontal space only.
 
 ---
 
@@ -126,14 +160,50 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 
 ---
 
-### D9 — Two-pass rendering: layout first, draw second
+### D9 — Five-pass rendering pipeline with explicit data contracts
 
-**Decision:** The renderer performs distinct passes in order:
-1. **Layout pass** — computes `LayoutPlan`: row assignments, measure x-positions, TickSlot x-positions per measure, dynamic division per measure.
-2. **Draw pass** — uses `LayoutPlan` to place every SVG element (numerals, dots, slashes, articulations).
-3. **Overline pass** — uses final note x-positions from the draw pass (via `MeasureOverlineData[]`).
+**Decision:** The renderer performs five distinct passes in order:
+1. **Layout pass** — `computeLayout(score, canvasWidth): LayoutPlan` — row assignments, measure x-positions, TickSlot x-positions, dynamic division, lyric widths.
+2. **Note draw pass** — `renderNotes(score, plan): { elements: ReactElement[], measureData: MeasureOverlineData[] }` — SVG elements for all numerals, octave dots, accidentals, articulations, ties. Also produces `MeasureOverlineData[]` for Pass 3.
+3. **Overline pass** — `renderOverlines(data: MeasureOverlineData[]): ReactElement[]` — beam grouping and SVG line elements.
+4. **Barline pass** — `renderBarlines(score, plan): ReactElement[]` — vertical barlines and bar number boxes.
+5. **Header pass** — `renderHeader(score, plan): ReactElement[]` — title, subtitle, key+time+tempo line, part labels, inline key change annotations.
 
-**Rationale:** Trying to compute positions and draw simultaneously leads to the beat-misalignment bug in the prototype. Separating layout from drawing makes each pass independently testable.
+**Rationale:** Trying to compute positions and draw simultaneously leads to the beat-misalignment bug in the prototype. Separating layout from drawing makes each pass independently testable. Five passes allow barlines and headers to share the same `LayoutPlan` without re-computing positions.
+
+### D9b — Single LayoutPlan for all parts; partTops in RowLayout
+
+**Decision:** There is ONE `LayoutPlan` for the entire score, shared across all parts. `RowLayout` includes `partTops: Record<string, number>` — a mapping from `partId` to the absolute SVG y of that part's note row top.
+
+```typescript
+interface RowLayout {
+  rowIndex: number
+  y: number
+  height: number
+  partTops: Record<string, number>  // partId → absolute SVG y
+  measures: MeasureLayout[]
+}
+```
+
+**Rationale:** TickSlots are shared across parts (cross-part beat alignment). Putting all layout information in one plan eliminates redundant position computation and makes cross-part alignment trivially correct.
+
+### D9c — Row packing with overflow: measuresPerRow is a maximum
+
+**Decision:** `score.measuresPerRow` is a **maximum** — the layout engine may place fewer measures per row when they don't fit. Overflow is detected by comparing the total minimum width of all measures in a candidate row against `maxRowWidth`:
+
+```
+maxRowWidth = canvasWidth − margins.left − margins.right − voiceLabelWidth − BAR_NUMBER_BOX_WIDTH
+```
+
+The row packing algorithm is a greedy pop-last-measure retry:
+1. Accumulate measures into a current row.
+2. If count >= `measuresPerRow` OR total minWidth > `maxRowWidth`: pop the last measure, emit the row, start a new row with the popped measure.
+3. Special case: if a single measure alone exceeds `maxRowWidth`, emit it anyway (no infinite retry).
+4. Forced breaks (`score.lineBreaks`) always emit the current row and start a new one.
+
+**Lyric width in Pass 1:** TickSlot widths already incorporate lyric syllable widths (`measureText()` calls). Row overflow detection therefore automatically accounts for lyric-wide slots. Syllable widths are pre-computed and cached by string before the slot construction loop to avoid redundant DOM calls.
+
+**Why A4:** Default canvas width = 794px (A4 at 96dpi). Future milestones may parameterize canvas size.
 
 ---
 
@@ -156,12 +226,15 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 | Risk | Mitigation |
 |---|---|
 | Overline algorithm is complex; edge cases may surface during implementation | Spec the algorithm in detail before implementation. See `specs/overline-algorithm/spec.md`. |
-| LCM can get large for exotic tuplets (e.g. 11-tuplet: lcm(60,11)=660) | Acceptable — large divisions only increase coordinate precision, not rendering complexity |
+| LCM can get large for exotic tuplets (e.g. 7-tuplet: lcm(120,7)=840; 11-tuplet: lcm(120,11)=1320) | Acceptable — large divisions only increase coordinate precision, not rendering complexity |
 | Dotted-note two-slot approach wastes horizontal space vs. adjacent dot | Intentional — the dot represents real musical duration. Scores will be slightly wider for dotted-note-heavy passages |
 | Slash accidental is unconventional vs. `#`/`b` | It's the native not angka convention. The future style toggle addresses users who prefer `#`/`b` |
 | `Voice`→`Part` rename is a breaking change on the prototype data | The prototype is not persistent data — no migration needed before M1 implementation |
 | Vite migration may break Tailwind CSS v4 config | Test the build immediately after scaffold setup. Use `@tailwindcss/vite` plugin, not PostCSS. |
 | Demo score may not cover all rendering edge cases | Design the demo score explicitly against the feature checklist in `specs/score-data-model/spec.md`. |
+| `measureText()` for lyric widths has browser DOM overhead | Pre-compute all syllable widths in one pass before slot construction; cache by string. |
+| Row packing retries may be O(M × measuresPerRow) in worst case | Acceptable for M1. Future improvement: binary search for optimal measure count per row. |
+| Dot note validation (dot after rest) must be enforced at editor AND renderer | Both layers must check — renderer as a fallback for imported data. Keyboard guard is primary. |
 
 ## Open Questions
 
