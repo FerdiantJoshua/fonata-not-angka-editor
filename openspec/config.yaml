@@ -14,19 +14,20 @@ context: |
   Architecture:
     - Score canvas is a pure SVG renderer — takes props, outputs SVG, no internal state
     - Score data model lives in app/page.tsx (prototype) — moving to Zustand store later
-    - All types defined in page.tsx for now; definitive model is in not-angka-editor-spec-v3.md
+    - All types defined in page.tsx for now; definitive model is in not-angka-editor-spec-v7.md
     - Custom rendering pipeline: layout engine → note renderer → overline renderer → slur/tie renderer → annotation renderer → lyric renderer → cursor overlay
 
   Domain knowledge:
     - Not angka uses numerals 1–7 for scale degrees, 0 for rest
     - Duration shown by overlines above the numeral (1 overline = eighth, 2 = sixteenth, 3 = 32nd)
+    - Augmentation dots (type: "dot") are independent Note objects; their overline count is determined by their duration field, the same mapping as all other notes — they participate in beam groups when overlineCount > 0
     - Octave shown by dots above/below the numeral
-    - Overlines are grouped by beat boundary (beam grouping algorithm)
+    - Overlines are grouped by beat boundary (beam grouping algorithm); tuplet notes always form one unbroken group regardless of beat boundaries
     - Target output quality matches Parnumation (Word macro) but better — smoother slurs, better spacing
-    - Key is expressed as "Do = X" (e.g. Do = C, Do = Eb)
+    - Key is expressed as "<mode> = <tonic>" (e.g. "Do = C" for major, "La = A" for natural minor); mode is set per score via the TonicMode field ("do", "la", others reserved)
     - SATB choral layout: one voice per row (Mode A), with shared lyrics convention (A carries SA lyrics, B carries TB lyrics)
 
-  Source of truth: not-angka-editor-spec-v3.md
+  Source of truth: not-angka-editor-spec-v7.md
 
 rules:
   proposal:
@@ -36,6 +37,6 @@ rules:
     - Keep proposals under 600 words
   tasks:
     - Each task must be independently implementable
-    - Tasks touching the data model must also update not-angka-editor-spec-v3.md to stay in sync
+    - Tasks touching the data model must also update not-angka-editor-spec-v7.md to stay in sync
     - Tasks touching the renderer must reference the rendering pass they belong to (§4.5)
     - Break tasks into chunks of max 2–3 hours of implementation work
