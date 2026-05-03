@@ -253,9 +253,7 @@ For each note in each part (voice 1 only in M1), the note draw pass SHALL render
 - Numeral `<text>` `"0"`. Same font and position as a note numeral.
 
 **`type: "dot"`:**
-- `<circle>` radius 2px, fill `#1a1a1a`, centered in the dot TickSlot's x-range and at `note_baseline_y − 2`. No numeral. No overlines. No accidentals.
-
-**Validation override rendering:** If a dot note is at position 0 or after a rest (invalid), render it as `"0"` (rest style) instead of the dot circle.
+- `<circle>` radius 2px, fill `#1a1a1a`, centered in the dot TickSlot's x-range and at `note_baseline_y − 2`. No numeral. No accidentals. Overlines are rendered based on the `duration` field, same as all other notes (e.g., a dot with `duration: "eighth"` contributes to a level-1 overline).
 
 #### Scenario: Degree 5 renders numeral "5"
 - **WHEN** a note has `degree: 5`
@@ -281,13 +279,15 @@ For each note in each part (voice 1 only in M1), the note draw pass SHALL render
 - **WHEN** a note has `accidental: "natural"`
 - **THEN** a `<text>` element with `♮` appears centered above the numeral, not a diagonal line
 
-#### Scenario: Dot note renders as circle only
-- **WHEN** a note has `type: "dot"`
-- **THEN** a `<circle>` appears in the dot TickSlot; no numeral and no overline
+#### Scenario: Dot note renders as circle with optional overline
+- **WHEN** a note has `type: "dot"` and `duration: "quarter"` (or longer)
+- **THEN** a `<circle>` appears in the dot TickSlot with no numeral and no overline (overlineCount=0 for quarter)
+- **WHEN** a note has `type: "dot"` and `duration: "eighth"` (or shorter)
+- **THEN** a `<circle>` appears in the dot TickSlot and its overline is drawn (overlineCount ≥ 1)
 
-#### Scenario: Invalid dot renders as rest
-- **WHEN** a dot note appears after a rest note
-- **THEN** the renderer draws `0` in that slot instead of a circle
+#### Scenario: Dot after rest renders as dot circle (no override)
+- **WHEN** a dot note appears after a rest note in the data model
+- **THEN** the renderer draws the dot `<circle>` as-is — it does NOT draw `0` or any rest-style override
 
 #### Scenario: Articulation stacking — accent below fermata
 - **WHEN** a note has `articulations: ["accent", "fermata"]`

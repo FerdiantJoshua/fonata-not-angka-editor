@@ -13,17 +13,21 @@ Each note duration has an **overline count** — the number of overlines drawn a
 | sixteenth | 2 |
 | thirtysecond | 3 |
 
-A dot note (`type: "dot"`) always has `overlineCount = 0` regardless of its `duration` field — dots are never part of any beam group and never receive overlines.
+A dot note (`type: "dot"`) follows the same duration-to-overline-count mapping as all other notes. Its `duration` field determines its overline count.
 
-Notes with overline count 0 are never part of a beam group. Rests with overline count > 0 ARE included in beam groups.
+Notes with overline count 0 are never part of a beam group. Rests with overline count > 0 ARE included in beam groups. Dot notes with overline count > 0 ARE included in beam groups.
 
 #### Scenario: Duration to overline count mapping
 - **WHEN** a note has duration `"sixteenth"`
 - **THEN** its overline count is 2
 
-#### Scenario: Dot note always has overline count 0
-- **WHEN** a note has `type: "dot"`
-- **THEN** its overline count is 0, regardless of its `duration` field
+#### Scenario: Dot note overline count follows its duration
+- **WHEN** a note has `type: "dot"` and `duration: "eighth"`
+- **THEN** its overline count is 1 (the same as any other note with `duration: "eighth"`)
+
+#### Scenario: Dot note with duration "sixteenth" has overline count 2
+- **WHEN** a note has `type: "dot"` and `duration: "sixteenth"`
+- **THEN** its overline count is 2
 
 ---
 
@@ -41,7 +45,7 @@ Notes with `tickOffset` in `[k × beat_ticks, (k+1) × beat_ticks)` belong to th
 
 **Priority:** Rule 2 takes precedence over Rule 1. Notes with `tuplet !== null` always use Rule 2.
 
-Only notes with `overlineCount > 0` are included in any group. Dot notes (overlineCount=0) and notes without overlines are excluded.
+Only notes with `overlineCount > 0` are included in any group. Notes without overlines are excluded.
 
 **Algorithm complexity:**
 - **Time:** O(N) per (partId, measureIndex), where N = notes in the group.
@@ -58,9 +62,10 @@ Only notes with `overlineCount > 0` are included in any group. Dot notes (overli
 - **WHEN** a 4/4 measure has four eighth notes (no tuplet) with division=120
 - **THEN** notes at tickOffsets 0 and 60 are in group 1; notes at 120 and 180 are in group 2
 
-#### Scenario: Dot note is excluded from beam groups
-- **WHEN** a measure contains [eighth, dot, sixteenth]
-- **THEN** the dot is not in any beam group; the eighth and sixteenth are grouped together if in the same beat
+#### Scenario: Dot note participates in beam group when its overline count is > 0
+- **WHEN** a measure contains [eighth, dot(duration=sixteenth), sixteenth] in the same beat
+- **THEN** all three notes are in the same beam group
+- **THEN** the eighth has overlineCount=1, the dot has overlineCount=2, the sixteenth has overlineCount=2
 
 #### Scenario: Rest within a group is included
 - **WHEN** a beat group contains: eighth note, eighth rest, eighth note
@@ -111,7 +116,7 @@ For each beam group, draw one primary overline (level 1) spanning from the left 
 
 ### Requirement: Secondary overlines for mixed-level groups
 
-For overline level L ≥ 2, find contiguous sub-spans where every note has `overlineCount ≥ L` (dot notes excluded), then draw one line per sub-span at level-L y.
+For overline level L ≥ 2, find contiguous sub-spans where every note has `overlineCount ≥ L`, then draw one line per sub-span at level-L y.
 
 **Algorithm complexity:**
 - **Time:** O(N × L_max) per group, where L_max ≤ 3. Effectively O(N).
@@ -120,7 +125,9 @@ For overline level L ≥ 2, find contiguous sub-spans where every note has `over
 - **Improvement:** None needed. L_max is hardcoded to 3.
 
 #### Scenario: Dotted eighth + sixteenth — partial secondary
-- **WHEN** a group has [eighth, dot(sixteenth-duration), sixteenth]: dot excluded → effective group is [eighth, sixteenth]
+- **WHEN** a group has [eighth (overlineCount=1), dot(duration=sixteenth, overlineCount=2), sixteenth (overlineCount=2)]
+- **THEN** level 1 spans all three notes (from the eighth's left edge to the sixteenth's right edge)
+- **THEN** level 2 spans only the dot and the sixteenth (the contiguous sub-span where overlineCount ≥ 2)
 
 #### Scenario: Eighth + two sixteenths on one beat
 - **WHEN** a beat group contains [eighth (1), sixteenth (2), sixteenth (2)]
@@ -132,12 +139,13 @@ For overline level L ≥ 2, find contiguous sub-spans where every note has `over
 
 #### Scenario: 32nd note in a mixed group
 - **WHEN** a beat group contains [sixteenth (2), thirtysecond (3)]
-- **THEN** level 1 spans both; level 2 spans both; level 3 spans only the thirtysecond
-- **THEN** level 1 spans both; level 2 spans only the sixteenth
+- **THEN** level 1 spans both notes
+- **THEN** level 2 spans both notes (both have overlineCount ≥ 2)
+- **THEN** level 3 spans only the thirtysecond (only it has overlineCount ≥ 3)
 
 #### Scenario: Non-contiguous sixteenths — two separate secondary overlines
-- **WHEN** effective group (dots excluded) is [sixteenth, eighth, sixteenth]
-- **THEN** level 2 produces two separate short lines: one for each sixteenth
+- **WHEN** a beam group contains [sixteenth, eighth, sixteenth]
+- **THEN** level 2 produces two separate short lines: one for each sixteenth (the eighth in the middle has overlineCount=1, breaking the contiguous sub-span)
 
 #### Scenario: Four sixteenth notes (homogeneous group)
 - **WHEN** a group contains four sixteenths
@@ -190,7 +198,8 @@ interface NoteLayout {
   x: number                     // left edge of note's TickSlot (absolute SVG x)
   width: number                 // width of the TickSlot
   y: number                     // top edge of the numeral bounding box
-  overlineCount: number          // 0 for whole/half/quarter/dot/rest, 1 for eighth, 2 for sixteenth, 3 for 32nd
+  overlineCount: number          // 0 for whole/half/quarter/rest; for dot notes, follows the duration field (same mapping)
+                                 // 1 for eighth, 2 for sixteenth, 3 for 32nd
   voice: number
   tuplet: Note["tuplet"]
 }

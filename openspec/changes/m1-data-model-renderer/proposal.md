@@ -30,7 +30,7 @@ M1 is the foundation milestone: before any interaction or editing can be built, 
 
 - `score-data-model`: Canonical TypeScript interfaces for all score data. Single source of truth for all subsequent milestones. Includes `Part` (formerly `Voice`), `KeySignature`, `TonicMode`, bidirectional key mapping, `Note.voice`, ratio-only tuplet (no type enum), `Note.type: "note" | "rest" | "dot"` (dot as independent note object, `Note.dotted` removed).
 - `score-renderer`: SVG 5-pass rendering pipeline with explicit data contracts. Layout engine: TickSlot grid with dynamic division (DEFAULT_DIVISION=120), single shared LayoutPlan with partTops, row packing with overflow detection, lyric width factored into Pass 1. Note renderer: slash accidentals, dot note as circle in own slot. Barline renderer. Modality-aware header. Pure function: `(Score, canvasWidth) → SVG`.
-- `overline-algorithm`: Beam-grouping algorithm. Rule 1: normal notes grouped by tickOffset beat boundary (tickOffset pre-computed by layout pass). Rule 2: tuplet notes always form one connected group. Top-down stacking formula. `MeasureOverlineData[]` input with per-measure `division`. Dot notes (`type:"dot"`) always `overlineCount=0`, excluded from all beam groups.
+- `overline-algorithm`: Beam-grouping algorithm. Rule 1: normal notes grouped by tickOffset beat boundary (tickOffset pre-computed by layout pass). Rule 2: tuplet notes always form one connected group. Top-down stacking formula. `MeasureOverlineData[]` input with per-measure `division`. Dot notes (`type:"dot"`) follow the same duration-to-overlineCount mapping as all other notes and participate in beam groups when their `overlineCount > 0`.
 
 ### Modified Capabilities
 

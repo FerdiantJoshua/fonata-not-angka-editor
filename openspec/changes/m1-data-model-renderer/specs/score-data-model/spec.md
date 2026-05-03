@@ -181,12 +181,12 @@ The `Note.type` field SHALL include `"dot"` in its union. The `Note.dotted` bool
 | eighth | sixteenth |
 | sixteenth | thirtysecond |
 
-**Rendering:** A dot note renders as a small `<circle>` (radius 2px, fill `#1a1a1a`) centered in its TickSlot. It produces no numeral and no overlines (`overlineCount = 0` always).
+**Rendering:** A dot note renders as a small `<circle>` (radius 2px, fill `#1a1a1a`) centered in its TickSlot. It produces no numeral and no accidentals. Its overline count is determined by its `duration` field using the same mapping as all other notes (e.g., a dot with `duration: "eighth"` has `overlineCount = 1`).
 
 **Validation rules:**
 - A dot note SHALL NOT appear at position 0 in a measure's notes array (no preceding note exists).
 - A dot note SHALL NOT appear immediately after a `type: "rest"` note.
-- If either rule is violated (e.g., via data import), the dot note SHALL be rendered as a rest (`0`).
+- The editor enforces both rules via keyboard input guards. The renderer renders the dot circle as-is for any input — it does not override invalid positions with rest style.
 
 **Keyboard input:** Pressing `.` inserts a dot note immediately after the current note. The dot note's duration is auto-computed from the preceding note.
 
@@ -200,9 +200,9 @@ The `Note.type` field SHALL include `"dot"` in its union. The `Note.dotted` bool
 - **WHEN** a Note has `type: "dot"`
 - **THEN** `note.degree` is `null` and the renderer draws a circle, not a numeral
 
-#### Scenario: Dot after rest is invalid — renders as rest
-- **WHEN** a dot note appears immediately after a rest note
-- **THEN** the renderer treats it as a rest (renders `0`)
+#### Scenario: Dot after rest is invalid — editor prevents creation
+- **WHEN** the user tries to insert a dot note immediately after a rest note via keyboard
+- **THEN** the editor rejects the input; the renderer draws whatever is in the data model as-is (dot circle) without any override
 
 #### Scenario: No `dotted` field on Note
 - **WHEN** TypeScript compiles code that accesses `note.dotted`

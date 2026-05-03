@@ -1,6 +1,6 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.6  
+**Version:** 0.7  
 **Status:** Draft — under review  
 **Last updated:** 2026-05-03
 
@@ -627,8 +627,8 @@ interface Note {
   id: string;                        // UUID, stable across edits
   type: "note" | "rest" | "dot";    // "dot" = augmentation dot (independent note object)
                                      // A dotted quarter = [{type:"note",duration:"quarter"}, {type:"dot",duration:"eighth"}]
-                                     // "dot" notes: degree=null, overlineCount=0, never in beam groups
-                                     // Invalid dot positions (index 0 or after rest): rendered as "0" (rest)
+                                     // "dot" notes: degree=null; overline count is determined by the duration field,
+                                     //   following the same mapping as all other notes
   degree: 1 | 2 | 3 | 4 | 5 | 6 | 7 | null;   // null for rest and dot
   octave: number;                    // 0 = reference, +1 = one dot above, -1 = one dot below
                                      // irrelevant for dot and rest
@@ -813,7 +813,7 @@ For each note in each visible part (voice 1 only in M1), renders: numeral `<text
 
 **Pass 3 — Overline renderer**
 
-Groups notes into beam groups and draws overline `<line>` elements. Uses only pre-computed `NoteLayout` fields — does NOT recompute tick offsets. `type: "dot"` notes always have `overlineCount = 0` and are excluded from all beam groups.
+Groups notes into beam groups and draws overline `<line>` elements. Uses only pre-computed `NoteLayout` fields — does NOT recompute tick offsets. Dot notes (`type: "dot"`) participate in beam groups and receive overlines based on their `duration` field, following the same mapping as all other notes.
 
 **Stacking direction — top-down:** Level 1 (primary) is the **topmost** overline (furthest from numeral). Formula: `level_k_y = note_top_y − bottom_gap − (maxLevel − k) × (strokeWidth + interGap)`.
 
@@ -989,4 +989,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.5 —*
+*— End of Specification v0.7 —*

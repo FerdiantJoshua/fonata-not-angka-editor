@@ -98,7 +98,7 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 
 **tickOffset belongs to Pass 1, not Pass 3:** All `tickOffset`, `x`, `y`, and `width` values in `NoteLayout` are pre-computed by the layout pass (Pass 1) and the note draw pass (Pass 2). The overline renderer does NOT compute tick offsets — it only reads them. This is why the overline spec no longer contains a tick-offset formula section.
 
-**Dot notes excluded from overlines:** A `type: "dot"` note always has `overlineCount = 0` and is never added to any beam group. The dot's TickSlot is reserved space only; it produces no NoteLayout entry.
+**Dot notes in overlines:** A `type: "dot"` note follows the same duration-to-overlineCount mapping as all other notes. Dot notes with `overlineCount > 0` ARE included in beam groups. The dot TickSlot contributes horizontal space proportional to its duration, same as any other note slot.
 
 **Alternative considered (part-first):** `Record<partId, Array<{measureIndex, division, notes}>>`. Rejected: `division` would need duplication per-part, and the rendering loop would need to re-group by measure for barlines.
 
@@ -142,13 +142,13 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 
 The dot note occupies its own TickSlot (at `tickOffset + baseDuration_ticks`). The augmentation dot `<circle>` renders in that slot, not adjacent to the numeral.
 
-**Validation:** A dot note at position 0 in a measure (no preceding note) or immediately after a `type: "rest"` is invalid. The renderer draws it as `0` (rest style). The editor prevents creation in these positions via keyboard input guards.
+**Validation:** A dot note at position 0 in a measure (no preceding note) or immediately after a `type: "rest"` is invalid. The editor prevents creation in these positions via keyboard input guards. The renderer renders the dot circle as-is regardless of position — no override to rest style.
 
 **Why not place the dot beside the numeral:** Placing the dot adjacent causes beat misalignment when voice 1 has a dotted eighth and voice 2 has two sixteenths. The dot slot occupies space proportional to its musical duration; subsequent notes align correctly.
 
-**Why independent Note object instead of `dotted: boolean`:** Each Note maps to exactly one TickSlot. A dotted note needs two TickSlots; making the dot an independent Note naturally gives it its own slot, tickOffset, and `overlineCount = 0`. No special-case logic in the layout engine.
+**Why independent Note object instead of `dotted: boolean`:** Each Note maps to exactly one TickSlot. A dotted note needs two TickSlots; making the dot an independent Note naturally gives it its own slot, tickOffset, and overline count based on its duration — no special-case logic in the layout engine.
 
-**Impact on overline algorithm:** A `type: "dot"` Note always has `overlineCount = 0` and is NEVER included in any beam group. The dot TickSlot reserves horizontal space only.
+**Impact on overline algorithm:** A `type: "dot"` Note follows the same duration-to-overlineCount mapping as all other notes. A dot with `duration: "eighth"` has `overlineCount = 1`; a dot with `duration: "sixteenth"` has `overlineCount = 2`. Dots participate in beam groups when their overlineCount is > 0, exactly as any other note would.
 
 ---
 
@@ -234,7 +234,7 @@ The row packing algorithm is a greedy pop-last-measure retry:
 | Demo score may not cover all rendering edge cases | Design the demo score explicitly against the feature checklist in `specs/score-data-model/spec.md`. |
 | `measureText()` for lyric widths has browser DOM overhead | Pre-compute all syllable widths in one pass before slot construction; cache by string. |
 | Row packing retries may be O(M × measuresPerRow) in worst case | Acceptable for M1. Future improvement: binary search for optimal measure count per row. |
-| Dot note validation (dot after rest) must be enforced at editor AND renderer | Both layers must check — renderer as a fallback for imported data. Keyboard guard is primary. |
+| Dot note validation (dot after rest) must be enforced at the editor layer | Keyboard guard is the primary prevention. The renderer does not override invalid dot positions — it renders the dot circle as-is. |
 
 ## Open Questions
 
