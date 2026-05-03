@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.4  
+**Version:** 0.5  
 **Status:** Draft — under review  
-**Last updated:** 2026-04-21
+**Last updated:** 2026-05-01
 
 ---
 
@@ -73,9 +73,9 @@ This section defines every visual element the renderer must produce, derived fro
 | Rest | `0` (zero), same size as note numerals. |
 | Octave above | Small dot above the numeral. Stack dots for multiple octaves up. |
 | Octave below | Small dot below the numeral. Stack dots for multiple octaves down. |
-| Sharp | Raised `#` symbol immediately after the numeral, smaller than the numeral. |
-| Flat | Raised `b` symbol immediately after the numeral, smaller than the numeral. |
-| Natural | Raised `♮` symbol, cancels a previous accidental within a measure. |
+| Sharp | A `/` (forward slash) line drawn over the numeral — the note appears visually "crossed". |
+| Flat | A `\` (backslash) line drawn over the numeral — the note appears visually "crossed" in the other direction. |
+| Natural | `♮` symbol drawn over the numeral, cancels a previous accidental within a measure. |
 
 ### 2.2 Duration — Overlines
 
@@ -130,7 +130,7 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
 | Repeat open | `\|:` at start of repeated section. |
 | Repeat close | `:\|` at end. |
 | Time signature | Fraction (e.g. `4/4`, `3/4`, `6/8`) at score start; repeated inline when a time change occurs (e.g. a single `5/4` measure within a `4/4` score, as in the Bagimu Negeri reference). |
-| Key / tonal center | `Do = C` style in the score header. Inline key changes written as `(Do=E)` or `Do=Ab` above the measure where the change occurs. |
+| Key / tonal center | `<mode> = <tonic>` style in the score header, e.g. `Do = C` (major) or `La = A` (natural minor). The mode prefix reflects the active `tonicMode` setting. Inline key changes written as `(Do=E)`, `(La=C#)`, etc. above the measure. See §4.3 `TonicMode`. |
 | Modulation cue | `[1=7]` style annotation (seen in Rayuan Pulau Kelapa) indicating a transposition relationship for performers. Stored as a text annotation — no structural effect on pitch data. |
 | Tempo marking | Text above the first measure, e.g. `Tenderly (♩= c. 88)` or `Driving (♩= ca.138)`. |
 | Bar number | Displayed in a small **bordered box** at the left of each system row, showing the first measure number in that row. Matches reference style (boxed `1`, `5`, `9`, etc.). |
@@ -187,7 +187,8 @@ When creating a new score, a setup panel collects:
 | Lyricist | Free text, optional — displayed on the left side of the score header, as a counterpart to the right-side arranger credit. |
 | Arranger | Free text, optional (displayed as e.g. `SATB by FERDIANT J. M.`) |
 | Footer text | Free text, optional — displayed at the bottom of the score (e.g. choir name + date). |
-| Key (`Do = ?`) | Dropdown: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B |
+| Key | Dropdown of 13 major tonic names: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B. Stored internally as `KeySignature` (see §4.3). |
+| Tonal mode | Dropdown: Do (major), La (natural minor). Stored as `TonicMode`. Controls the prefix shown in the score header and key change labels. v1 implements Do and La; others reserved. |
 | Time signature | Dropdown: 2/4, 3/4, 4/4, 6/8, or custom |
 | Tempo | BPM number + optional text label (Tenderly, Andante, Driving, etc.) |
 | Number of voices | 1–5. Voice names editable (defaults: S, A, T, B, Dsc.) |
@@ -233,12 +234,16 @@ Duration shortcuts use a **sequential layout**: `Shift+1` through `Shift+6` map 
 
 Tuplet input is **selection-first**: enter the notes at nominal duration first, then select them and apply the tuplet modifier. The app adjusts playback duration to fit the tuplet ratio and renders the bracket + number above the group.
 
-| Key | Action |
-|---|---|
-| `Ctrl+3` | Apply / remove **triplet** (3 in the space of 2) on selected notes |
-| `Ctrl+5` | Apply / remove **quintuplet** (5 in the space of 4) on selected notes |
+| Key | Action | Ratio |
+|---|---|---|
+| `Ctrl+2` | Apply / remove **duplet** (2 in the space of 3) | 2 : 3 |
+| `Ctrl+3` | Apply / remove **triplet** (3 in the space of 2) | 3 : 2 |
+| `Ctrl+4` | Apply / remove **quadruplet** (4 in the space of 3) | 4 : 3 |
+| `Ctrl+5` | Apply / remove **quintuplet** (5 in the space of 4) | 5 : 4 |
+| `Ctrl+6` | Apply / remove **sextuplet** (6 in the space of 4) | 6 : 4 |
+| `Ctrl+7` | Apply / remove **septuplet** (7 in the space of 4) | 7 : 4 |
 
-The tuplet bracket and numeral are rendered above the overline of the group.
+The tuplet bracket and numeral are rendered above the overline group. **Tuplet overlines are always drawn as a single connected beam regardless of beat boundaries** — a septuplet spanning 3 beats has one unbroken overline.
 
 ### 3.6 Keyboard Shortcuts — Articulation
 
@@ -343,7 +348,7 @@ Annotations float above the voice row at a specific horizontal position.
 - **Text annotations:** `cresc.`, `decresc.`, `a tempo`, `rit.`, `unis.`, `div.`, free text — entered via a text field.
 - **Repositioning:** drag horizontally within the annotation zone.
 - **Deleting:** select and press `Delete`.
-- **Key change:** `Ctrl+K` at a measure opens a dialog to set an inline key change (`Do=X`). Rendered above the measure.
+- **Key change:** `Ctrl+K` at a measure opens a dialog to set an inline key change. The label is `<mode>=<tonic>` where `<mode>` reflects the score's active `tonicMode` (e.g. `Do=E`, `La=C#`). A key change can also change the tonicMode — the dialog offers a combined key + mode selector.
 - **Modulation cue:** `[1=7]` style — entered as free text annotation, no structural effect.
 
 ### 3.12 Bar Numbers
@@ -523,14 +528,16 @@ interface Score {
   lyricist: string | null;           // displayed left of score header, counterpart to right-side arranger
   arranger: string | null;
   footerText: string | null;         // e.g. choir name + date, shown at bottom of printed score
-  key: string;                       // tonic, e.g. "C", "Eb", "Bb"
+  keySignature: KeySignature;        // circle-of-fifths position (see KeySignature below)
+  tonicMode: TonicMode;              // which scale degree is "home" for display (see TonicMode below)
   timeSignature: { numerator: number; denominator: number };
   tempo: { bpm: number; label: string | null };
-  voices: Voice[];                   // ordered, 1–5
+  parts: Part[];                     // ordered, 1–5 (formerly "voices" — renamed to align with MusicXML)
   layoutMode: "onePerRow";           // v1 only; "twoPerRow" reserved for v2
   measuresPerRow: number;            // default auto-layout target (default: 4)
   lineBreaks: Set<number>;           // measure indices where a forced line break occurs before that measure
-  slurs: Slur[];                     // all slur spans across all voices
+                                     // serialized as number[] in .notangka JSON
+  slurs: Slur[];                     // all slur spans across all parts
   annotations: Annotation[];         // dynamics, text labels, key changes, modulation cues
   displaySettings: ScoreDisplaySettings;  // persisted per-score; affects print output
   createdAt: string;                 // ISO timestamp
@@ -555,18 +562,46 @@ interface ScoreDisplaySettings {
 interface UserViewState {
   zoom: number;                      // canvas zoom level, default 1.0
 }
+
+// Key signature: circle-of-fifths position, following MusicXML's <fifths> concept.
+// "fourths" = flat direction (each step adds a flat); "fifths" = sharp direction.
+interface KeySignature {
+  type: "fifths" | "fourths" | null; // null = C (no accidentals)
+  value: number;                     // 0 for C, 1–6 for keys with accidentals
+}
+
+// Bidirectional mapping — display name ↔ KeySignature:
+// type=null,    value=0 → "C"
+// type=fifths,  value=1 → "G"   | type=fourths, value=1 → "F"
+// type=fifths,  value=2 → "D"   | type=fourths, value=2 → "Bb"
+// type=fifths,  value=3 → "A"   | type=fourths, value=3 → "Eb"
+// type=fifths,  value=4 → "E"   | type=fourths, value=4 → "Ab"
+// type=fifths,  value=5 → "B"   | type=fourths, value=5 → "Db"
+// type=fifths,  value=6 → "F#"  | type=fourths, value=6 → "Gb"
+// Both mappings (display → KeySignature and KeySignature → display) are provided as constants.
+
+// Tonal mode: which scale degree serves as the "home" tonic for display purposes.
+// Controls the prefix in score header and key change labels: "Do = C", "La = A", etc.
+// v1 implements "do" (major) and "la" (natural minor). Others are reserved for future extension.
+// The KeySignature describes which sharps/flats are active; TonicMode describes which degree is home.
+// Example: keySignature={fourths,0}="C" + tonicMode="la" → header shows "La = A" (A natural minor).
+type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 ```
 
-#### Voice
+#### Part
+
+> **Terminology:** What was previously called "Voice" (Soprano, Alto, etc.) is now called **Part**, to align with MusicXML's `<part>`. The term **Voice** now refers exclusively to the sub-voice within a Part — the `Note.voice` field (MusicXML voice concept). In simple scores every note has `voice: 1`. When a Part divides temporarily (e.g. Soprano → S1 + S2 for a few measures), notes in the split use `voice: 1` and `voice: 2` on the same Part row.
 
 ```typescript
-interface Voice {
+interface Part {
   id: string;
   name: string;                      // e.g. "S", "A", "T", "B", "Dsc."
+  color: string;                     // hex color for left-border indicator and UI panels
+  visible: boolean;                  // false = hidden from canvas and print output
   measures: Measure[];
   lyricLines: LyricLine[];           // one per verse, default one empty line
-  sharedLyricsWith: string | null;   // voice ID of the voice whose lyrics are displayed for this voice
-                                     // if set, this voice has no lyric rows of its own
+  sharedLyricsWith: string | null;   // part ID of the part whose lyrics are displayed for this part
+                                     // if set, this part has no lyric rows of its own
 }
 ```
 
@@ -596,9 +631,13 @@ interface Note {
   duration: "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond";
   dotted: boolean;
   tied: boolean;                     // this note is tied to the next (curved arc rendered between them)
+  voice: number;                     // 1-based voice within the part (default: 1)
+                                     // enables S1/S2 splits without creating a new Part
   tuplet: {
-    type: "triplet" | "quintuplet";
+    type: "duplet" | "triplet" | "quadruplet" | "quintuplet" | "sextuplet" | "septuplet";
     position: "start" | "middle" | "end";
+    ratio: { actual: number; normal: number }; // e.g. triplet = { actual: 3, normal: 2 }
+                                               // determines tick duration: note_ticks = beat_ticks × normal / actual
   } | null;
   articulations: ("accent" | "staccato" | "fermata")[];   // extensible array; empty = no articulation
 }
@@ -609,7 +648,7 @@ interface Note {
 ```typescript
 interface Slur {
   id: string;
-  voiceId: string;
+  partId: string;
   startNoteId: string;
   endNoteId: string;
   direction: "above" | "below";      // default "above"
@@ -621,11 +660,11 @@ interface Slur {
 ```typescript
 interface Annotation {
   id: string;
-  voiceId: string | null;            // which voice row it appears above; null = above all voices
+  partId: string | null;             // which part row it appears above; null = above all parts
   measureIndex: number;              // horizontal anchor
-  noteId: string | null;            // precise horizontal anchor within the measure
+  noteId: string | null;             // precise horizontal anchor within the measure
   type: "dynamic" | "text" | "keyChange" | "modulationCue" | "tempoChange";
-  value: string;                     // e.g. "mf", "cresc.", "Do=E", "[1=7]", "a tempo"
+  value: string;                     // e.g. "mf", "cresc.", "Do=E", "La=A", "[1=7]", "a tempo"
   italic: boolean;
 }
 ```
@@ -678,13 +717,29 @@ The renderer is a **pure function**: `Score + LayoutPlan → SVG`. Called on eve
 
 **Rendering passes (in order):**
 
-1. **Layout engine** — computes measure widths and **beat-column positions** within each measure, determines row breaks (respecting forced breaks and the measures-per-row target), assigns each measure to a row and horizontal position. Output: `LayoutPlan`.
+1. **Layout engine** — computes per-measure **dynamic division**, assigns each note a `tickOffset`, builds `TickSlot[]` for the measure, determines row breaks, and assigns each measure to a row and horizontal position. Output: `LayoutPlan`.
 
-   **Beat alignment requirement:** Within each measure, the horizontal position of each note is determined by its beat position — not by its index in the notes array. All voices sharing the same measure must have their notes aligned to the same beat-column grid. A beat column is as wide as the widest note (or note group) that falls on that beat across all voices. This ensures that beat 1 of soprano and beat 1 of alto are vertically aligned, even if one voice has more subdivisions in that beat than another. Left-alignment within each beat column (v1).
+   **Dynamic measure division (MusicXML `<divisions>` concept):**
+   - The division value = number of ticks per quarter note for a given measure.
+   - Default starting value: **60** (divisible by 2, 3, 4, 5, 6, 10, 12, 15 — covers all common tuplet ratios).
+   - Per measure, division is adjusted to the LCM of 60 and all required denominators: `division = lcm(60, all_tuplet_ratio_denominators_in_measure)`. For a measure with 32nd notes (denom=8) and triplets (denom=3): `lcm(60, 8, 3) = 120`. For septuplets (denom=7): `lcm(60, 7) = 420`.
+   - Each note's `tickOffset` = its position in ticks from measure start.
+   - Duration in ticks for a note with `tuplet.ratio = { actual, normal }`: `noteTicks = baseDuration_ticks × normal / actual`.
+
+   **Tick slot alignment:**
+   A `TickSlot` is created for each unique `tickOffset` across all parts in the measure, plus one extra slot per dotted note (for the visual dot, which occupies its own space equal to the augmentation duration). All notes with the same `tickOffset` share the same x position. Slot width = max natural note width across all parts at that offset. Slots accumulate left to right. This guarantees beat and tuplet alignment across all parts without any beat-level accumulation.
+
+   **Beat alignment requirement (unchanged):** Parts are always vertically aligned — if Part 1 and Part 2 both have notes at `tickOffset=0`, they share the same x column.
 
 2. **Note renderer** — for each note: renders the numeral, octave dots, accidental, and articulation marks (accent, staccato, fermata). Does not draw overlines yet.
 
-3. **Overline renderer (beam grouping)** — a separate pass after note rendering, because it needs final x-positions of all notes. Groups notes by beat boundary. Draws continuous overline segments per beam group. Handles double overlines for sixteenth notes, partial secondary overlines for mixed-duration beats. See [§7.6](#76-overline-rendering-for-mixed-durations).
+3. **Overline renderer (beam grouping)** — a separate pass after note rendering, because it needs final x-positions of all notes. Groups notes by beat boundary (or by tuplet membership for tuplet notes). Draws continuous overline segments per group.
+
+   **Stacking direction — top-down:** Level 1 (primary, shared by all notes in the group) is the **topmost** overline, furthest from the numeral. Higher level numbers sit progressively closer to the numeral. Level-N y-center = `note_top_y − bottom_gap − (maxLevel − N) × (strokeWidth + interGap)`. This matches hand-engraved not angka convention (the shared beam is at top; subdivision beams are closer to the note heads).
+
+   **Tuplet overlines always connected:** Tuplet notes form one unbroken beam group regardless of beat boundaries. A septuplet spanning 3 beats has a single primary overline spanning all 7 notes.
+
+   See full algorithm spec in the M1 OpenSpec change (`openspec/changes/m1-data-model-renderer/specs/overline-algorithm/spec.md`).
 
 4. **Tie / slur renderer** — draws curved Bézier arcs for ties and slurs using computed note positions. Arc control points are computed to avoid colliding with overlines. Slur arcs are longer and more graceful than tie arcs.
 
@@ -848,4 +903,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.4 —*
+*— End of Specification v0.5 —*
