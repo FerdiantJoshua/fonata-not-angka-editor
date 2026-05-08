@@ -139,12 +139,13 @@ Where `DEFAULT_DIVISION = 120` (= 2³×3×5, natively covers 32nds, triplets, qu
 **TickSlot construction (per measure):**
 1. Collect all `tickOffset` values from all visible parts (voice 1 only for M1) for this measure.
 2. Sort and deduplicate → one `TickSlot` per distinct tickOffset.
-3. Each slot's `width` = `max(slotWidth(note))` across all notes at that tickOffset, across all parts:
-   - `slotWidth(note) = max(BASE_NOTE_WIDTH + accidental_extra, lyric_syllable_width_at_note)`
+3. Each slot's `width` = `max(slotWidth(note))` across all notes at that tickOffset, across all parts, where `slotWidth(note)` is defined as:
+   - For `type: "note"` and `type: "rest"`: `slotWidth = max(BASE_NOTE_WIDTH + accidental_extra, lyric_syllable_width_at_note)`
+   - For `type: "dot"`: `slotWidth = max(DOT_MIN_WIDTH, lyric_syllable_width_at_note)`
    - `BASE_NOTE_WIDTH = fontSize × 0.9`
+   - `DOT_MIN_WIDTH = fontSize × 0.35` (intrinsic width of the dot circle)
    - `accidental_extra`: 0 for sharp/flat (slash fits in numeral box); `fontSize × 0.4` for natural
-   - `lyric_syllable_width_at_note`: width of the widest syllable anchored to this note across all lyric lines and all parts at this tickOffset (see Lyric Width section below)
-   - For dot notes: `slotWidth = fontSize × 0.35` (fixed; no numeral, no lyric)
+   - `lyric_syllable_width_at_note`: width of the widest syllable anchored to this note (or dot) across all lyric lines and all parts at this tickOffset (see Lyric Width section below). Dot notes can carry syllables — typically `-` or `_`, but any text — and contribute to this term identically to notes and rests.
 4. Slot x-offsets accumulate: `slot[i].x = measure.x + sum(slot[0..i-1].width) + MEASURE_LEFT_PAD`.
 5. `measureLayout.width = sum(all slot widths) + MEASURE_LEFT_PAD + MEASURE_RIGHT_PAD`.
 
@@ -168,8 +169,16 @@ Where `partIndex` = index in `partOrder` (visible parts only).
 - **THEN** the tickOffset=0 TickSlot is shared; both parts' first notes have the same x position
 
 #### Scenario: Dot note generates its own TickSlot
-- **WHEN** a measure has a quarter note at tickOffset=0 (division=120)
-- **THEN** two TickSlots exist: tickOffset=0 (quarter, 120 ticks wide) and tickOffset=120 (dot, width=fontSize×0.35)
+- **WHEN** a measure has a quarter note at tickOffset=0 (division=120) followed by a dot with `duration: "eighth"`
+- **THEN** two TickSlots exist: tickOffset=0 (the quarter) and tickOffset=120 (the dot, width=`fontSize × 0.35` when no syllable is attached)
+
+#### Scenario: Dot TickSlot widens to fit its syllable
+- **WHEN** a dot note at tickOffset=120 carries the syllable `"_"` and `measureText("_")` returns width 8px while `fontSize × 0.35` resolves to 5.6px
+- **THEN** the dot's TickSlot width is 8px (the lyric width wins because it exceeds `DOT_MIN_WIDTH`)
+
+#### Scenario: Double-dotted note produces three consecutive TickSlots
+- **WHEN** a measure begins with `[half, dot quarter, dot eighth]` (division=120)
+- **THEN** three TickSlots exist at tickOffsets 0, 240, and 360 — one for the half note, one for each dot, in order
 
 #### Scenario: LayoutPlan is shared across all parts
 - **WHEN** two parts exist in the score
@@ -181,9 +190,9 @@ Where `partIndex` = index in `partOrder` (visible parts only).
 
 ---
 
-### Requirement: Row packing — measuresPerRow is a maximum, overflow to next row
+### Requirement: Row packing — measuresPerRow is a maximum, with two distinct row-closing triggers
 
-`score.measuresPerRow` is a **maximum** — the layout engine may place fewer measures in a row when they don't fit. A row is full when either (a) it has reached `measuresPerRow` measures, or (b) the total minimum width of all measures in the row exceeds the maximum row content width.
+`score.measuresPerRow` is a **maximum** — the layout engine may place fewer measures in a row when they don't fit. Two triggers close a row, with intentionally different mechanics: a hard cap (count reached `measuresPerRow`) and a width overflow (count below the cap but accumulated width exceeded `maxRowWidth`).
 
 **Maximum row content width:**
 ```
@@ -193,40 +202,57 @@ maxRowWidth = canvasWidth - displaySettings.margins.left - displaySettings.margi
 
 Where `canvasWidth` defaults to A4 width in CSS pixels at 96dpi (794px). Future milestones may parameterize canvas size.
 
-**Minimum measure width:** The minimum width a measure can occupy = sum of all its TickSlot widths (using the slot width formula above, which already incorporates lyric widths). This is the same width computed during TickSlot construction.
+**Minimum measure width:** The minimum width a measure can occupy = sum of all its TickSlot widths (using the slot width formula above, which already incorporates lyric widths and dot syllable widths). This is the same width computed during TickSlot construction.
 
 **Row packing algorithm:**
+
+The two triggers are handled separately. The hard cap is checked **before** appending a measure (we already know the row is full so we don't need to append-then-pop). Width overflow is checked **after** appending (we can only know the new total width once we have added the candidate measure). Forced breaks are consulted before each measure.
+
 ```
 currentRow = []
-for each measure m (in order, respecting lineBreaks forced breaks):
-  if m is in score.lineBreaks:
-    emit row(currentRow) if non-empty
-    currentRow = [m]
-    continue
+for each measure m (in order):
+  // 1. Forced break — close current row if requested.
+  if m.index ∈ score.lineBreaks and currentRow non-empty:
+    emit row(currentRow)
+    currentRow = []
+  // 2. Hard cap — if currentRow already holds measuresPerRow, close it before appending.
+  if length(currentRow) == measuresPerRow:
+    emit row(currentRow)
+    currentRow = []
+  // 3. Append the candidate.
   currentRow.append(m)
-  if len(currentRow) >= measuresPerRow OR sum(minWidth(m) for m in currentRow) > maxRowWidth:
-    if len(currentRow) == 1:
-      emit row([m])   // single measure must fit even if overflowing
+  // 4. Width overflow — only meaningful when count < measuresPerRow (the cap path
+  //    above already split rows when count == measuresPerRow). Pop and retry,
+  //    unless the row holds a single measure that still doesn't fit.
+  if sum(minWidth(c) for c in currentRow) > maxRowWidth:
+    if length(currentRow) == 1:
+      emit row(currentRow)        // single measure too wide — emit anyway, no retry
       currentRow = []
     else:
-      emit row(currentRow[:-1])
-      currentRow = [currentRow[-1]]   // last measure starts the next row
-emit row(currentRow)  // trailing row
+      emit row(currentRow[:-1])   // pop last and retry — popped measure starts the next row
+      currentRow = [m]
+if currentRow non-empty: emit row(currentRow)
 ```
 
-**Lyric width is factored in Pass 1:** The `slotWidth` formula already accounts for lyric syllable widths, so row packing automatically considers them.
+**Why two triggers instead of one:** An earlier draft used `if count >= measuresPerRow OR sum(minWidth) > maxRowWidth` after each append, which always pop-and-retried. That pattern is needlessly indirect for the hard-cap case, since we already know the row is full *before* the next append. Splitting the triggers keeps the code straightforward: the hard cap is a pre-append check, width overflow is a post-append check, and pop-and-retry runs only when width overflow surfaces below the cap.
+
+**Lyric width is factored in Pass 1:** The `slotWidth` formula already accounts for lyric syllable widths (including syllables on dot notes), so row packing automatically considers them.
 
 **Algorithm complexity:**
-- **Time:** O(M × measuresPerRow) worst case for overflow retries, O(M) average.
-- **Fast when:** Uniform note density, no overflow, no lyrics.
-- **Slow when:** Highly variable measure density causes cascading retries; many lyric syllables requiring `measureText`.
+- **Time:** O(M) average; O(M × measuresPerRow) worst case when width overflow forces repeated retries.
+- **Fast when:** Uniform note density, no overflow, no lyrics. Hitting the hard cap is now O(1) per row instead of triggering a pop.
+- **Slow when:** Highly variable measure density causes cascading width-overflow retries; many lyric syllables requiring `measureText`.
 - **Bottleneck:** `measureText()` calls — O(M × N × S).
 - **Improvement (M1 — low-hanging fruit):** Cache syllable widths by string before row packing.
 - **Improvement (future):** Binary search for optimal measure count per row instead of pop-and-retry.
 
-#### Scenario: Dense measure overflows to next row
-- **WHEN** a measure with 32 32nd notes (each at minimum width) would make the row exceed maxRowWidth when added
-- **THEN** that measure is placed at the start of the next row
+#### Scenario: Hard cap reached — next measure starts a new row directly
+- **WHEN** `measuresPerRow == 4` and the current row already contains 4 measures, and measure 5 is about to be processed
+- **THEN** the algorithm emits the 4-measure row first (without ever appending measure 5 to it), then begins a new row containing measure 5 — no pop-and-retry occurs
+
+#### Scenario: Width overflow with multiple measures triggers pop-and-retry
+- **WHEN** `measuresPerRow == 8` and the row already contains 3 measures, and appending a 4th measure would cause `sum(minWidth) > maxRowWidth`
+- **THEN** the algorithm emits the first 3 measures as a row and starts a new row containing the 4th measure
 
 #### Scenario: Single measure always placed even if too wide
 - **WHEN** a single measure is too wide for one row on its own
@@ -254,6 +280,7 @@ For each note in each part (voice 1 only in M1), the note draw pass SHALL render
 
 **`type: "dot"`:**
 - `<circle>` radius 2px, fill `#1a1a1a`, centered in the dot TickSlot's x-range and at `note_baseline_y − 2`. No numeral. No accidentals. Overlines are rendered based on the `duration` field, same as all other notes (e.g., a dot with `duration: "eighth"` contributes to a level-1 overline).
+- If the dot has a syllable in any active lyric line, the syllable is rendered below the dot baseline using the same lyric-rendering path as note syllables (full lyric layout is M4 work; for M1 the slot width must be correct so the M4 layer drops in cleanly).
 
 #### Scenario: Degree 5 renders numeral "5"
 - **WHEN** a note has `degree: 5`

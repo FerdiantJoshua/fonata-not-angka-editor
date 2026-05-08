@@ -80,11 +80,11 @@ interface Measure {
 
 interface Note {
   id: string
-  type: "note" | "rest" | "dot"      // "dot" = augmentation dot (independent note object)
+  type: "note" | "rest" | "dot"      // "dot" = independent dot note (no "dotted note" concept in the data model)
   degree: 1 | 2 | 3 | 4 | 5 | 6 | 7 | null  // null for rest and dot
   octave: number                     // irrelevant for dot and rest
   accidental: Accidental | null      // irrelevant for dot and rest
-  duration: Duration                 // for "dot": the augmentation duration (half the preceding note)
+  duration: Duration                 // for "dot": the dot's own duration; independent of the preceding note (no formula)
   voice: number                      // 1-based voice within the part (default 1)
   tuplet: {
     position: "start" | "middle" | "end"
@@ -164,45 +164,65 @@ interface UserViewState {
 
 ---
 
-### Requirement: Dot note is an independent Note with type "dot"
+### Requirement: Dot is a fully independent Note type — no "dotted note" concept in the data model
 
-A dotted note SHALL be stored as **two consecutive Note objects** in `Part.measures[i].notes`:
-1. The base note: `{ type: "note", duration: "quarter", ... }`
-2. The dot note: `{ type: "dot", duration: "eighth", ... }` (duration = half the preceding note's duration)
+The data model SHALL have no concept of a "dotted note". A dot is a `type: "dot"` Note with its own `duration` field, sitting in `Part.measures[i].notes` like any other note. The dot extends the preceding note's musical duration by exactly the dot's own duration; there is no formula coupling the two. A traditional dotted quarter happens to be representable as `[{ type: "note", duration: "quarter" }, { type: "dot", duration: "eighth" }]`, but the data layer does not enforce or assume the `dot.duration === preceding.duration / 2` relationship.
 
 The `Note.type` field SHALL include `"dot"` in its union. The `Note.dotted` boolean field SHALL NOT exist.
 
-**Dot note duration mapping** (preceding note duration → dot note duration):
-| Preceding note | Dot note duration |
-|---|---|
-| whole | half |
-| half | quarter |
-| quarter | eighth |
-| eighth | sixteenth |
-| sixteenth | thirtysecond |
+**Dot duration:** A dot's `duration` is any valid `Duration` value, independent of the preceding note. There is no mapping table.
 
 **Rendering:** A dot note renders as a small `<circle>` (radius 2px, fill `#1a1a1a`) centered in its TickSlot. It produces no numeral and no accidentals. Its overline count is determined by its `duration` field using the same mapping as all other notes (e.g., a dot with `duration: "eighth"` has `overlineCount = 1`).
+
+**Lyrics:** A dot note can carry a syllable. Common values are `-` and `_`, but `Syllable.text` accepts any string (same as a note's lyric). Dots participate in melisma `_` extender behavior. The dot's TickSlot widens to fit its syllable using the same `max(slotMinWidth, lyric_syllable_width)` formula as note slots — see `score-renderer` spec.
 
 **Validation rules:**
 - A dot note SHALL NOT appear at position 0 in a measure's notes array (no preceding note exists).
 - A dot note SHALL NOT appear immediately after a `type: "rest"` note.
-- The editor enforces both rules via keyboard input guards. The renderer renders the dot circle as-is for any input — it does not override invalid positions with rest style.
+- A dot note MAY appear immediately after another dot note. This is required to represent double-dotted (and triple-dotted) notes — e.g., a double-dotted minim is `[half, dot quarter, dot eighth]`.
+- The editor enforces the first two rules via keyboard input guards. The renderer renders the dot circle as-is for any input — it does not override invalid positions with rest style.
 
-**Keyboard input:** Pressing `.` inserts a dot note immediately after the current note. The dot note's duration is auto-computed from the preceding note.
+**Keyboard input:** Pressing `.` inserts a dot note immediately after the current note, carrying the **currently-active duration** (the same sticky duration mode used for `1`–`7` note input). The dot's duration is NOT auto-computed from the preceding note.
 
-**MusicXML export:** The exporter detects consecutive `[note, dot]` pairs and serializes them as a single `<note>` with `<dot/>` — the MusicXML standard form for dotted notes.
+**MusicXML round-trip:** The MusicXML serializer is the only layer that recognizes the standard "dotted note" pattern.
+- **Export.** A maximal run `[base, dot1, dot2, ...]` whose dot durations form the canonical halving sequence (`base.duration/2`, `base.duration/4`, ...) is serialized as a single `<note>` with N `<dot/>` elements (handles dotted, double-dotted, triple-dotted). Any non-canonical run is serialized as a chain of tied `<note>` elements instead — preserving the user's intended durations without inventing non-standard `<dot/>` semantics.
+- **Import.** A `<note>` with N `<dot/>` is split into `[base, dot d/2, dot d/4, ..., dot d/(2^N)]`. Tied note chains are imported as-is and never re-coalesced into dot patterns.
 
-#### Scenario: Dotted quarter = two Note objects
-- **WHEN** a measure contains a dotted quarter note
-- **THEN** `measure.notes` contains two entries: `{ type: "note", duration: "quarter" }` followed by `{ type: "dot", duration: "eighth" }`
+#### Scenario: Standard dotted quarter = base note + dot note, both independent
+- **WHEN** a measure contains the equivalent of a dotted quarter note
+- **THEN** `measure.notes` contains two entries: `{ type: "note", duration: "quarter" }` followed by `{ type: "dot", duration: "eighth" }`, with the dot's `duration` stored as a plain field — no formula or runtime derivation
+
+#### Scenario: Double-dotted minim is three independent notes
+- **WHEN** a measure contains a double-dotted minim
+- **THEN** `measure.notes` contains three entries: `{ type: "note", duration: "half" }`, `{ type: "dot", duration: "quarter" }`, `{ type: "dot", duration: "eighth" }`
+
+#### Scenario: Non-standard dot duration is valid
+- **WHEN** a measure contains `{ type: "note", duration: "quarter" }` followed by `{ type: "dot", duration: "sixteenth" }`
+- **THEN** the data model accepts both notes without error — the dot's `duration` does not need to be half the preceding note's `duration`
 
 #### Scenario: Dot note has no degree
 - **WHEN** a Note has `type: "dot"`
 - **THEN** `note.degree` is `null` and the renderer draws a circle, not a numeral
 
+#### Scenario: Dot at position 0 is invalid — editor prevents creation
+- **WHEN** the user tries to insert a dot note at the start of an empty measure
+- **THEN** the editor rejects the input
+
 #### Scenario: Dot after rest is invalid — editor prevents creation
 - **WHEN** the user tries to insert a dot note immediately after a rest note via keyboard
 - **THEN** the editor rejects the input; the renderer draws whatever is in the data model as-is (dot circle) without any override
+
+#### Scenario: Dot after dot is allowed
+- **WHEN** the user inserts a second dot note immediately after a first dot note
+- **THEN** the editor accepts the input; the data model stores them as two independent `type: "dot"` Note objects in sequence
+
+#### Scenario: Dot inserted with currently-active duration
+- **WHEN** the active duration mode is `eighth` and the user presses `.` after a quarter note
+- **THEN** the inserted dot has `duration: "eighth"` (matching the active mode), NOT `duration: "sixteenth"` because of any "half the preceding" rule
+
+#### Scenario: Dot can carry a syllable
+- **WHEN** a dot note has a syllable `"_"` in a lyric line
+- **THEN** the dot's `Syllable` entry is stored under the dot's `noteId` in `LyricLine.syllables`, identically to how a note's syllable is stored
 
 #### Scenario: No `dotted` field on Note
 - **WHEN** TypeScript compiles code that accesses `note.dotted`
@@ -365,7 +385,9 @@ Default values:
 A hardcoded demo score SHALL be defined in `src/model/demo-score.ts` and exported as `DEMO_SCORE: Score`. It SHALL include at minimum:
 
 - All six note durations (whole, half, quarter, eighth, sixteenth, thirtysecond)
-- Dotted notes represented as `[note, dot]` pairs (dotted quarter, dotted eighth)
+- Standard dotted-pattern notes represented as `[note, dot]` pairs (dotted quarter, dotted eighth)
+- At least one **double-dotted** note represented as `[note, dot, dot]` (e.g., double-dotted minim: `[half, dot quarter, dot eighth]`) — exercises the dot-after-dot path
+- At least one dot note carrying a syllable (`-` or `_`) on the Soprano lyric line — exercises the dot-slot lyric width path
 - Octave up (1 and 2 dots above) and octave down (1 dot below)
 - All three accidentals (sharp, flat, natural)
 - All three articulations (accent, staccato, fermata)
@@ -397,9 +419,17 @@ A hardcoded demo score SHALL be defined in `src/model/demo-score.ts` and exporte
 - **WHEN** tuplet notes in DEMO_SCORE are inspected
 - **THEN** every `note.tuplet` object has `position` and `ratio` fields, and NO `type` field
 
-#### Scenario: Demo score dot notes are separate objects
-- **WHEN** `DEMO_SCORE` is inspected for dotted notes
-- **THEN** each appears as two consecutive Note objects (`type: "note"` followed by `type: "dot"`), never as `dotted: true` on a single Note
+#### Scenario: Demo score dot notes are independent
+- **WHEN** `DEMO_SCORE` is inspected for dotted-pattern notes
+- **THEN** each appears as two or more consecutive Note objects (`type: "note"` followed by one or more `type: "dot"`), never as `dotted: true` on a single Note
+
+#### Scenario: Demo score includes a double-dotted note
+- **WHEN** `DEMO_SCORE` is inspected
+- **THEN** at least one measure contains the sequence `[note, dot, dot]` with each dot carrying its own `duration` field
+
+#### Scenario: Demo score includes a dot note with a syllable
+- **WHEN** `DEMO_SCORE.parts[0].lyricLines[0].syllables` is inspected
+- **THEN** at least one entry's key (`noteId`) corresponds to a Note with `type: "dot"`
 
 #### Scenario: Demo score uses `parts` not `voices`
 - **WHEN** `DEMO_SCORE` is inspected

@@ -32,13 +32,13 @@ components/editor/
   properties-panel.tsx                — right panel: note properties / score settings
   keyboard-shortcuts-modal.tsx        — ? overlay
   new-score-dialog.tsx                — new score setup dialog
-not-angka-editor-spec-v7.md           — product specification (source of truth)
+not-angka-editor-spec-v8.md           — product specification (source of truth)
 openspec/                             — OpenSpec change management directory
 ```
 
 ## Working Principles
 
-- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v7.md`.
+- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v8.md`.
 - **No implementation without spec.** If a feature isn't in the spec, add it as an open question first, discuss with user, then implement.
 - **Score canvas is a pure SVG renderer.** It takes props and renders SVG — no internal state for score data. All score state lives in `app/page.tsx` (for now) or eventually in a Zustand store.
 - **WYSIWYG.** The canvas must render identically in print mode.

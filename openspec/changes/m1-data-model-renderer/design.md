@@ -76,7 +76,7 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 - Tuplet note with ratio `{actual, normal}` at base duration `b`: `ticks = base_ticks × normal / actual`
   - Triplet eighth (3:2): `ticks = (division/2) × 2/3 = division/3`
   - Septuplet quarter (7:4): `ticks = division × 4/7`
-- Dot note (type "dot"): tick duration = `base_ticks` where `base_ticks` is computed from the dot note's own `duration` field. Dot slot at `tickOffset + baseDuration_ticks_of_preceding_note`.
+- Dot note (type "dot"): tick duration = `base_ticks` where `base_ticks` is computed from the dot note's own `duration` field, using the same non-tuplet formula as any other note. The dot's `tickOffset` is the running sum like any other note — there is no special "preceding note" coupling.
 
 **Why 120 as default:** 120 = 2³×3×5. This natively covers: 32nd notes (÷8), triplets (÷3), quintuplets (÷5), compound subdivisions — without requiring an LCM adjustment for the most common cases. A septuplet is the first tuplet requiring LCM adjustment: `lcm(120, 7) = 840`.
 
@@ -132,23 +132,29 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 
 ---
 
-### D7 — Dotted note as two independent Note objects; dot is a first-class Note type
+### D7 — Dot is a fully independent Note type; no "dotted note" concept in the data model
 
-**Decision:** A dotted note is stored as two consecutive `Note` objects in `measure.notes`:
-1. Base note: `{ type: "note", duration: "quarter", ... }`
-2. Dot note: `{ type: "dot", duration: "eighth", ... }` (duration = half the base duration)
+**Decision:** The data model has **no concept of a "dotted note"**. A dot is just a `type: "dot"` Note with its own `duration` field, sitting next to other notes in `measure.notes`. A traditional dotted quarter happens to be representable as `[{ type: "note", duration: "quarter" }, { type: "dot", duration: "eighth" }]`, but the data layer does not assume the duration relationship — the dot's duration is whatever was stored, with no formula tying it to the preceding note.
 
 `Note.type` union is `"note" | "rest" | "dot"`. `Note.dotted: boolean` does NOT exist.
 
-The dot note occupies its own TickSlot (at `tickOffset + baseDuration_ticks`). The augmentation dot `<circle>` renders in that slot, not adjacent to the numeral.
+The dot note occupies its own TickSlot, with width derived from its own `duration` (like any other note). The dot `<circle>` renders in that slot, not adjacent to the numeral.
 
-**Validation:** A dot note at position 0 in a measure (no preceding note) or immediately after a `type: "rest"` is invalid. The editor prevents creation in these positions via keyboard input guards. The renderer renders the dot circle as-is regardless of position — no override to rest style.
+**Keyboard input:** Pressing `.` in note input mode inserts a `type: "dot"` Note carrying the **currently-active duration** (just like pressing `1`–`7`). This is symmetric with note input — the sticky duration drives the dot's duration just as it drives a note's duration.
 
-**Why not place the dot beside the numeral:** Placing the dot adjacent causes beat misalignment when voice 1 has a dotted eighth and voice 2 has two sixteenths. The dot slot occupies space proportional to its musical duration; subsequent notes align correctly.
+**Validation:** A dot note at position 0 in a measure (no preceding note) or immediately after a `type: "rest"` is rejected by the editor input guards. **Dot-after-dot is allowed** — required to represent double-dotted (or triple-dotted) notes such as `[half, dot quarter, dot eighth]`. The renderer draws the dot `<circle>` as-is regardless of position; it does not override invalid positions to rest style.
+
+**Why fully independent (no formula):** Coupling the dot's duration to the preceding note would force the editor to recompute the dot whenever the preceding note's duration changes, and would prevent representing non-standard durations a user might intentionally want. Decoupling makes the data layer trivial and uniform — every note (including dots) has its own duration; nothing is implicit. It also leaves room for a future "press `.` to insert half the selected note's duration" convenience (see §6 of the product spec) without any data-model change.
 
 **Why independent Note object instead of `dotted: boolean`:** Each Note maps to exactly one TickSlot. A dotted note needs two TickSlots; making the dot an independent Note naturally gives it its own slot, tickOffset, and overline count based on its duration — no special-case logic in the layout engine.
 
+**MusicXML round-trip is the only place the "dotted note" pattern is recognized:**
+- **Export.** The serializer scans for runs of `[note, dot, dot, ...]`. If the dot durations form the canonical halving sequence (`base/2`, `base/4`, ...), it emits a single `<note>` with N `<dot/>` elements. If any dot deviates from the halving sequence, the serializer emits the run as **tied notes** instead, preserving the user's exact durations.
+- **Import.** A `<note>` with N `<dot/>` is split into `[base, dot d/2, dot d/4, ..., dot d/(2^N)]`. Tied note chains import as-is; the importer does not re-coalesce them into dot patterns.
+
 **Impact on overline algorithm:** A `type: "dot"` Note follows the same duration-to-overlineCount mapping as all other notes. A dot with `duration: "eighth"` has `overlineCount = 1`; a dot with `duration: "sixteenth"` has `overlineCount = 2`. Dots participate in beam groups when their overlineCount is > 0, exactly as any other note would.
+
+**Impact on lyrics:** A dot note is a syllable-bearing position. Common syllables on dots are `-` and `_`, but `Syllable.text` accepts any string (same as a note's lyric). The dot's TickSlot widens to accommodate the syllable using the same `max(slotMinWidth, lyric_syllable_width)` formula used for note slots — `slotMinWidth` for a dot is `fontSize × 0.35` (the circle's intrinsic width).
 
 ---
 
@@ -187,19 +193,20 @@ interface RowLayout {
 
 **Rationale:** TickSlots are shared across parts (cross-part beat alignment). Putting all layout information in one plan eliminates redundant position computation and makes cross-part alignment trivially correct.
 
-### D9c — Row packing with overflow: measuresPerRow is a maximum
+### D9c — Row packing: measuresPerRow is a maximum, with two distinct row-closing triggers
 
-**Decision:** `score.measuresPerRow` is a **maximum** — the layout engine may place fewer measures per row when they don't fit. Overflow is detected by comparing the total minimum width of all measures in a candidate row against `maxRowWidth`:
+**Decision:** `score.measuresPerRow` is a **maximum** — the layout engine may place fewer measures per row when they don't fit. Two triggers close a row, with intentionally different mechanics:
 
 ```
 maxRowWidth = canvasWidth − margins.left − margins.right − voiceLabelWidth − BAR_NUMBER_BOX_WIDTH
 ```
 
-The row packing algorithm is a greedy pop-last-measure retry:
-1. Accumulate measures into a current row.
-2. If count >= `measuresPerRow` OR total minWidth > `maxRowWidth`: pop the last measure, emit the row, start a new row with the popped measure.
-3. Special case: if a single measure alone exceeds `maxRowWidth`, emit it anyway (no infinite retry).
-4. Forced breaks (`score.lineBreaks`) always emit the current row and start a new one.
+1. **Hard cap (count == measuresPerRow).** This is detectable *before* appending the next measure: if the current row already holds `measuresPerRow` measures, emit it immediately and start a new row. The incoming measure goes onto the fresh row. **No pop-and-retry is needed for this case** — there is nothing to "discover" because we know we have hit the cap before doing the append.
+2. **Width overflow (count < measuresPerRow but appending would exceed maxRowWidth).** This can only be detected *after* appending. The algorithm pops the just-appended last measure, emits the shorter row, and starts a new row with the popped measure. The retry handles the edge case where lyric-wide or accidental-wide measures fill a row faster than `measuresPerRow` would suggest.
+3. **Single measure too wide for any row.** If after a pop the row contains exactly one measure that *still* exceeds `maxRowWidth`, emit it anyway and reset — there is nothing smaller to fall back to.
+4. **Forced break.** `score.lineBreaks` is consulted before each measure: if the upcoming measure's index appears in the array, emit the current row first and start fresh.
+
+**Why two triggers instead of one:** An earlier draft used a single condition `count >= measuresPerRow OR sum(minWidth) > maxRowWidth` that always relied on append-then-pop. This is needlessly indirect for the hard-cap case — when we already know we are at the maximum, we should not append the next measure into the row only to immediately remove it. Splitting the triggers keeps the code straightforward: hard cap is handled by a pre-append check, width overflow by a post-append check.
 
 **Lyric width in Pass 1:** TickSlot widths already incorporate lyric syllable widths (`measureText()` calls). Row overflow detection therefore automatically accounts for lyric-wide slots. Syllable widths are pre-computed and cached by string before the slot construction loop to avoid redundant DOM calls.
 
@@ -233,8 +240,9 @@ The row packing algorithm is a greedy pop-last-measure retry:
 | Vite migration may break Tailwind CSS v4 config | Test the build immediately after scaffold setup. Use `@tailwindcss/vite` plugin, not PostCSS. |
 | Demo score may not cover all rendering edge cases | Design the demo score explicitly against the feature checklist in `specs/score-data-model/spec.md`. |
 | `measureText()` for lyric widths has browser DOM overhead | Pre-compute all syllable widths in one pass before slot construction; cache by string. |
-| Row packing retries may be O(M × measuresPerRow) in worst case | Acceptable for M1. Future improvement: binary search for optimal measure count per row. |
-| Dot note validation (dot after rest) must be enforced at the editor layer | Keyboard guard is the primary prevention. The renderer does not override invalid dot positions — it renders the dot circle as-is. |
+| Row packing retries may be O(M × measuresPerRow) in worst case | Hard cap is now handled without a retry (pre-append check), so retries only happen for genuine width overflow. Acceptable for M1. Future improvement: binary search for optimal measure count per row. |
+| Dot note validation (dot at position 0, dot after rest) must be enforced at the editor layer | Keyboard input guards reject those positions; dot-after-dot is intentionally allowed. The renderer does not override invalid dot positions — it renders the dot circle as-is. |
+| Non-standard dot durations cannot map to MusicXML `<dot/>` | Serializer falls back to tied notes. The data model never coerces or rejects non-standard dot durations — they are valid first-class state. |
 
 ## Open Questions
 

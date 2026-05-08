@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.7  
+**Version:** 0.8  
 **Status:** Draft — under review  
-**Last updated:** 2026-05-03
+**Last updated:** 2026-05-07
 
 ---
 
@@ -89,7 +89,7 @@ Duration is indicated by **overlines** (lines drawn above the numeral). This mat
 | Eighth note | Numeral with **one overline**. |
 | Sixteenth note | Numeral with **two overlines** stacked above. |
 | 32nd note | Numeral with **three overlines** stacked above. |
-| Dotted note | Numeral followed by a small dot rendered in its own horizontal slot (adds half the base duration). Stored as **two consecutive Note objects**: the base note and a `type: "dot"` note whose duration = half the base duration. The dot circle occupies its own TickSlot proportional to its musical duration. |
+| Dot note | A small dot rendered in its own horizontal slot. Stored as a `type: "dot"` Note — an **independent note** with its own `duration` field. The dot extends the preceding note by exactly the dot's own duration; there is no formula tying the dot's duration to the preceding note. The data model has no "dotted note" concept — `[note quarter, dot eighth]` is just two notes. The MusicXML serializer is the only layer that recognizes the standard "dotted note" shape (see §4.4). The dot circle occupies its own TickSlot proportional to its musical duration. Multiple consecutive dots are valid (e.g., a double-dotted minim is `[half, dot quarter, dot eighth]`). |
 
 #### 2.2.1 Beam Grouping Algorithm
 
@@ -227,7 +227,7 @@ Duration shortcuts use a **sequential layout**: `Shift+1` through `Shift+6` map 
 | `Shift+4` | Eighth note | 1/8 |
 | `Shift+5` | Sixteenth note | 1/16 |
 | `Shift+6` | 32nd note | 1/32 |
-| `.` (period) | Insert dot note | Inserts a `type: "dot"` Note immediately after the current note. The dot note's duration is auto-computed as half the preceding note's duration. Cannot be inserted at position 0 or after a rest. |
+| `.` (period) | Insert dot note | Inserts a `type: "dot"` Note immediately after the current note, using the **currently-active duration** (just like pressing `1`–`7`). The dot's duration is independent of the preceding note. Invalid positions: at position 0 of a measure (no preceding note), or immediately after a rest. **Dot-after-dot is allowed** — required to represent double-dotted notes (e.g., a double-dotted minim is `[half, dot quarter, dot eighth]`). |
 | `-` (minus) | Toggle tie | Creates curved arc to next note |
 
 ### 3.5 Keyboard Shortcuts — Tuplets
@@ -340,6 +340,8 @@ Multiple lyric lines (verse 1, verse 2) are supported — user adds rows in Voic
 **Automatic spacing:** measure width expands when lyrics are long, preventing syllable overlap.
 
 **Multi-voice lyrics:** In SATB Mode A, when S and A share the same text, lyrics are written **only under Alto**; T and B share text written **only under Bass**. Each voice can be independently configured for this in Voice Settings.
+
+**Lyrics on dot notes:** A `type: "dot"` Note can carry a syllable too. Common values are `-` (syllable dash) and `_` (melisma extender), but any text is accepted — the lyric data model (`Syllable.text`) is the same for notes and dots. Dot notes participate in melisma `_` extender behavior and in horizontal width calculations (the dot's TickSlot widens to fit its syllable).
 
 ### 3.11 Dynamics & Text Annotations
 
@@ -625,8 +627,10 @@ interface Measure {
 ```typescript
 interface Note {
   id: string;                        // UUID, stable across edits
-  type: "note" | "rest" | "dot";    // "dot" = augmentation dot (independent note object)
-                                     // A dotted quarter = [{type:"note",duration:"quarter"}, {type:"dot",duration:"eighth"}]
+  type: "note" | "rest" | "dot";    // "dot" = independent dot note (no "dotted note" concept in the data model)
+                                     // A dotted quarter is stored as two notes: [{type:"note",duration:"quarter"}, {type:"dot",duration:"eighth"}]
+                                     // — but the data layer treats them as two independent notes; the "dotted" pattern
+                                     // is only recognized by the MusicXML serializer (§4.4).
                                      // "dot" notes: degree=null; overline count is determined by the duration field,
                                      //   following the same mapping as all other notes
   degree: 1 | 2 | 3 | 4 | 5 | 6 | 7 | null;   // null for rest and dot
@@ -634,8 +638,10 @@ interface Note {
                                      // irrelevant for dot and rest
   accidental: "sharp" | "flat" | "natural" | null;  // irrelevant for dot and rest
   duration: "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond";
-                                     // for "dot": the augmentation duration (half the preceding note's duration)
-  // NOTE: no `dotted` boolean field — a dotted note is two consecutive Note objects
+                                     // for "dot": the dot's own duration; independent of the preceding note
+                                     // (no formula). Any duration value is valid for a dot.
+  // NOTE: no `dotted` boolean field. The data model has no "dotted note" concept —
+  //       a `type: "dot"` Note is fully independent and can sit anywhere a position guard allows.
   tied: boolean;                     // this note is tied to the next (curved arc rendered between them)
   voice: number;                     // 1-based voice within the part (default: 1)
                                      // enables S1/S2 splits without creating a new Part
@@ -650,14 +656,7 @@ interface Note {
 }
 ```
 
-**Dot note → preceding note duration mapping:**
-| Preceding note duration | Dot note duration |
-|---|---|
-| whole | half |
-| half | quarter |
-| quarter | eighth |
-| eighth | sixteenth |
-| sixteenth | thirtysecond |
+**Dot note duration:** A dot's `duration` is independent of the preceding note. There is no mapping table — when the user presses `.`, the dot is created with the currently-active duration mode (just like pressing `1`–`7` for a regular note). The "standard dotted note" pattern (where `dot.duration = preceding_note.duration / 2`) is recognized only by the MusicXML serializer; the data layer never assumes it.
 
 #### Slur
 
@@ -707,7 +706,8 @@ All core music data maps to standard MusicXML 4.0 with **no custom extensions ne
 |---|---|---|
 | Notes (pitch as scale degree + octave) | `<pitch><step><alter><octave>` | Converted from scale degree + key on export; back on import |
 | Rests | `<rest/>` | Standard |
-| Durations | `<type>` + `<duration>` + `<dot>` | Standard |
+| Durations | `<type>` + `<duration>` | Standard |
+| Dot notes (`type: "dot"`) | `<dot/>` on the preceding `<note>` (standard pattern), or two tied `<note>` elements (non-standard pattern) | See dot-conversion rules below |
 | Ties | `<tie type="start/stop"/>` + `<tied>` in `<notations>` | Standard |
 | Slurs | `<slur type="start/stop" number="N"/>` in `<notations>` | Standard; Bézier values computed on export |
 | Beam grouping | `<beam number="1">begin/continue/end</beam>` | Derived algorithmically from duration data on export; not stored |
@@ -726,6 +726,35 @@ All core music data maps to standard MusicXML 4.0 with **no custom extensions ne
 | **Layout mode (A/B)** | **Custom extension** | No MusicXML equivalent for this display preference |
 
 > The custom extension namespace covers only two display preferences. All music data is 100% standard MusicXML.
+
+#### 4.4.1 Dot note conversion (data model ↔ MusicXML)
+
+The data model treats dots as independent notes with arbitrary duration. MusicXML's `<dot/>` element is restrictive: it represents a single dot that adds exactly half the base note's duration. The serializer bridges the two as follows.
+
+**Export (data model → MusicXML):**
+
+For each maximal run of consecutive notes `[base, dot1, dot2, ...]` where `base.type === "note"` (or `"rest"`) and each `dotN.type === "dot"`:
+
+1. **Standard dotted pattern.** If the dot durations form the canonical halving sequence — `dot1.duration = base.duration / 2`, `dot2.duration = base.duration / 4`, etc. — emit a single MusicXML `<note>` (or `<rest>`) carrying the base's pitch, with one `<dot/>` per dot in the run. This handles dotted, double-dotted, and triple-dotted notes.
+2. **Non-standard pattern.** If any `dotN.duration` deviates from the canonical halving sequence (e.g., `[quarter, dot sixteenth]` — extends by 1/16 instead of 1/8), emit the run as a chain of **tied notes** instead:
+   - The base becomes the first `<note>` with `<tie type="start"/>`.
+   - Each dot becomes a `<note>` with the base's pitch, the dot's `<type>`, and `<tie>` start/stop linking it to its neighbours.
+   - The final note in the run gets `<tie type="stop"/>`.
+   - This preserves the user's intended duration without inventing non-standard `<dot/>` semantics.
+
+**Import (MusicXML → data model):**
+
+- A `<note>` carrying N `<dot/>` elements (N ≥ 1) is split into `[note base, dot d/2, dot d/4, ..., dot d/2^N]` — each dot's `duration` is half the previous element's duration. Pitch attributes (degree, octave, accidental) are placed on the base note only; dots have `degree: null` per the data model.
+- A `<rest>` with `<dot/>` elements is split the same way, with the base as `type: "rest"`.
+- Tied note chains are imported as-is (sequence of independent notes with `tied: true`); the importer does not attempt to re-coalesce them into dot patterns.
+
+**Examples:**
+
+| Data model run | MusicXML output |
+|---|---|
+| `[note quarter, dot eighth]` | One `<note type="quarter">` + one `<dot/>` |
+| `[note half, dot quarter, dot eighth]` (double-dotted minim) | One `<note type="half">` + two `<dot/>` |
+| `[note quarter, dot sixteenth]` (non-standard) | Two tied notes: `<note type="quarter">` (tie start) + `<note type="16th">` (tie stop), same pitch |
 
 ### 4.5 Rendering Architecture
 
@@ -769,7 +798,12 @@ Computes per-measure **dynamic division**, assigns each note a `tickOffset`, bui
 - Each note's `tickOffset` = sum of tick durations of all preceding notes in the same voice.
 
 **TickSlot alignment:**
-A `TickSlot` is created for each unique `tickOffset` across all parts in the measure (including `type: "dot"` notes). All notes with the same `tickOffset` share the same x position. Slot width = `max(BASE_NOTE_WIDTH + accidental_extra, lyric_syllable_width)` across all notes at that tick from all parts. Natural accidental adds `fontSize × 0.4` to width; dot note slot width = `fontSize × 0.35`. Lyric syllable widths are pre-computed (cached by string) before the slot loop.
+A `TickSlot` is created for each unique `tickOffset` across all parts in the measure (including `type: "dot"` notes). All notes with the same `tickOffset` share the same x position. Slot width = `max(slotMinWidth, lyric_syllable_width)` across all notes at that tick from all parts, where:
+- `slotMinWidth(note)` for `type: "note"` or `"rest"` = `BASE_NOTE_WIDTH + accidental_extra` (sharp/flat add 0; natural adds `fontSize × 0.4`).
+- `slotMinWidth(note)` for `type: "dot"` = `fontSize × 0.35` (the dot circle's intrinsic width).
+- `lyric_syllable_width` is the widest syllable anchored to any note at this tickOffset across all lyric lines and all parts. Dot notes can carry syllables (`-`, `_`, or any text — see §3.10), so the dot's slot widens accordingly.
+
+Lyric syllable widths are pre-computed (cached by string) before the slot loop.
 
 **LayoutPlan structure (single shared plan for all parts):**
 ```typescript
@@ -801,11 +835,37 @@ interface TickSlot {
 ```
 
 **Row packing with overflow:**
-`score.measuresPerRow` is a **maximum**. The layout engine may place fewer measures per row when they don't fit:
+`score.measuresPerRow` is a **maximum**. The layout engine may place fewer measures per row when they don't fit.
 - `maxRowWidth = canvasWidth − margins.left − margins.right − voiceLabelWidth − BAR_NUMBER_BOX_WIDTH`
 - Default canvas width: 794px (A4 at 96dpi).
-- Algorithm: accumulate measures greedily; if count ≥ `measuresPerRow` OR sum(minWidth) > `maxRowWidth`, pop the last measure, emit the row, start a new row with the popped measure. If a single measure alone exceeds `maxRowWidth`, emit it anyway (no infinite retry). Forced breaks (`score.lineBreaks`) always start a new row.
 - Lyric syllable widths are already factored into TickSlot widths, so row overflow detection accounts for them automatically.
+
+**Algorithm.** Two distinct triggers close a row, with different mechanics:
+
+1. **Hard cap (count == measuresPerRow).** Before appending a measure, if the current row already holds `measuresPerRow` measures, emit it and start a new row. The incoming measure is then appended to the fresh empty row. **No pop-and-retry is needed for this case** — the cap is known before the append.
+2. **Width overflow (count < measuresPerRow but sum of widths > maxRowWidth).** This can only be detected after appending. If appending caused the row to exceed `maxRowWidth`:
+   - If the row holds more than one measure: pop the last measure, emit the shorter row, and start a new row containing the popped measure.
+   - If the row holds exactly one measure (a single measure too wide for any row): emit it anyway and reset. No retry — there is nothing smaller to fall back to.
+3. **Forced break.** `score.lineBreaks` is consulted before each measure: if the upcoming measure's index appears in the array, emit the current row first (regardless of fullness), then resume.
+
+Pseudocode:
+
+```
+currentRow = []
+for each measure m (in order):
+  if m.index in score.lineBreaks and currentRow non-empty:
+    emit currentRow; currentRow = []
+  if length(currentRow) == measuresPerRow:        // hard cap — no pop needed
+    emit currentRow; currentRow = []
+  currentRow.append(m)
+  if sum(minWidth(currentRow)) > maxRowWidth:     // width overflow
+    if length(currentRow) == 1:
+      emit currentRow; currentRow = []            // single measure too wide — emit anyway
+    else:
+      emit currentRow[:-1]                        // pop last and retry
+      currentRow = [m]
+if currentRow non-empty: emit currentRow
+```
 
 **Pass 2 — Note draw**
 
@@ -899,6 +959,7 @@ Pressing `?` opens a modal overlay with all shortcuts organized by category.
 | PWA / installable app | v2. Low effort, high perceived value — worth revisiting after v1 ships. |
 | Plugin / extension system | Over-engineering for v1. |
 | Guitar tabs / other notation | Out of scope. |
+| `.` while one or more notes are selected auto-creates a new note adjacent to each selection with **half the selected note's duration** (a "shortcut to dot a note") | v2 keyboard convenience. In v1, `.` always inserts a `type: "dot"` Note with the currently-active duration at the cursor — see §3.4. The selection-aware behavior is reserved and must not conflict with the v1 keystroke. |
 
 ---
 
@@ -989,4 +1050,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.7 —*
+*— End of Specification v0.8 —*
