@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.8  
+**Version:** 0.10  
 **Status:** Draft — under review  
-**Last updated:** 2026-05-07
+**Last updated:** 2026-05-08
 
 ---
 
@@ -81,15 +81,21 @@ This section defines every visual element the renderer must produce, derived fro
 
 Duration is indicated by **overlines** (lines drawn above the numeral). This matches the reference scores and is the correct Indonesian not angka convention.
 
-| Duration | Visual convention |
-|---|---|
-| Whole note | Numeral with no line. Occupies a full measure in 4/4. |
-| Half note | Numeral with no line. Occupies two beats. |
-| Quarter note | Numeral with no line. The default duration. |
-| Eighth note | Numeral with **one overline**. |
-| Sixteenth note | Numeral with **two overlines** stacked above. |
-| 32nd note | Numeral with **three overlines** stacked above. |
-| Dot note | A small dot rendered in its own horizontal slot. Stored as a `type: "dot"` Note — an **independent note** with its own `duration` field. The dot extends the preceding note by exactly the dot's own duration; there is no formula tying the dot's duration to the preceding note. The data model has no "dotted note" concept — `[note quarter, dot eighth]` is just two notes. The MusicXML serializer is the only layer that recognizes the standard "dotted note" shape (see §4.4). The dot circle occupies its own TickSlot proportional to its musical duration. Multiple consecutive dots are valid (e.g., a double-dotted minim is `[half, dot quarter, dot eighth]`). |
+In not angka, **there is no half-note or whole-note glyph**. Those musical durations are written by extending a quarter note with one or more dot notes. A half note is rendered `1 .` (quarter followed by one quarter-duration dot), and a whole note is rendered `1 . . .` (quarter followed by three quarter-duration dots). At the **data model**, this means non-tuplet notes use only quarter-or-shorter durations (`quarter`, `eighth`, `sixteenth`, `thirtysecond`), and half/whole musical durations are stored as quarter-plus-dots runs.
+
+The `Duration` type as a whole keeps all six values (`whole`, `half`, `quarter`, `eighth`, `sixteenth`, `thirtysecond`), but `whole` and `half` are **only valid on tuplet members** (notes with `Note.tuplet !== null`). This carve-out is required to preserve MusicXML round-trip for tuplets like a half-note triplet (3 half-notes in the time of 2). The renderer treats `whole` and `half` durations visually the same as a quarter — there is no separate glyph; only the tuplet bracket above the group conveys the duration relationship. See §3.4 for editor input handling, §3.5 for tuplets, §4.3 for the data-model invariant, and §4.4.1 for MusicXML round-trip.
+
+| Duration | Visual convention | Where it can appear in the data model |
+|---|---|---|
+| Quarter note | Numeral with no line. The default and largest atomic duration. Occupies one beat in simple meters. | Anywhere |
+| Eighth note | Numeral with **one overline**. | Anywhere |
+| Sixteenth note | Numeral with **two overlines** stacked above. | Anywhere |
+| 32nd note | Numeral with **three overlines** stacked above. | Anywhere |
+| `half` | Renders identically to a quarter (numeral, no overline, no special glyph). The only signal that the underlying duration is half is the surrounding tuplet bracket. | **Only on tuplet members** (`Note.tuplet !== null`). Forbidden on non-tuplet notes — non-tuplet half durations are stored as `[note quarter, dot quarter]`. |
+| `whole` | Renders identically to a quarter (numeral, no overline, no special glyph). The tuplet bracket conveys duration. | **Only on tuplet members**. Forbidden on non-tuplet notes — non-tuplet whole durations are stored as `[note quarter, 3× dot quarter]`. |
+| Dot note | A small dot rendered in its own horizontal slot. Stored as a `type: "dot"` Note — an **independent note** with its own `duration` field. The dot extends the preceding note by exactly the dot's own duration; there is no formula tying the dot's duration to the preceding note. The data model has no "dotted note" concept — `[note quarter, dot eighth]` is just two notes. The MusicXML serializer is the only layer that recognizes the standard "dotted note" shape (see §4.4). The dot circle occupies its own TickSlot proportional to its musical duration. Multiple consecutive dots are valid (e.g., a double-dotted note is `[note, dot, dot]`). | Anywhere a dot is allowed by validation (after a non-rest preceding element). Dot's `duration` is restricted to quarter-or-shorter (same restriction as non-tuplet notes). |
+| Half note (musical concept, non-tuplet) | Written as `1 .` — a quarter numeral followed by a single dot whose `duration` is `quarter`. There is no half-note glyph; it is stored as a `[note quarter, dot quarter]` run. | n/a — derived shape, not a primitive |
+| Whole note (musical concept, non-tuplet) | Written as `1 . . .` — a quarter numeral followed by three dots, each with `duration: "quarter"`. Stored as a `[note quarter, dot quarter, dot quarter, dot quarter]` run. | n/a — derived shape, not a primitive |
 
 #### 2.2.1 Beam Grouping Algorithm
 
@@ -217,18 +223,27 @@ Note input is keyboard-first. A **cursor** (highlighted cell) shows the active i
 
 ### 3.4 Keyboard Shortcuts — Duration
 
-Duration shortcuts use a **sequential layout**: `Shift+1` through `Shift+6` map to increasing subdivision, from whole to 32nd. This is intentional — shorter notes get higher numbers, matching intuition. The old denominator-based scheme (Shift+4 = quarter, Shift+8 = eighth) is replaced because it didn't scale cleanly to 32nd notes.
+Duration shortcuts use a **sequential layout**: `Shift+1` through `Shift+6` map to increasing subdivision, from whole-equivalent down to 32nd. This is intentional — shorter notes get higher numbers, matching intuition. The old denominator-based scheme (Shift+4 = quarter, Shift+8 = eighth) is replaced because it didn't scale cleanly to 32nd notes.
 
-| Key | Duration | Note value |
-|---|---|---|
-| `Shift+1` | Whole note | 1/1 |
-| `Shift+2` | Half note | 1/2 |
-| `Shift+3` | Quarter note (default) | 1/4 |
-| `Shift+4` | Eighth note | 1/8 |
-| `Shift+5` | Sixteenth note | 1/16 |
-| `Shift+6` | 32nd note | 1/32 |
-| `.` (period) | Insert dot note | Inserts a `type: "dot"` Note immediately after the current note, using the **currently-active duration** (just like pressing `1`–`7`). The dot's duration is independent of the preceding note. Invalid positions: at position 0 of a measure (no preceding note), or immediately after a rest. **Dot-after-dot is allowed** — required to represent double-dotted notes (e.g., a double-dotted minim is `[half, dot quarter, dot eighth]`). |
-| `-` (minus) | Toggle tie | Creates curved arc to next note |
+**Important:** Per §2.2, non-tuplet notes in the data model use only quarter-or-shorter durations. `Shift+1` and `Shift+2` are still useful UI affordances — the user thinks in terms of half/whole notes — but the editor **expands them on insertion** into a quarter-plus-dots sequence (for `note`) or a sequence of quarter-rests (for `rest`). The duration mode displayed in the toolbar shows "Whole" or "Half" while active; pressing a pitch or rest key while that mode is active triggers the atomic expansion described below.
+
+| Key | Active duration mode (UI label) | Insertion behavior when a pitch key (`1`–`7`) is pressed | Insertion behavior when `0` (rest) is pressed |
+|---|---|---|---|
+| `Shift+1` | Whole | Atomically inserts `[note quarter (pitch), dot quarter, dot quarter, dot quarter]` (1 + 3 = 4 quarters total). Cursor lands after the last dot. | Atomically inserts `[rest quarter, rest quarter, rest quarter, rest quarter]` (4 quarter rests, rendered as `0 0 0 0`). Dots are NOT used because dot-after-rest is forbidden. Cursor lands after the last rest. |
+| `Shift+2` | Half | Atomically inserts `[note quarter (pitch), dot quarter]` (1 + 1 = 2 quarters total). Cursor lands after the dot. | Atomically inserts `[rest quarter, rest quarter]` (2 quarter rests, rendered as `0 0`). Cursor lands after the second rest. |
+| `Shift+3` | Quarter (default) | Inserts a single `note` with `duration: "quarter"`. Cursor advances by one. | Inserts a single `rest` with `duration: "quarter"`. |
+| `Shift+4` | Eighth | Inserts a single `note` with `duration: "eighth"`. | Inserts a single `rest` with `duration: "eighth"`. |
+| `Shift+5` | Sixteenth | Inserts a single `note` with `duration: "sixteenth"`. | Inserts a single `rest` with `duration: "sixteenth"`. |
+| `Shift+6` | 32nd | Inserts a single `note` with `duration: "thirtysecond"`. | Inserts a single `rest` with `duration: "thirtysecond"`. |
+| `.` (period) | (acts on the current duration mode) | Inserts a single `type: "dot"` Note with the currently-active duration *normalized to the data-model's allowed values for non-tuplet notes* (i.e., if the active mode is Whole or Half, the dot's `duration` is `quarter`). The dot is placed immediately after the current note. Invalid positions: at position 0 of a measure (no preceding note), or immediately after a rest. **Dot-after-dot is allowed** — required to represent double-dotted notes (e.g., a double-dotted quarter is `[note quarter, dot eighth, dot sixteenth]`) and to represent half/whole musical durations as quarter-with-quarter-dots runs (see §2.2). | (n/a — `.` after a rest is rejected) |
+| `-` (minus) | (acts on the selected note) | Toggle tie — creates curved arc to next note | (n/a) |
+
+**Tuplet input flow.** Per §3.5, tuplet creation is selection-first: the user enters notes at nominal duration, selects them, then applies the tuplet modifier with `Ctrl+2`–`Ctrl+7`. The expansion behavior described in the table above runs during the *initial entry* phase — i.e., expansion applies even when the user later intends to tuplet-ize. To enter a half-note triplet (3 half-notes in the time of 2):
+
+1. With `Shift+2` (half) active, press 3 pitch keys. The editor inserts 6 entries: `[note quarter, dot quarter, note quarter, dot quarter, note quarter, dot quarter]`.
+2. Select all 6 entries and press `Ctrl+3` (triplet). The editor coalesces each `[note quarter, dot quarter]` pair into a single `Note` with `duration: "half"` and `tuplet: { position, ratio: { actual: 3, normal: 2 } }`. The result is 3 entries in `measure.notes`, each with `duration: "half"`. This is the only path by which `duration: "half"` (or `"whole"`) appears in the data model — non-tuplet contexts always store the expanded run.
+
+The reverse — un-tuplet-ing a half-note tuplet group — re-expands each member into its quarter-plus-dots run. This keeps the tuplet-only carve-out invariant: outside tuplets, the data model never holds `duration: "half"` or `duration: "whole"`.
 
 ### 3.5 Keyboard Shortcuts — Tuplets
 
@@ -638,8 +653,13 @@ interface Note {
                                      // irrelevant for dot and rest
   accidental: "sharp" | "flat" | "natural" | null;  // irrelevant for dot and rest
   duration: "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond";
-                                     // for "dot": the dot's own duration; independent of the preceding note
-                                     // (no formula). Any duration value is valid for a dot.
+                                     // Invariant: "whole" and "half" are valid ONLY when tuplet !== null.
+                                     // For non-tuplet notes (and ALL dots, regardless of tuplet), duration
+                                     // is restricted to "quarter" | "eighth" | "sixteenth" | "thirtysecond".
+                                     // Half/whole musical durations outside a tuplet are stored as
+                                     // quarter-plus-dots runs at the data layer (see §2.2 and §3.4).
+                                     // For "dot": the dot's own duration; independent of the preceding note
+                                     // (no formula).
   // NOTE: no `dotted` boolean field. The data model has no "dotted note" concept —
   //       a `type: "dot"` Note is fully independent and can sit anywhere a position guard allows.
   tied: boolean;                     // this note is tied to the next (curved arc rendered between them)
@@ -727,34 +747,90 @@ All core music data maps to standard MusicXML 4.0 with **no custom extensions ne
 
 > The custom extension namespace covers only two display preferences. All music data is 100% standard MusicXML.
 
-#### 4.4.1 Dot note conversion (data model ↔ MusicXML)
+#### 4.4.1 Note ↔ MusicXML conversion (dots, half/whole expansion, tuplets)
 
-The data model treats dots as independent notes with arbitrary duration. MusicXML's `<dot/>` element is restrictive: it represents a single dot that adds exactly half the base note's duration. The serializer bridges the two as follows.
+This subsection specifies how the data model's notes/rests/dots and tuplet-only half/whole notes round-trip with MusicXML. There are three distinct cases:
 
-**Export (data model → MusicXML):**
+1. **Non-tuplet runs** (the head note has `tuplet === null`). These may begin with a `note` or `rest` and be followed by zero or more `dot` notes. Round-trip uses the **single-dot-max collapse** rule below.
+2. **Tuplet members** (the head note has `tuplet !== null`). These are imported and exported **as-is** — `duration: "half"` and `duration: "whole"` are preserved on the wire because MusicXML supports them natively. No collapse or expansion.
+3. **Sequences of consecutive rests** (e.g., a half rest stored as `[rest quarter, rest quarter]`). The exporter MAY coalesce these into a single `<rest>` with the matching MusicXML `<type>` (subject to single-dot-max). The importer MUST expand any `<rest type="whole"/half"/...>` into the data model's quarter-or-shorter form (using a sequence of quarter rests, never `[rest, dot, ...]`, because dot-after-rest is forbidden).
 
-For each maximal run of consecutive notes `[base, dot1, dot2, ...]` where `base.type === "note"` (or `"rest"`) and each `dotN.type === "dot"`:
+##### Export (data model → MusicXML) — single-dot-max collapse
 
-1. **Standard dotted pattern.** If the dot durations form the canonical halving sequence — `dot1.duration = base.duration / 2`, `dot2.duration = base.duration / 4`, etc. — emit a single MusicXML `<note>` (or `<rest>`) carrying the base's pitch, with one `<dot/>` per dot in the run. This handles dotted, double-dotted, and triple-dotted notes.
-2. **Non-standard pattern.** If any `dotN.duration` deviates from the canonical halving sequence (e.g., `[quarter, dot sixteenth]` — extends by 1/16 instead of 1/8), emit the run as a chain of **tied notes** instead:
-   - The base becomes the first `<note>` with `<tie type="start"/>`.
-   - Each dot becomes a `<note>` with the base's pitch, the dot's `<type>`, and `<tie>` start/stop linking it to its neighbours.
+For each maximal run of consecutive notes `[head, dot1, dot2, ...]` where `head.type === "note"` and `head.tuplet === null` and each `dotN.type === "dot"`:
+
+1. Compute the run's total tick duration: `total = head.ticks + dot1.ticks + dot2.ticks + ...`.
+2. Find the **simplest** MusicXML representation by matching `total` against this table (in order):
+   - `total == base_ticks` for some `base ∈ {whole, half, quarter, eighth, 16th, 32nd}` → emit `<note type=base>` (no `<dot/>`).
+   - `total == base_ticks × 1.5` (i.e., `base + base/2`) for some `base ∈ {whole, half, quarter, eighth, 16th}` → emit `<note type=base>` with **exactly one** `<dot/>`. (32nd is excluded because `32nd × 1.5` would require a 64th, which is out of scope.)
+3. **Anything else** — including any pattern that would require **two or more** `<dot/>` elements (e.g., a double-dotted note, total = `base × 1.75`) — the exporter emits the run as a **tied chain**:
+   - The head becomes the first `<note>` with `<tie type="start"/>`.
+   - Each dot becomes a `<note>` with the head's pitch, a `<type>` matching the dot's `duration`, and `<tie>` start/stop linking it to its neighbours.
    - The final note in the run gets `<tie type="stop"/>`.
-   - This preserves the user's intended duration without inventing non-standard `<dot/>` semantics.
+   - This preserves the user's intended duration without emitting double-dotted MusicXML.
 
-**Import (MusicXML → data model):**
+The single-dot-max rule is intentional: double-dotted notation is harder to read and inconsistently rendered by some downstream tools. Tied notes are universally portable.
 
-- A `<note>` carrying N `<dot/>` elements (N ≥ 1) is split into `[note base, dot d/2, dot d/4, ..., dot d/2^N]` — each dot's `duration` is half the previous element's duration. Pitch attributes (degree, octave, accidental) are placed on the base note only; dots have `degree: null` per the data model.
-- A `<rest>` with `<dot/>` elements is split the same way, with the base as `type: "rest"`.
-- Tied note chains are imported as-is (sequence of independent notes with `tied: true`); the importer does not attempt to re-coalesce them into dot patterns.
+For maximal runs of consecutive `[rest, rest, ...]` (no dots, all `type: "rest"`, all `tuplet === null`, all sharing the same `duration`), the exporter MAY coalesce *equal-duration adjacent rests* into a single `<rest>` of the next-larger MusicXML `<type>` if the result is one of the values in step 2 above (and never with two `<dot/>`). For example, two adjacent quarter rests → `<rest type="half"/>`; four adjacent quarter rests → `<rest type="whole"/>`. Three adjacent quarter rests would require `<rest type="half"><dot/>` which is allowed (single dot). Coalescing is optional — the exporter MAY also emit each rest individually.
 
-**Examples:**
+##### Export (data model → MusicXML) — tuplet members
 
-| Data model run | MusicXML output |
+For each maximal run of `Note` objects sharing the same tuplet group (same `ratio`, contiguous `position` start→middle→end), emit them as MusicXML notes inside a `<tuplet>` element. The `Note.duration` is preserved verbatim — `duration: "half"` exports as `<type>half</type>`, `duration: "whole"` exports as `<type>whole</type>`. `<time-modification>` carries the ratio. No collapse, no expansion.
+
+##### Import (MusicXML → data model)
+
+The importer treats each `<note>` (or `<rest>`) according to its tuplet membership:
+
+- **Inside a tuplet** (the note carries `<time-modification>` and is part of a `<tuplet>`): the duration is preserved verbatim. `<type>half</type>` becomes `Note.duration: "half"`, `<type>whole</type>` becomes `Note.duration: "whole"`. `Note.tuplet` is populated from the `<time-modification>` and tuplet bracket data. No expansion.
+- **Outside a tuplet, head is a note**:
+  - `<type>` ∈ { `whole`, `half` } with zero `<dot/>` → expand to a run `[note quarter (with pitch), dot quarter, ...]` whose total ticks equal the source note. `<type>half</type>` → 2 entries (1 head + 1 dot); `<type>whole</type>` → 4 entries.
+  - `<type>` ∈ { `whole`, `half` } with N `<dot/>` → expand using the standard halving extension. `<note type="half"><dot/>` (3 quarters) → `[head quarter, dot quarter, dot quarter]`; `<note type="whole"><dot/>` (6 quarters) → `[head quarter] + 5× dot quarter`.
+  - `<type>` ∈ { `quarter`, `eighth`, `16th`, `32nd` } with zero `<dot/>` → emit a single `[head]` with the matching `Duration`.
+  - `<type>` ∈ { `quarter`, `eighth`, `16th`, `32nd` } with one `<dot/>` → emit `[head, dot d/2]`. With two or more `<dot/>` → emit `[head, dot d/2, dot d/4, ...]`. Pitch attributes go on the head only.
+- **Outside a tuplet, head is a rest**: same as note, but `[rest quarter, rest quarter, ...]` is used instead of `[head quarter, dot quarter, ...]` (no dots, ever — dot-after-rest is forbidden):
+  - `<rest type="whole"/>` → `[rest quarter, rest quarter, rest quarter, rest quarter]`.
+  - `<rest type="half"/>` → `[rest quarter, rest quarter]`.
+  - `<rest type="half"><dot/>` (3 quarters) → `[rest quarter, rest quarter, rest quarter]`.
+  - Sub-quarter rests with `<dot/>` are not splittable into rest+dot at the data layer; the importer expands them into a sequence of equal-duration tied rests at the dot's halving size where possible, falling back to the original duration if no clean expansion exists. (Practical impact: dotted rests below the quarter level are rare; for M1 we accept that round-trip may not be lossless for these.)
+- Tied note chains import as-is (sequence of independent notes/rests with `tied: true`); the importer does not re-coalesce them into dot patterns.
+
+##### Examples
+
+**Non-tuplet, single-dot-max collapse:**
+
+| Data model run (non-tuplet) | MusicXML output |
 |---|---|
-| `[note quarter, dot eighth]` | One `<note type="quarter">` + one `<dot/>` |
-| `[note half, dot quarter, dot eighth]` (double-dotted minim) | One `<note type="half">` + two `<dot/>` |
-| `[note quarter, dot sixteenth]` (non-standard) | Two tied notes: `<note type="quarter">` (tie start) + `<note type="16th">` (tie stop), same pitch |
+| `[note quarter]` (total = 1 quarter) | `<note type="quarter">` |
+| `[note quarter, dot eighth]` (Western dotted quarter, total = 1.5 quarters) | `<note type="quarter">` + 1 `<dot/>` (single dot — allowed) |
+| `[note quarter, dot quarter]` (musical half, total = 2 quarters) | `<note type="half">` (no `<dot/>`) |
+| `[note quarter, dot quarter, dot quarter]` (musical dotted-half, total = 3 quarters) | `<note type="half">` + 1 `<dot/>` (single dot — allowed) |
+| `[note quarter, dot quarter, dot quarter, dot quarter]` (musical whole, total = 4 quarters) | `<note type="whole">` |
+| `[note quarter, dot quarter, dot quarter, dot quarter, dot quarter, dot quarter]` (musical dotted-whole, total = 6 quarters) | `<note type="whole">` + 1 `<dot/>` |
+| `[note quarter, dot eighth, dot sixteenth]` (would be Western double-dotted quarter, total = 1.75 quarters) | **Tied chain** (would require two `<dot/>` — forbidden by single-dot-max). Emit `<note type="quarter">` (tie start) + `<note type="eighth">` (tie middle) + `<note type="16th">` (tie stop). |
+| `[note quarter, dot sixteenth]` (non-standard, total = 1.25 quarters) | **Tied chain**: `<note type="quarter">` (tie start) + `<note type="16th">` (tie stop). |
+
+**Tuplet members (preserved as-is):**
+
+| Data model entry (tuplet member) | MusicXML output |
+|---|---|
+| `Note { duration: "half", tuplet: { ratio: { actual: 3, normal: 2 }, position: ... } }` | `<note><type>half</type>` inside a `<tuplet>` group with matching `<time-modification>`. Verbatim. |
+| `Note { duration: "whole", tuplet: { ratio: { actual: 5, normal: 4 }, position: ... } }` | `<note><type>whole</type>` inside the tuplet, verbatim. |
+
+**Import expansion (non-tuplet):**
+
+| MusicXML input | Data model expansion |
+|---|---|
+| `<note type="whole">` (4 quarters) | `[note quarter, dot quarter, dot quarter, dot quarter]` |
+| `<note type="whole"><dot/>` (6 quarters) | `[note quarter] + 5× dot quarter` |
+| `<note type="half">` (2 quarters) | `[note quarter, dot quarter]` |
+| `<note type="half"><dot/>` (3 quarters) | `[note quarter, dot quarter, dot quarter]` |
+| `<note type="quarter">` (1 quarter) | `[note quarter]` |
+| `<note type="quarter"><dot/>` (1.5 quarters) | `[note quarter, dot eighth]` |
+| `<note type="quarter"><dot/><dot/>` (1.75 quarters — already-double-dotted on the wire) | `[note quarter, dot eighth, dot sixteenth]` (preserved on import; will round-trip out as a tied chain because of single-dot-max) |
+| `<note type="eighth"><dot/>` (0.75 quarters) | `[note eighth, dot sixteenth]` |
+| `<rest type="whole"/>` | `[rest quarter, rest quarter, rest quarter, rest quarter]` |
+| `<rest type="half"/>` | `[rest quarter, rest quarter]` |
+| `<rest type="half"><dot/>` (3 quarters) | `[rest quarter, rest quarter, rest quarter]` |
 
 ### 4.5 Rendering Architecture
 
@@ -1012,6 +1088,14 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 ### 7.15 Duration shortcut scheme ✅
 **Resolved.** Switched to sequential scheme: `Shift+1`–`Shift+6` map to whole through 32nd (see §3.4). The old denominator-based mapping is dropped. All six shortcuts are safe — `Shift+1`–`Shift+6` produce `!@#$%^` on standard layouts, none of which conflict with browser or OS shortcuts. Sharp/flat remain on `Shift+S` / `Shift+F`.
 
+### 7.16 Half/whole rest expansion ✅
+**Resolved.** Half/whole rest input (`Shift+1` or `Shift+2` followed by `0`) expands to a sequence of quarter rests — half rest = `[rest quarter, rest quarter]` (renders as `0 0`), whole rest = `[rest quarter, rest quarter, rest quarter, rest quarter]` (renders as `0 0 0 0`). The dot-after-rest validation rule is preserved; rests never have dots in this data model. See §3.4 for the keystroke spec.
+
+### 7.17 MusicXML round-trip ✅
+**Resolved.** Two-part rule:
+- **Tuplet members** preserve `Note.duration` verbatim across import and export. `duration: "half"` and `duration: "whole"` are valid on tuplet notes (`Note.tuplet !== null`) and round-trip exactly. This carve-out keeps tuplets like a half-note triplet representable.
+- **Non-tuplet runs** use the **single-dot-max collapse** rule on export: emit `<note>` with at most one `<dot/>`; anything that would require two or more `<dot/>` (e.g., a double-dotted note) is emitted as a **tied chain** instead. Import expands MusicXML's larger-than-quarter notes and dotted notes into the data model's quarter-plus-dots representation. Rests never carry dots in the data model — they expand into sequences of quarter rests. See §4.4.1 for the full rule tables and examples.
+
 ---
 
 ## 8. Build Milestones
@@ -1050,4 +1134,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.8 —*
+*— End of Specification v0.10 —*

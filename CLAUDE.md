@@ -32,13 +32,13 @@ components/editor/
   properties-panel.tsx                — right panel: note properties / score settings
   keyboard-shortcuts-modal.tsx        — ? overlay
   new-score-dialog.tsx                — new score setup dialog
-not-angka-editor-spec-v8.md           — product specification (source of truth)
+not-angka-editor-spec-v10.md           — product specification (source of truth)
 openspec/                             — OpenSpec change management directory
 ```
 
 ## Working Principles
 
-- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v8.md`.
+- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v10.md`.
 - **No implementation without spec.** If a feature isn't in the spec, add it as an open question first, discuss with user, then implement.
 - **Score canvas is a pure SVG renderer.** It takes props and renders SVG — no internal state for score data. All score state lives in `app/page.tsx` (for now) or eventually in a Zustand store.
 - **WYSIWYG.** The canvas must render identically in print mode.
@@ -67,3 +67,20 @@ When editing or creating specification documents (`*-spec-*.md`, algorithm specs
 - **Use bullet points** for multi-part conditions or outcomes. Do not concatenate separate conditions or actions onto a single line with semicolons.
 - **Specs are human-readable documents.** Write for a reviewer who has not seen the code. Terms must be defined or referenced before use. Avoid unexplained jargon.
 - **Read the full existing spec before making any changes.** Partial rewrites that silently contradict or remove established decisions are worse than no changes at all.
+
+## Spec Refinement Phase Workflow
+
+The user signals "spec refinement phase" when they are iterating on specifications (typically working under `openspec/` and on the active product spec file like `not-angka-editor-spec-v*.md`). The phrase covers spec creation, revision, and review — anything where the deliverable is updated spec text rather than implementation code.
+
+When and only when the user is in spec refinement phase, both rules below apply for every change in that turn:
+
+1. **Default to editing existing spec files. Create new files only when the change genuinely warrants it.** Most refinement turns are iteration on a spec/feature that has already been proposed and is not yet implemented — in that case, the user's feedback is an edit to the existing artifacts (`openspec/changes/<change>/proposal.md`, `design.md`, `tasks.md`, the capability specs under `specs/`, and the active product spec). Do **not** spawn new `.md` files for what is plainly a refinement of an existing one. Exceptions where creating new files IS appropriate:
+   - The user introduces a **distinct new feature/capability** that does not fit any existing change folder. A new OpenSpec change folder is the right home.
+   - A modification is so large in scope that splitting it from the original change makes the work tractable. Use judgment, and surface this judgment in the response so the user can confirm.
+   - The OpenSpec skill (e.g. `openspec-propose`, `opsx:propose`) is being invoked; those skills already encode the change-vs-refinement decision and may legitimately scaffold new structure.
+
+   Auxiliary touch-ups to non-spec files (`CLAUDE.md`, `openspec/config.yaml`) are allowed when they would otherwise drift out of sync with the spec edits.
+
+2. **Bump the product spec version on every refinement turn.** Rename the active product spec file (e.g. `not-angka-editor-spec-vN.md` → `vN+1.md`) using `git mv`, increment the `Version:` header (e.g. `0.N` → `0.(N+1)`), update `Last updated:` to today, and refresh the closing footer (`— End of Specification vX.Y —`). Update any references that pointed at the old filename (`openspec/config.yaml`, this `CLAUDE.md`, etc.). Do this even for small refinements — the version bump is the audit trail.
+
+These rules **only apply during spec refinement phase**. Outside that phase (implementation, debugging, exploration), creating new files is fine and the spec version should not move.

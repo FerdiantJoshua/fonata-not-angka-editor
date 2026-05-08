@@ -10,6 +10,10 @@ The canonical types are:
 
 ```typescript
 type Duration = "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond"
+// Invariant (see "Tuplet-only whole/half" Requirement below):
+//   - duration ∈ {"whole", "half"} requires Note.tuplet !== null
+//   - duration ∈ {"quarter", "eighth", "sixteenth", "thirtysecond"} is always allowed
+// The invariant applies uniformly to Note.type values "note" | "rest" | "dot".
 type Accidental = "sharp" | "flat" | "natural"
 type ArticulationMark = "accent" | "staccato" | "fermata"
 type AnnotationType = "dynamic" | "text" | "keyChange" | "modulationCue" | "tempoChange"
@@ -179,7 +183,7 @@ The `Note.type` field SHALL include `"dot"` in its union. The `Note.dotted` bool
 **Validation rules:**
 - A dot note SHALL NOT appear at position 0 in a measure's notes array (no preceding note exists).
 - A dot note SHALL NOT appear immediately after a `type: "rest"` note.
-- A dot note MAY appear immediately after another dot note. This is required to represent double-dotted (and triple-dotted) notes — e.g., a double-dotted minim is `[half, dot quarter, dot eighth]`.
+- A dot note MAY appear immediately after another dot note. This is required for two cases: (1) representing double-dotted and triple-dotted notes — e.g., a double-dotted quarter is `[note quarter, dot eighth, dot sixteenth]`; (2) representing musical half/whole durations as `[note quarter, dot quarter, ...]` runs (see the no-whole-no-half Duration rule).
 - The editor enforces the first two rules via keyboard input guards. The renderer renders the dot circle as-is for any input — it does not override invalid positions with rest style.
 
 **Keyboard input:** Pressing `.` inserts a dot note immediately after the current note, carrying the **currently-active duration** (the same sticky duration mode used for `1`–`7` note input). The dot's duration is NOT auto-computed from the preceding note.
@@ -192,9 +196,9 @@ The `Note.type` field SHALL include `"dot"` in its union. The `Note.dotted` bool
 - **WHEN** a measure contains the equivalent of a dotted quarter note
 - **THEN** `measure.notes` contains two entries: `{ type: "note", duration: "quarter" }` followed by `{ type: "dot", duration: "eighth" }`, with the dot's `duration` stored as a plain field — no formula or runtime derivation
 
-#### Scenario: Double-dotted minim is three independent notes
-- **WHEN** a measure contains a double-dotted minim
-- **THEN** `measure.notes` contains three entries: `{ type: "note", duration: "half" }`, `{ type: "dot", duration: "quarter" }`, `{ type: "dot", duration: "eighth" }`
+#### Scenario: Double-dotted quarter is three independent notes
+- **WHEN** a measure contains a double-dotted quarter (Western-equivalent total = 1.75 quarters)
+- **THEN** `measure.notes` contains three entries: `{ type: "note", duration: "quarter" }`, `{ type: "dot", duration: "eighth" }`, `{ type: "dot", duration: "sixteenth" }` — the dot-after-dot path is exercised, and no `duration: "half"` is required
 
 #### Scenario: Non-standard dot duration is valid
 - **WHEN** a measure contains `{ type: "note", duration: "quarter" }` followed by `{ type: "dot", duration: "sixteenth" }`
@@ -230,17 +234,55 @@ The `Note.type` field SHALL include `"dot"` in its union. The `Note.dotted` bool
 
 ---
 
-### Requirement: Note duration values cover whole through 32nd
+### Requirement: `whole` and `half` durations are tuplet-only
 
-The `Duration` type SHALL include exactly six values: `"whole"`, `"half"`, `"quarter"`, `"eighth"`, `"sixteenth"`, `"thirtysecond"`. No other duration values are valid.
+The `Duration` type SHALL include all six values: `"whole"`, `"half"`, `"quarter"`, `"eighth"`, `"sixteenth"`, `"thirtysecond"`. However, `"whole"` and `"half"` are constrained by a runtime invariant: a Note SHALL have `duration ∈ { "whole", "half" }` **only when** `Note.tuplet !== null`. For non-tuplet notes (`Note.tuplet === null`), `Note.duration` SHALL be one of `"quarter"`, `"eighth"`, `"sixteenth"`, `"thirtysecond"`.
 
-#### Scenario: All six duration values are assignable
-- **WHEN** a Note is created with any of the six duration strings
+The invariant applies uniformly to all three `Note.type` values:
+- `type: "note"` and `type: "rest"`: whole/half allowed only inside a tuplet group; outside a tuplet, those musical durations are stored as quarter-plus-dots (notes) or quarter-rest sequences (rests).
+- `type: "dot"`: whole/half allowed only inside a tuplet group (same rule). In practice a dot inside a tuplet rarely uses whole/half, but it is permitted.
+
+The not angka notation system has no whole-note or half-note glyph. Outside a tuplet, a half note is rendered `1 .` and stored as `[note quarter, dot quarter]`; a whole note is rendered `1 . . .` and stored as `[note quarter, dot quarter, dot quarter, dot quarter]`. Inside a tuplet, half/whole notes ARE used directly because they are needed to round-trip MusicXML tuplet constructs (e.g., a half-note triplet — 3 half-notes in the time of 2 — must store `duration: "half"` to import/export correctly).
+
+The renderer SHALL render `whole` and `half` durations identically to `quarter` (numeral, no overline) — there is no separate glyph. The tuplet bracket above the group is the only visual distinguisher.
+
+The editor MAY accept whole/half input keystrokes (`Shift+1`, `Shift+2`) as UI affordances. Outside a tuplet (the typical case during initial entry), the editor MUST atomically expand the input into a quarter-plus-dots run (notes) or a quarter-rest sequence (rests) before storing — see product spec §3.4. When a tuplet modifier is later applied to such an expanded run, the editor MUST coalesce each `[note quarter, dot quarter]` pair (or higher-order halving run) back into a single `Note` with `duration: "half"` (or `"whole"`) carrying the tuplet field — see product spec §3.4 *Tuplet input flow*.
+
+#### Scenario: All six duration values are assignable to the type
+- **WHEN** a Note is created with any of `"whole"`, `"half"`, `"quarter"`, `"eighth"`, `"sixteenth"`, `"thirtysecond"` AND the appropriate `tuplet` value
 - **THEN** TypeScript accepts it without error
 
-#### Scenario: Invalid duration is rejected at compile time
+#### Scenario: Other invalid duration values are rejected at compile time
 - **WHEN** code assigns `"sixtyFourth"` or `"quarter-note"` to `Note.duration`
 - **THEN** TypeScript emits a type error
+
+#### Scenario: Non-tuplet whole/half is invalid at runtime
+- **WHEN** a Note has `duration: "half"` and `tuplet: null`
+- **THEN** the data-model validator rejects the Note (returns an error/invalid state); the editor input guard prevents creating it; the demo score MUST NOT contain such an entry
+
+#### Scenario: Tuplet whole/half is valid at runtime
+- **WHEN** a Note has `duration: "half"` and `tuplet: { position: "start", ratio: { actual: 3, normal: 2 } }`
+- **THEN** the data model accepts the Note — this is a half-note triplet member
+
+#### Scenario: A musical half note (non-tuplet) is stored as quarter + quarter-dot
+- **WHEN** the editor receives `Shift+2` then `5` (insert a half note on degree 5) outside any tuplet
+- **THEN** the data model stores the run `[{ type: "note", degree: 5, duration: "quarter", tuplet: null }, { type: "dot", duration: "quarter", tuplet: null }]` — there is no Note with `duration: "half"`
+
+#### Scenario: A musical whole note (non-tuplet) is stored as quarter + 3× quarter-dot
+- **WHEN** the editor receives `Shift+1` then `5` (insert a whole note on degree 5) outside any tuplet
+- **THEN** the data model stores `[note quarter (degree 5), dot quarter, dot quarter, dot quarter]` — four entries totalling 4 quarter-equivalents, all with `tuplet: null`, no `duration: "whole"` anywhere
+
+#### Scenario: A half rest is stored as two quarter rests
+- **WHEN** the editor receives `Shift+2` then `0` (insert a half rest)
+- **THEN** the data model stores `[{ type: "rest", duration: "quarter" }, { type: "rest", duration: "quarter" }]` — two quarter rests, no dots, no Note with `duration: "half"`
+
+#### Scenario: A whole rest is stored as four quarter rests
+- **WHEN** the editor receives `Shift+1` then `0` (insert a whole rest)
+- **THEN** the data model stores four `{ type: "rest", duration: "quarter" }` entries
+
+#### Scenario: A half-note triplet stores three half-tuplet notes after coalescing
+- **WHEN** the editor inserts 3 half-notes via `Shift+2` then 3 pitch keys (producing 6 entries: 3× `[note quarter, dot quarter]` pairs), then `Ctrl+3` is pressed with the 6 entries selected
+- **THEN** the data model coalesces each pair into one Note with `duration: "half"` and `tuplet: { ratio: { actual: 3, normal: 2 }, position: "start" | "middle" | "end" }`; the result is 3 `Note` objects in `measure.notes`, all with `duration: "half"`
 
 ---
 
@@ -384,9 +426,13 @@ Default values:
 
 A hardcoded demo score SHALL be defined in `src/model/demo-score.ts` and exported as `DEMO_SCORE: Score`. It SHALL include at minimum:
 
-- All six note durations (whole, half, quarter, eighth, sixteenth, thirtysecond)
-- Standard dotted-pattern notes represented as `[note, dot]` pairs (dotted quarter, dotted eighth)
-- At least one **double-dotted** note represented as `[note, dot, dot]` (e.g., double-dotted minim: `[half, dot quarter, dot eighth]`) — exercises the dot-after-dot path
+- All four "always-allowed" note durations (`"quarter"`, `"eighth"`, `"sixteenth"`, `"thirtysecond"`) appearing on non-tuplet notes
+- Standard dotted-pattern notes represented as `[note, dot]` pairs (dotted quarter as `[note quarter, dot eighth]`; dotted eighth as `[note eighth, dot sixteenth]`)
+- At least one **double-dotted** note represented as `[note, dot, dot]` (e.g., double-dotted quarter: `[note quarter, dot eighth, dot sixteenth]`) — exercises the dot-after-dot path with non-quarter dot durations. (Note: this run cannot collapse to `<note><dot/><dot/>` on MusicXML export — the single-dot-max rule sends it to a tied chain instead.)
+- At least one **musical half-note equivalent (non-tuplet)** as `[note quarter, dot quarter]` — exercises the dot-after-dot path with quarter-duration dots
+- At least one **musical whole-note equivalent (non-tuplet)** as `[note quarter, dot quarter, dot quarter, dot quarter]` — exercises a long quarter-plus-dots run within a single measure (in 4/4)
+- At least one **half-rest equivalent** as `[rest quarter, rest quarter]` and at least one **whole-rest equivalent** as 4× `rest quarter` — exercises the rest-expansion path (no dot-after-rest)
+- At least one **half-note tuplet** (3 half-tuplet notes forming a half-note triplet, occupying 1 musical whole = 4 quarter-equivalents in 4/4): three `Note` objects with `duration: "half"`, `tuplet: { ratio: { actual: 3, normal: 2 }, position: "start" | "middle" | "end" }`. This is the **only** path by which `duration: "half"` appears in the demo score. Exercises the tuplet-only carve-out and the renderer's "render half/whole identically to quarter" rule.
 - At least one dot note carrying a syllable (`-` or `_`) on the Soprano lyric line — exercises the dot-slot lyric width path
 - Octave up (1 and 2 dots above) and octave down (1 dot below)
 - All three accidentals (sharp, flat, natural)
@@ -398,11 +444,12 @@ A hardcoded demo score SHALL be defined in `src/model/demo-score.ts` and exporte
 - At least **three** dynamic annotations (e.g., `p`, `mf`, `f`)
 - At least two parts (e.g., Soprano and Alto)
 - Mixed-duration beat groups for overline testing (dotted eighth + sixteenth)
-- **Four** tuplet groups:
-  1. Triplet on a single beat
+- **Five** tuplet groups:
+  1. Triplet on a single beat (members likely `duration: "eighth"`)
   2. Triplet spanning more than 2 beats (cross-beat)
-  3. Quintuplet on a single beat
+  3. Quintuplet on a single beat (members likely `duration: "sixteenth"`)
   4. Septuplet spanning 3 beats
+  5. **Half-note triplet** — three `Note` objects with `duration: "half"` and `tuplet: { ratio: { actual: 3, normal: 2 }, position }`. This is the **only** path by which `duration: "half"` appears in the demo score, and exercises both the tuplet-only carve-out and the renderer's "render half identically to quarter" rule. (Listed both here and as a separate bullet above for emphasis — the same group satisfies both requirements.)
 - `version: "1.0"`, `keySignature`, `tonicMode`, `parts` (not `voices`)
 - All `Slur` objects in `Score.slurs` (not on Note), all annotations in `Score.annotations`
 - No `Note.dotted` field anywhere in the demo score

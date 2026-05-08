@@ -142,19 +142,56 @@ The dot note occupies its own TickSlot, with width derived from its own `duratio
 
 **Keyboard input:** Pressing `.` in note input mode inserts a `type: "dot"` Note carrying the **currently-active duration** (just like pressing `1`–`7`). This is symmetric with note input — the sticky duration drives the dot's duration just as it drives a note's duration.
 
-**Validation:** A dot note at position 0 in a measure (no preceding note) or immediately after a `type: "rest"` is rejected by the editor input guards. **Dot-after-dot is allowed** — required to represent double-dotted (or triple-dotted) notes such as `[half, dot quarter, dot eighth]`. The renderer draws the dot `<circle>` as-is regardless of position; it does not override invalid positions to rest style.
+**Validation:** A dot note at position 0 in a measure (no preceding note) or immediately after a `type: "rest"` is rejected by the editor input guards. **Dot-after-dot is allowed** — required to represent double-dotted (or triple-dotted) notes such as `[note quarter, dot eighth, dot sixteenth]`, and to represent musical half/whole durations as `[note quarter, dot quarter, ...]` runs (§2.2 of the product spec — the `Duration` type has no `whole` or `half` value). The renderer draws the dot `<circle>` as-is regardless of position; it does not override invalid positions to rest style.
 
 **Why fully independent (no formula):** Coupling the dot's duration to the preceding note would force the editor to recompute the dot whenever the preceding note's duration changes, and would prevent representing non-standard durations a user might intentionally want. Decoupling makes the data layer trivial and uniform — every note (including dots) has its own duration; nothing is implicit. It also leaves room for a future "press `.` to insert half the selected note's duration" convenience (see §6 of the product spec) without any data-model change.
 
 **Why independent Note object instead of `dotted: boolean`:** Each Note maps to exactly one TickSlot. A dotted note needs two TickSlots; making the dot an independent Note naturally gives it its own slot, tickOffset, and overline count based on its duration — no special-case logic in the layout engine.
 
-**MusicXML round-trip is the only place the "dotted note" pattern is recognized:**
-- **Export.** The serializer scans for runs of `[note, dot, dot, ...]`. If the dot durations form the canonical halving sequence (`base/2`, `base/4`, ...), it emits a single `<note>` with N `<dot/>` elements. If any dot deviates from the halving sequence, the serializer emits the run as **tied notes** instead, preserving the user's exact durations.
-- **Import.** A `<note>` with N `<dot/>` is split into `[base, dot d/2, dot d/4, ..., dot d/(2^N)]`. Tied note chains import as-is; the importer does not re-coalesce them into dot patterns.
+**MusicXML round-trip is the only place the "dotted note" pattern is recognized.** Two distinct paths apply (full rule tables in product spec §4.4.1):
+- **Export — non-tuplet runs.** The serializer scans each run beginning with a non-tuplet `note` or `rest` followed by zero or more `dot` notes. Apply the **single-dot-max collapse** rule: if the run's total tick duration matches a standard MusicXML type or that type plus a single halving dot, emit one `<note>` (or `<rest>`) with at most one `<dot/>`; otherwise, emit the run as a tied chain. Examples: `[note quarter, dot quarter]` → `<note type="half">`; `[note quarter, dot eighth]` → `<note type="quarter"><dot/>`; `[note quarter, dot eighth, dot sixteenth]` (would need two dots) → tied chain. The single-dot-max rule is intentional — see D7b for rationale.
+- **Export — tuplet members.** Each tuplet `Note` is emitted with `<type>` matching its `Note.duration` verbatim, inside a `<tuplet>` group with the matching `<time-modification>`. No collapse, no expansion. This is what makes whole/half durations round-trip.
+- **Import.** Inside a tuplet, the duration is preserved verbatim (`<type>half</type>` → `Note.duration: "half"` with `Note.tuplet` populated). Outside a tuplet, whole/half/dotted MusicXML notes expand into the data model's quarter-plus-dots representation: `<note type="whole">` → `[note quarter, dot quarter × 3]`; `<note type="half">` → `[note quarter, dot quarter]`; `<note type="quarter"><dot/>` → `[note quarter, dot eighth]` (Western halving for sub-quarter dots). Rests expand to sequences of quarter rests (no dots). Tied note chains import as-is; the importer does not re-coalesce them into dot patterns.
 
 **Impact on overline algorithm:** A `type: "dot"` Note follows the same duration-to-overlineCount mapping as all other notes. A dot with `duration: "eighth"` has `overlineCount = 1`; a dot with `duration: "sixteenth"` has `overlineCount = 2`. Dots participate in beam groups when their overlineCount is > 0, exactly as any other note would.
 
 **Impact on lyrics:** A dot note is a syllable-bearing position. Common syllables on dots are `-` and `_`, but `Syllable.text` accepts any string (same as a note's lyric). The dot's TickSlot widens to accommodate the syllable using the same `max(slotMinWidth, lyric_syllable_width)` formula used for note slots — `slotMinWidth` for a dot is `fontSize × 0.35` (the circle's intrinsic width).
+
+---
+
+### D7b — `whole` and `half` are tuplet-only durations
+
+**Decision:** The `Duration` type contains all six values (`"whole"`, `"half"`, `"quarter"`, `"eighth"`, `"sixteenth"`, `"thirtysecond"`), but a runtime invariant restricts `"whole"` and `"half"` to **tuplet members only**: a Note may have `duration ∈ { "whole", "half" }` only when `Note.tuplet !== null`. For non-tuplet notes, `Note.duration` is restricted to `"quarter"`, `"eighth"`, `"sixteenth"`, `"thirtysecond"`. The invariant applies uniformly to `Note.type` ∈ `{"note", "rest", "dot"}`.
+
+**Why keep whole/half in the type at all (instead of removing them):** A half-note triplet (3 half-notes in the time of 2) is a real musical construct that MusicXML expresses as 3× `<note type="half">` inside a `<tuplet>`. The data model needs to round-trip this faithfully, which requires `duration: "half"` to be representable. Removing whole/half from the type would force the data model to invent a synthetic encoding for half-tuplet notes — workable but ugly and round-trip-lossy. Keeping the values in the type, and constraining their use via a runtime invariant, gives clean MusicXML round-trip for the rare case (tuplets) without polluting the common case (single half/whole notes outside tuplets).
+
+**Why tuplet-only and not unrestricted:** Not angka has no half-note or whole-note glyph; outside a tuplet, the user always writes those durations as `1 .` or `1 . . .`. Allowing `duration: "half"` on non-tuplet notes would create two different ways to represent the same musical event, with the editor having to pick one. The invariant "non-tuplet whole/half outside the data model" eliminates that ambiguity.
+
+**Editor-side responsibility:**
+
+The toolbar still exposes `Shift+1` (whole) and `Shift+2` (half) as duration-mode shortcuts because users think in those terms when entering rhythm. The expansion behavior depends on whether the user later tuplet-izes the result:
+
+- `Shift+1` (whole) + pitch → `[note quarter (pitch), dot quarter, dot quarter, dot quarter]` (atomic 4-entry run)
+- `Shift+2` (half) + pitch → `[note quarter (pitch), dot quarter]` (atomic 2-entry run)
+- `Shift+1` + `0` (rest) → `[rest quarter, rest quarter, rest quarter, rest quarter]` (4 quarter rests, no dots — dot-after-rest is forbidden)
+- `Shift+2` + `0` (rest) → `[rest quarter, rest quarter]` (2 quarter rests)
+- `Shift+3..6` + pitch/rest → single `note`/`rest` with the named duration (no expansion)
+
+When the user later applies a tuplet modifier (`Ctrl+2`–`Ctrl+7`) to a selection of N expanded `[note quarter, dot quarter]` pairs (all sharing the same musical duration), the editor MUST coalesce each pair back into a single `Note` with `duration: "half"` (or `"whole"`) carrying the tuplet field. This coalesce step is the only path by which whole/half durations enter the data model.
+
+**Why this decision:** It enforces uniformity at the storage layer for the common case — a non-tuplet half note is always literally a quarter followed by a dot, just as it appears on the page. Layout edge cases like "should a half-note glyph have an overline?" become moot because the half-note glyph never exists in non-tuplet contexts. The rare case (tuplet members) is where round-trip with MusicXML demands the original duration be preserved, and the carve-out gives that without contaminating the common case.
+
+**Renderer simplicity:** The renderer treats `whole` and `half` durations identically to `quarter` — numeral with no overline, no special glyph. The tuplet bracket above the group conveys the duration relationship. This means the overline-count table and the note-draw pass do not branch on `whole`/`half` separately.
+
+**Why not just add a constraint that whole/half exist but never appear:** That would be the wrong choice — half-note tuplets would have no representation. The tuplet-only carve-out is the minimal exception that makes round-trip work.
+
+**Half/whole rest expansion (resolved):** Half rest = `[rest quarter, rest quarter]`; whole rest = `[rest quarter, rest quarter, rest quarter, rest quarter]`. No dots — dot-after-rest stays forbidden. Tracked under product spec §7.16 (resolved).
+
+**MusicXML round-trip (resolved):**
+- **Tuplet members** preserve `Note.duration` verbatim across import and export. `<note type="half">` inside a `<tuplet>` round-trips to/from `Note.duration: "half"` with the tuplet field populated.
+- **Non-tuplet runs** use the **single-dot-max collapse** rule on export: emit `<note>` with at most one `<dot/>`; anything that would require two or more `<dot/>` (e.g., a double-dotted note) is emitted as a tied chain instead. This is intentional — double-dotted notation is harder to read and inconsistently rendered by some downstream tools. Tied notes are universally portable.
+- **Non-tuplet imports** expand whole/half/dotted MusicXML notes into quarter-plus-dots runs (notes) or quarter-rest sequences (rests).
+- Full rule tables in product spec §4.4.1.
 
 ---
 

@@ -13,6 +13,10 @@ Each note duration has an **overline count** — the number of overlines drawn a
 | sixteenth | 2 |
 | thirtysecond | 3 |
 
+The `Duration` type contains all six values, but with a tuplet-only carve-out for `whole` and `half`: the data model invariant requires `Note.duration ∈ { whole, half }` only when `Note.tuplet !== null`. See the score-data-model spec. From the renderer's perspective, `whole` and `half` are visually indistinguishable from `quarter` — they render as a numeral with no overline. The tuplet bracket above the group conveys the duration relationship.
+
+Outside tuplets, musical half/whole durations are stored as `[note quarter, dot quarter, ...]` runs, and each element of the run uses one of the four sub-tuplet-allowed durations (quarter or shorter).
+
 A dot note (`type: "dot"`) follows the same duration-to-overline-count mapping as all other notes. Its `duration` field determines its overline count.
 
 Notes with overline count 0 are never part of a beam group. Rests with overline count > 0 ARE included in beam groups. Dot notes with overline count > 0 ARE included in beam groups.

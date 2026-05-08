@@ -157,11 +157,14 @@ partTops[partId] = rowLayout.y + partIndex × (voiceRowHeight + lineSpacing) + H
 Where `partIndex` = index in `partOrder` (visible parts only).
 
 **Algorithm complexity:**
-- **Time:** O(P × N log N) per measure (collect + sort tickOffsets), O(M × N × S) for lyric widths where S = syllables per note. Total: O(M × P × N log N + M × N × S).
+
+Using the same variable names defined under the Row Packing section below: M = measures, P = visible parts, N = avg notes per (part, measure), S = avg syllables per note position across verses, U = unique syllable strings.
+
+- **Time:** O(P × N log N) per measure for tickOffset collect+sort. Across all measures: O(M × P × N log N) for the slot grid. Lyric width pass: O(M × P × N × S) syllable occurrences uncached, O(U) cached. Total: **O(M × P × N log N + U)** with caching, **O(M × P × N log N + M × P × N × S)** without.
 - **Fast when:** No tuplets (DEFAULT_DIVISION used directly), no lyrics, uniform note density.
-- **Slow when:** Many parts with dense tuplets; long scores with many lyric syllables.
-- **Bottleneck:** `measureText()` for lyric widths — has browser DOM overhead.
-- **Improvement (M1 — low-hanging fruit):** Pre-compute all lyric syllable widths in one pass before the slot construction loop; cache by syllable string (many syllables repeat).
+- **Slow when:** Many parts with dense tuplets; many *unique* lyric syllables (the cache deduplicates repeats).
+- **Bottleneck:** `measureText()` for lyric widths — browser DOM overhead. The M1 cache (see below) makes the cost O(U).
+- **Improvement (M1 — REQUIRED):** Pre-compute all lyric syllable widths in one pass before TickSlot construction; cache by syllable string. This is the cache the row-packing complexity analysis assumes.
 - **Improvement (future):** Memoize `computeDivision()` results per unique set of tuplet ratios.
 
 #### Scenario: Beat alignment across two parts via tickOffset
@@ -176,9 +179,13 @@ Where `partIndex` = index in `partOrder` (visible parts only).
 - **WHEN** a dot note at tickOffset=120 carries the syllable `"_"` and `measureText("_")` returns width 8px while `fontSize × 0.35` resolves to 5.6px
 - **THEN** the dot's TickSlot width is 8px (the lyric width wins because it exceeds `DOT_MIN_WIDTH`)
 
-#### Scenario: Double-dotted note produces three consecutive TickSlots
-- **WHEN** a measure begins with `[half, dot quarter, dot eighth]` (division=120)
-- **THEN** three TickSlots exist at tickOffsets 0, 240, and 360 — one for the half note, one for each dot, in order
+#### Scenario: Double-dotted quarter produces three consecutive TickSlots
+- **WHEN** a measure begins with `[note quarter, dot eighth, dot sixteenth]` (division=120, Western-equivalent total = 1.75 quarters)
+- **THEN** three TickSlots exist at tickOffsets 0, 120, and 180 — one for the quarter note, one for each dot, in order
+
+#### Scenario: Musical half-note equivalent produces two consecutive TickSlots
+- **WHEN** a measure begins with `[note quarter, dot quarter]` (division=120, total = 2 quarters)
+- **THEN** two TickSlots exist at tickOffsets 0 and 120 — the quarter note slot and the quarter-duration dot slot
 
 #### Scenario: LayoutPlan is shared across all parts
 - **WHEN** two parts exist in the score
@@ -239,12 +246,24 @@ if currentRow non-empty: emit row(currentRow)
 **Lyric width is factored in Pass 1:** The `slotWidth` formula already accounts for lyric syllable widths (including syllables on dot notes), so row packing automatically considers them.
 
 **Algorithm complexity:**
-- **Time:** O(M) average; O(M × measuresPerRow) worst case when width overflow forces repeated retries.
-- **Fast when:** Uniform note density, no overflow, no lyrics. Hitting the hard cap is now O(1) per row instead of triggering a pop.
-- **Slow when:** Highly variable measure density causes cascading width-overflow retries; many lyric syllables requiring `measureText`.
-- **Bottleneck:** `measureText()` calls — O(M × N × S).
-- **Improvement (M1 — low-hanging fruit):** Cache syllable widths by string before row packing.
-- **Improvement (future):** Binary search for optimal measure count per row instead of pop-and-retry.
+
+Variables used in this analysis:
+- **M** — total measures in the score.
+- **P** — number of visible parts.
+- **N** — average notes per `(part, measure)` pair (including `type: "dot"` notes). Dense scores: N ≈ 16; typical: N ≈ 4–8.
+- **S** — average syllables per note position, summed across all lyric lines (verses) and parts. Most positions have 0 or 1 syllables; positions with 2+ verses can push it higher.
+- **U** — number of *unique* syllable strings in the score (after deduplication). U ≪ M × P × N × S in practice because lyric vocabularies are small relative to the position count.
+
+The two cost contributors are independent:
+
+1. **Row-packing control flow** — the loop over measures plus pop-and-retry on width overflow. Time complexity is O(M) average and O(M × measuresPerRow) worst case when overflow retries cascade. Hard-cap closures are O(1) per row (no pop). This part touches no DOM.
+2. **`measureText()` for lyric syllable widths** — the dominant real-world cost. Without caching, `measureText` is invoked once per syllable occurrence; the total occurrence count is O(M × P × N × S). With the M1-required string cache, it is invoked once per unique string, so the count drops to O(U). The earlier draft of this spec wrote `O(M × N × S)` and elided P — that was loose; the corrected expression is `O(M × P × N × S)` for occurrences, `O(U)` for cached calls.
+
+- **Fast when:** Uniform note density, no overflow, few unique lyric strings (or no lyrics at all). Hitting the hard cap is O(1) per row.
+- **Slow when:** Highly variable measure density causes cascading width-overflow retries; thousands of unique syllable strings stress `measureText`.
+- **Bottleneck:** `measureText()` calls. Uncached: O(M × P × N × S) calls; cached by string (M1 requirement): O(U) calls.
+- **Improvement (M1 — required, not optional):** Cache syllable widths by string before TickSlot construction. This makes the bottleneck O(U) rather than O(M × P × N × S).
+- **Improvement (future):** Binary search for optimal measure count per row instead of pop-and-retry on width overflow.
 
 #### Scenario: Hard cap reached — next measure starts a new row directly
 - **WHEN** `measuresPerRow == 4` and the current row already contains 4 measures, and measure 5 is about to be processed
@@ -278,6 +297,10 @@ For each note in each part (voice 1 only in M1), the note draw pass SHALL render
 **`type: "rest"`:**
 - Numeral `<text>` `"0"`. Same font and position as a note numeral.
 
+**Visual identity of `whole`, `half`, and `quarter` durations:**
+
+The renderer SHALL render `duration: "whole"`, `duration: "half"`, and `duration: "quarter"` identically — a numeral with no overline, no special glyph. The only context in which `whole` and `half` appear is on tuplet members (`Note.tuplet !== null`), and the tuplet bracket above the group is the visual signal that conveys the duration relationship. This rule simplifies the note-draw pass: it does not branch on `whole` vs. `half` vs. `quarter`.
+
 **`type: "dot"`:**
 - `<circle>` radius 2px, fill `#1a1a1a`, centered in the dot TickSlot's x-range and at `note_baseline_y − 2`. No numeral. No accidentals. Overlines are rendered based on the `duration` field, same as all other notes (e.g., a dot with `duration: "eighth"` contributes to a level-1 overline).
 - If the dot has a syllable in any active lyric line, the syllable is rendered below the dot baseline using the same lyric-rendering path as note syllables (full lyric layout is M4 work; for M1 the slot width must be correct so the M4 layer drops in cleanly).
@@ -289,6 +312,14 @@ For each note in each part (voice 1 only in M1), the note draw pass SHALL render
 #### Scenario: Rest renders numeral "0"
 - **WHEN** a note has `type: "rest"`
 - **THEN** an SVG `<text>` element with content `"0"` is present (degree is irrelevant for rests)
+
+#### Scenario: Half tuplet member renders identically to a quarter
+- **WHEN** a Note has `type: "note"`, `duration: "half"`, and `tuplet: { ratio: { actual: 3, normal: 2 }, position: "start" }`
+- **THEN** the rendered SVG contains the numeral with no overline (overline count for `"half"` is 0, same as `"quarter"`); no special glyph distinguishes it from a quarter note. The tuplet bracket above the group is what conveys the duration context.
+
+#### Scenario: Whole tuplet member renders identically to a quarter
+- **WHEN** a Note has `type: "note"`, `duration: "whole"`, and `tuplet !== null`
+- **THEN** the rendered SVG contains the numeral with no overline; the tuplet bracket conveys the duration context.
 
 #### Scenario: Octave +2 renders two dots above
 - **WHEN** a note has `octave: 2`
