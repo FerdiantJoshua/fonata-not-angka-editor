@@ -1,0 +1,112 @@
+import { useRef, useEffect, useState, useMemo } from "react"
+import type { Score, ScoreDisplaySettings } from "@/src/model"
+import { computeLayout, assertTickAlignment } from "@/src/renderer/layout"
+import { renderNotes } from "@/src/renderer/note-renderer"
+import { renderOverlines } from "@/src/renderer/overline-renderer"
+import { renderBarlines } from "@/src/renderer/barline-renderer"
+import { renderHeader, renderFooter, renderKeyChangeLabels } from "@/src/renderer/header-renderer"
+
+export interface ScoreCanvasProps {
+  score: Score
+  displaySettings: ScoreDisplaySettings
+  zoom: number
+  selectedNoteId: string | null
+  cursorPosition: { partId: string; measureIndex: number; noteIndex: number } | null
+  onNoteClick: (partId: string, measureIndex: number, noteId: string) => void
+}
+
+const DEFAULT_CANVAS_WIDTH = 794  // A4 width in px at 96dpi
+
+export function ScoreCanvas({
+  score,
+  zoom,
+  onNoteClick,
+}: ScoreCanvasProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [canvasWidth, setCanvasWidth] = useState(DEFAULT_CANVAS_WIDTH)
+
+  // Observe container width for responsive layout
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const obs = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width
+      if (w && w > 0) setCanvasWidth(Math.floor(w / zoom))
+    })
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [zoom])
+
+  const plan = useMemo(
+    () => computeLayout(score, canvasWidth),
+    [score, canvasWidth],
+  )
+
+  const { elements: noteElements, measureData } = useMemo(
+    () => renderNotes(plan, score),
+    [plan, score],
+  )
+
+  const overlineElements = useMemo(
+    () => renderOverlines(measureData),
+    [measureData],
+  )
+
+  const barlineElements = useMemo(
+    () => renderBarlines(plan, score),
+    [plan, score],
+  )
+
+  const headerElements = useMemo(
+    () => renderHeader(score, plan.canvasWidth),
+    [score, plan.canvasWidth],
+  )
+
+  const footerElements = useMemo(
+    () => renderFooter(score, plan.canvasWidth, plan.canvasHeight),
+    [score, plan.canvasWidth, plan.canvasHeight],
+  )
+
+  const keyChangeElements = useMemo(
+    () => renderKeyChangeLabels(plan, score),
+    [plan, score],
+  )
+
+  // Dev-mode tick alignment smoke test
+  useEffect(() => {
+    if (import.meta.env.DEV) {
+      try {
+        assertTickAlignment(plan)
+      } catch (e) {
+        console.warn("[ScoreCanvas] assertTickAlignment:", e)
+      }
+    }
+  }, [plan])
+
+  const svgWidth = plan.canvasWidth * zoom
+  const svgHeight = plan.canvasHeight * zoom
+
+  return (
+    <div
+      ref={containerRef}
+      className="flex-1 overflow-auto bg-[var(--score-canvas)]"
+      onClick={() => onNoteClick("", -1, "")}
+    >
+      <svg
+        width={svgWidth}
+        height={svgHeight}
+        viewBox={`0 0 ${plan.canvasWidth} ${plan.canvasHeight}`}
+        style={{ display: "block" }}
+      >
+        <g id="header">
+          {headerElements}
+          {keyChangeElements}
+        </g>
+        <g id="barlines">{barlineElements}</g>
+        <g id="notes">{noteElements}</g>
+        <g id="overlines">{overlineElements}</g>
+        <g id="footer">{footerElements}</g>
+      </svg>
+    </div>
+  )
+}

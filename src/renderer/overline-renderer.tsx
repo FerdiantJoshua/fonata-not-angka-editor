@@ -1,0 +1,227 @@
+import { SCORE_FONT } from "@/src/model"
+import type { MeasureOverlineData, OverlineNoteInfo } from "./note-renderer"
+
+// ── Constants ───────────────────────────────────────────────────────────────
+
+const BOTTOM_GAP = 3
+const STROKE_WIDTH = 1.5
+const INTER_GAP = 2
+
+function levelY(groupTopY: number, level: number, maxLevel: number): number {
+  return groupTopY - BOTTOM_GAP - (maxLevel - level) * (STROKE_WIDTH + INTER_GAP)
+}
+
+// ── Beat-group formation ─────────────────────────────────────────────────────
+
+function isCompound(timeSignature: { numerator: number; denominator: number }): boolean {
+  return timeSignature.numerator % 3 === 0 && timeSignature.numerator > 3
+}
+
+function formBeatGroups(
+  notes: OverlineNoteInfo[],
+  division: number,
+  timeSignature: { numerator: number; denominator: number },
+): OverlineNoteInfo[][] {
+  const eligible = notes.filter((n) => n.overlineCount > 0 && n.voice === 1)
+  if (eligible.length === 0) return []
+
+  const beatTicks = isCompound(timeSignature)
+    ? Math.round((3 * division) / 2)
+    : division
+
+  const groups: OverlineNoteInfo[][] = []
+  let currentGroup: OverlineNoteInfo[] = []
+  let currentBeat = -1
+  let currentTupletKey = ""  // "actual:normal" or "" for non-tuplet
+
+  for (const note of eligible) {
+    if (note.tuplet !== null) {
+      const tKey = `${note.tuplet.ratio.actual}:${note.tuplet.ratio.normal}`
+      if (tKey !== currentTupletKey || currentTupletKey === "") {
+        if (currentGroup.length > 0) groups.push(currentGroup)
+        currentGroup = []
+        currentTupletKey = tKey
+        currentBeat = -1  // reset beat tracking
+      }
+      currentGroup.push(note)
+    } else {
+      // Non-tuplet: group by beat
+      if (currentTupletKey !== "") {
+        // Switching from tuplet to non-tuplet
+        if (currentGroup.length > 0) groups.push(currentGroup)
+        currentGroup = []
+        currentTupletKey = ""
+      }
+      const beat = Math.floor(note.tickOffset / beatTicks)
+      if (beat !== currentBeat) {
+        if (currentGroup.length > 0) groups.push(currentGroup)
+        currentGroup = []
+        currentBeat = beat
+      }
+      currentGroup.push(note)
+    }
+  }
+  if (currentGroup.length > 0) groups.push(currentGroup)
+
+  // Remove singleton non-tuplet groups (single note with no beam partner)
+  return groups.filter((g) => g.length > 1 || g[0].tuplet !== null)
+}
+
+// ── Overline drawing ─────────────────────────────────────────────────────────
+
+function renderGroup(
+  group: OverlineNoteInfo[],
+  key: string,
+): React.ReactElement[] {
+  if (group.length === 0) return []
+  const els: React.ReactElement[] = []
+
+  const maxLevel = Math.max(...group.map((n) => n.overlineCount))
+  if (maxLevel === 0) return []
+
+  // Reference y: top of the highest note in the group
+  const groupTopY = Math.min(...group.map((n) => n.topY))
+
+  // Level 1 (primary): full span
+  const l1y = levelY(groupTopY, 1, maxLevel)
+  const spanX1 = group[0].slotX
+  const spanX2 = group[group.length - 1].slotX + group[group.length - 1].slotWidth
+  els.push(
+    <line
+      key={`${key}-l1`}
+      x1={spanX1} y1={l1y}
+      x2={spanX2} y2={l1y}
+      stroke="#1a1a1a" strokeWidth={STROKE_WIDTH} strokeLinecap="butt"
+    />
+  )
+
+  // Levels 2+ (secondary): contiguous sub-spans
+  for (let level = 2; level <= maxLevel; level++) {
+    const ly = levelY(groupTopY, level, maxLevel)
+    let spanStart: OverlineNoteInfo | null = null
+    let spanLast: OverlineNoteInfo | null = null
+
+    for (let i = 0; i <= group.length; i++) {
+      const note = group[i]
+      if (note && note.overlineCount >= level) {
+        if (!spanStart) spanStart = note
+        spanLast = note
+      } else {
+        if (spanStart && spanLast) {
+          els.push(
+            <line
+              key={`${key}-l${level}-${i}`}
+              x1={spanStart.slotX} y1={ly}
+              x2={spanLast.slotX + spanLast.slotWidth} y2={ly}
+              stroke="#1a1a1a" strokeWidth={STROKE_WIDTH} strokeLinecap="butt"
+            />
+          )
+        }
+        spanStart = null
+        spanLast = null
+      }
+    }
+  }
+
+  return els
+}
+
+// ── Tuplet bracket ───────────────────────────────────────────────────────────
+
+function renderTupletBracket(
+  group: OverlineNoteInfo[],
+  key: string,
+): React.ReactElement[] {
+  if (group.length === 0 || group[0].tuplet === null) return []
+  const els: React.ReactElement[] = []
+
+  const maxLevel = Math.max(...group.map((n) => n.overlineCount))
+  const groupTopY = Math.min(...group.map((n) => n.topY))
+
+  // Bracket y is above the primary overline
+  const baseY = maxLevel > 0
+    ? levelY(groupTopY, 1, maxLevel) - 4
+    : groupTopY - BOTTOM_GAP - 4
+
+  const x1 = group[0].x
+  const x2 = group[group.length - 1].x
+  const descenderH = 5
+  const numeral = String(group[0].tuplet!.ratio.actual)
+
+  // Horizontal line
+  els.push(
+    <line
+      key={`${key}-brk`}
+      x1={x1} y1={baseY}
+      x2={x2} y2={baseY}
+      stroke="#1a1a1a" strokeWidth={1} strokeLinecap="square"
+    />
+  )
+  // Left descender
+  els.push(
+    <line
+      key={`${key}-brk-l`}
+      x1={x1} y1={baseY}
+      x2={x1} y2={baseY + descenderH}
+      stroke="#1a1a1a" strokeWidth={1}
+    />
+  )
+  // Right descender
+  els.push(
+    <line
+      key={`${key}-brk-r`}
+      x1={x2} y1={baseY}
+      x2={x2} y2={baseY + descenderH}
+      stroke="#1a1a1a" strokeWidth={1}
+    />
+  )
+  // Numeral above bracket
+  els.push(
+    <text
+      key={`${key}-brk-n`}
+      x={(x1 + x2) / 2}
+      y={baseY - 2}
+      textAnchor="middle"
+      dominantBaseline="auto"
+      fontFamily={SCORE_FONT}
+      fontSize={9}
+      fill="#1a1a1a"
+    >
+      {numeral}
+    </text>
+  )
+
+  return els
+}
+
+// ── renderOverlines ──────────────────────────────────────────────────────────
+
+export function renderOverlines(data: MeasureOverlineData[]): React.ReactElement[] {
+  const elements: React.ReactElement[] = []
+
+  for (const md of data) {
+    for (const partData of md.parts) {
+      const sortedNotes = [...partData.notes].sort((a, b) => a.tickOffset - b.tickOffset)
+      const groups = formBeatGroups(sortedNotes, md.division, md.timeSignature)
+
+      for (let gi = 0; gi < groups.length; gi++) {
+        const group = groups[gi]
+        const key = `ol-m${md.measureIndex}-p${partData.partId}-g${gi}`
+
+        // Draw overlines first
+        elements.push(...renderGroup(group, key))
+      }
+
+      // Draw tuplet brackets after all overlines
+      for (let gi = 0; gi < groups.length; gi++) {
+        const group = groups[gi]
+        if (group[0]?.tuplet !== null) {
+          const key = `brk-m${md.measureIndex}-p${partData.partId}-g${gi}`
+          elements.push(...renderTupletBracket(group, key))
+        }
+      }
+    }
+  }
+
+  return elements
+}

@@ -4,55 +4,165 @@
 
 A keyboard-first, web-based editor for **not angka** (solmisasi) — the Indonesian music notation system that uses numerals 1–7 instead of staff notation. Target users: choir directors, arrangers, music teachers.
 
-The primary goal of v1 is a **print-ready, WYSIWYG score editor**. Audio playback is v2. The current codebase is a UI baseline prototype — the data model and rendering are still under development.
+The primary goal of v1 is a **print-ready, WYSIWYG score editor**. Audio playback is v2.
 
-## Tech Stack (Actual)
+## Tech Stack (Actual — as of M1 completion)
 
 | Layer | In use |
 |---|---|
-| Framework | **Vite** + React 19 (target). Current prototype scaffold is Next.js 16.2 — Vite migration pending before M1. |
-| Language | TypeScript |
-| Styling | Tailwind CSS v4 |
+| Framework | **Vite 6** + React 19 + TypeScript |
+| Language | TypeScript (strict mode) |
+| Styling | Tailwind CSS v4 via `@tailwindcss/vite` plugin (NOT PostCSS) |
 | UI components | Radix UI (shadcn/ui convention) — see `components/ui/` |
-| Score rendering | Custom SVG renderer — `components/editor/score-canvas.tsx` |
-| State | React `useState` for now (Zustand + zundo planned) |
-| Dev | `pnpm` — run `pnpm dev` to start (Next.js until Vite migration) |
+| Score rendering | Custom SVG renderer — `src/components/editor/ScoreCanvas.tsx` |
+| State | React `useState` for now (Zustand + zundo planned for M2+) |
+| Dev | `pnpm` — run `pnpm dev` to start |
 
-> **Pending migration:** The UI baseline prototype runs on Next.js 16.2. Decision made (spec §7.9 resolved) to migrate to Vite before M1 implementation begins.
+**The Next.js → Vite migration is complete.** `next.config.mjs`, `postcss.config.mjs`, `next-env.d.ts`, and `app/layout.tsx` have been deleted. The entry point is `index.html` → `src/main.tsx` → `src/App.tsx`.
 
-## Key Files
+## File Map and Migration Status
+
+The M1 migration was **additive**: a new `src/` tree was created alongside the existing `app/` + `components/` tree rather than migrating files in place. This means there are two categories of old files — actively used ones and orphaned ones. Do not blindly delete anything without reading this section.
+
+### New files (created in M1)
 
 ```
-app/page.tsx                          — main editor shell, demo score data, all type definitions
+index.html                                    — Vite entry point; loads EB Garamond from Google Fonts
+src/
+  main.tsx                                    — createRoot entry point
+  App.tsx                                     — editor shell: imports panels from @/components/editor, wires ScoreCanvas
+  index.css                                   — Tailwind v4 @import, score CSS variables (copied from app/globals.css)
+
+  model/
+    types.ts                                  — canonical type definitions (Score, Part, Measure, Note, …)
+    constants.ts                              — DEFAULT_DIVISION=120, OVERLINE_COUNT, BASE_NOTE_WIDTH, etc.
+    key-mapping.ts                            — KeySignature ↔ display name, relativeMinorName()
+    validation.ts                             — assertNonTupletDurationValid(), validateNotes()
+    demo-score.ts                             — DEMO_SCORE: Score (15 measures × 2 parts, full feature coverage)
+    index.ts                                  — single re-export point; always import from here, never individual files
+
+  renderer/
+    layout.ts                                 — Pass 1: computeLayout(), computeDivision(), TickSlot, NoteLayout, LayoutPlan
+    note-renderer.tsx                         — Pass 2: renderNotes() → SVG elements + MeasureOverlineData[]
+    overline-renderer.tsx                     — Pass 3: renderOverlines() → overline <line> elements + tuplet brackets
+    barline-renderer.tsx                      — Pass 4: renderBarlines() → barlines + bar number boxes
+    header-renderer.tsx                       — Pass 5: renderHeader(), renderFooter(), renderKeyChangeLabels(), formatKeyLabel()
+
+  components/editor/
+    ScoreCanvas.tsx                           — assembles all 5 renderer passes; ResizeObserver for width; useMemo for each pass
+
+vite.config.ts                                — @vitejs/plugin-react + @tailwindcss/vite; @ alias → project root
+tsconfig.json                                 — Vite-compatible; "types": ["vite/client"]; paths: @/* → ./*
+```
+
+### Old files — still active (do NOT delete or move)
+
+These files live under `components/` (root level) and are imported directly by `src/App.tsx`. The `@` alias points to the project root, so `@/components/editor/toolbar` resolves correctly. **They must stay at their current paths.**
+
+```
 components/editor/
-  score-canvas.tsx                    — SVG score renderer (pure function, layout + draw)
-  toolbar.tsx                         — duration/pitch/articulation toolbar
-  top-bar.tsx                         — menubar, filename, export button
-  voice-panel.tsx                     — left panel: voice list, visibility, reorder
-  properties-panel.tsx                — right panel: note properties / score settings
-  keyboard-shortcuts-modal.tsx        — ? overlay
-  new-score-dialog.tsx                — new score setup dialog
-not-angka-editor-spec-v10.md           — product specification (source of truth)
-openspec/                             — OpenSpec change management directory
+  toolbar.tsx                   — active; imported by src/App.tsx; uses legacy LegacyVoice/LegacyScoreSettings adapter types
+  top-bar.tsx                   — active; imported by src/App.tsx
+  voice-panel.tsx               — active; imported by src/App.tsx
+  properties-panel.tsx          — active; imported by src/App.tsx; known crash: Select.Item with empty value on note click
+  keyboard-shortcuts-modal.tsx  — active; imported by src/App.tsx
+  new-score-dialog.tsx          — active; imported by src/App.tsx
+
+components/ui/                  — all ~50 files active; used by the panel components above
+hooks/
+  use-mobile.ts                 — active; imported by components/ui/sidebar.tsx
+  use-toast.ts                  — active; imported by components/ui/toaster.tsx
 ```
+
+These panel components still use a legacy data shape (`LegacyVoice`, `LegacyScoreSettings`) via adapter types defined in `src/App.tsx`. They are **not yet migrated** to the canonical `Score`/`Part` model. That migration is planned for M2+.
+
+### Old files — orphaned (safe to delete, not yet done)
+
+These files have no remaining importers. They were not deleted in M1 because the task spec only listed specific Next.js files for deletion (`next.config.mjs`, `next-env.d.ts`, `app/layout.tsx`, `postcss.config.mjs`). Clean-up is deferred to a dedicated housekeeping task.
+
+```
+app/page.tsx                            — OLD editor shell (Next.js page); replaced by src/App.tsx
+                                          Still contains prototype type definitions — do NOT copy from it
+app/globals.css                         — OLD CSS; replaced by src/index.css
+components/editor/score-canvas.tsx      — OLD SVG renderer; replaced by src/components/editor/ScoreCanvas.tsx
+components/theme-provider.tsx           — was only used by app/layout.tsx (deleted in M1); now unreferenced
+```
+
+> **Rule for future sessions:** Before deleting orphaned files, confirm with the user. `app/page.tsx` in particular contains the old prototype rendering logic which may be useful as a reference during M2 panel migration.
+
+not-angka-editor-spec-v10.md             — product specification (source of truth)
+openspec/                                — OpenSpec change management directory
 
 ## Working Principles
 
 - **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v10.md`.
 - **No implementation without spec.** If a feature isn't in the spec, add it as an open question first, discuss with user, then implement.
-- **Score canvas is a pure SVG renderer.** It takes props and renders SVG — no internal state for score data. All score state lives in `app/page.tsx` (for now) or eventually in a Zustand store.
+- **Score canvas is a pure SVG renderer.** It takes props and renders SVG — no internal state for score data.
 - **WYSIWYG.** The canvas must render identically in print mode.
-- **Do not run the app to verify.** The dev environment may not be set up. Use TypeScript types and code reading instead.
+- **Model import rule.** All imports of score data types come from `@/src/model` (the index). Never import from individual files like `@/src/model/types`.
 
-## Data Model Status
+## M1 Implementation Status (m1-data-model-renderer)
 
-The current `app/page.tsx` types are a prototype. The definitive data model is in the spec §4.3. There are known divergences — tracked in spec §7.x open questions. Do not treat `page.tsx` types as the canonical model.
+**All 44 code tasks are complete. Task 8.5 (visual spot-check) is the only remaining task.**
 
-## Known Issues (as of last session)
+### What was built
+- **Vite migration**: `package.json`, `vite.config.ts`, `tsconfig.json`, `index.html`, `src/main.tsx`, `src/index.css`, `src/App.tsx`. The `@` alias maps to the project root (not `src/`), which keeps all existing `@/components/editor/...` imports working without changes.
+- **Canonical data model**: `src/model/` — complete type system, constants, key mapping, validation, demo score.
+- **Demo score**: 15 measures × 2 parts (Soprano + Alto). Exercises all 5 tuplet types, all accidentals, all articulations, all barline types, double-dotted notes, half-note triplets (only legal use of `duration: "half"`), thirtysecond notes, lyric extend on a dot slot, key change to Db at M9.
+- **Layout engine** (`src/renderer/layout.ts`): TickSlot grid, LCM-based `computeDivision()`, row packing with hard-cap + width-overflow triggers, `assertTickAlignment()` smoke test.
+- **Note renderer** (`src/renderer/note-renderer.tsx`): numerals, octave dots, accidental slash lines, dot circles, articulations, tie arcs, `MeasureOverlineData[]` output for next pass.
+- **Overline renderer** (`src/renderer/overline-renderer.tsx`): beat-group formation (Rule 1 beat boundary + Rule 2 tuplets), top-down stacking, primary/secondary overlines, tuplet brackets with numeral.
+- **Barline renderer** (`src/renderer/barline-renderer.tsx`): all 5 barline types, bar number boxes per row.
+- **Header renderer** (`src/renderer/header-renderer.tsx`): title/subtitle/composer/lyricist/arranger, key+time+tempo line, footer, inline key change labels using `formatKeyLabel()`.
+- **ScoreCanvas** (`src/components/editor/ScoreCanvas.tsx`): wires all 5 passes with `useMemo`, `ResizeObserver` for responsive width, DEV-mode `assertTickAlignment` on every layout.
 
-- `properties-panel.tsx`: Select.Item with empty value causes crash on note click (line ~626 in the version from the session — may have been partially patched).
-- Beat alignment across voices is not yet correctly implemented in the renderer.
-- Dynamic spacing for notes with many modifiers (accent + overline + octave dots stacking) is not yet correctly implemented.
+### Known limitations in the M1 implementation
+
+These are **not bugs** — they are deliberate simplifications for M1 that M2+ should address:
+
+1. **Lyric rendering** is layout-only in M1. The layout engine correctly widens dot/note slots to fit syllable text widths, but the actual syllable text is not rendered as SVG text elements. Full lyric rendering (syllable text below notes, hyphen connectors, extend lines) is M4.
+
+2. **Part label column** (`voiceLabelWidth = 28px`) is reserved in the layout geometry but not drawn as SVG text. The `VoicePanel` on the left of the editor shows part names, but the score SVG itself has no part labels.
+
+3. **Annotation rendering** is not implemented. Dynamics (p, mf, f), text annotations (unis., cresc., rit.), and modulation cues exist in `DEMO_SCORE.annotations` but are not rendered as SVG elements. This is M4 work.
+
+4. **Slur arcs** are not rendered. `DEMO_SCORE.slurs` has one slur, but the slur renderer does not exist yet. M4 work.
+
+5. **Measure stretching / justification** is not implemented. Measures are left-aligned without stretching to fill row width. Notes in dense measures may look cramped on wide canvases.
+
+6. **Voice 2+ rendering**: The layout only creates TickSlots from voice-1 notes (per spec §M1). Voice 2+ notes piggyback on voice-1 slots. There is no visual separation of voices within a part row.
+
+7. **Selected-note highlight** was removed from ScoreCanvas for M1 (there was a TypeScript type error with `el.props` being `unknown` on `React.ReactElement`). Selection state is tracked in App.tsx but has no visual effect until M2+.
+
+8. **`onNoteClick` is a no-op** in M1 per spec. Click events on the SVG do nothing meaningful.
+
+9. **Collapse groups** (`Measure.collapsed`, `Measure.collapseGroupSize`) are stored in the model but not rendered. Always treated as uncollapsed.
+
+10. **Time signature change** mid-score (`Measure.timeSignatureChange`) is stored in the model but the layout engine uses the score-level `timeSignature` for all beat boundary calculations.
+
+### Past mistakes (for future sessions to avoid)
+
+1. **`tsconfig.json` Write tool failure** — The `Write` tool requires an explicit prior `Read` call in the same session. If a file was only loaded via system-reminder (pre-loaded context), the Write tool still fails with "File has not been read yet." Workaround: use `Bash` with a heredoc, or call `Read` explicitly first.
+
+2. **`@tailwindcss/postcss` vs `@tailwindcss/vite`** — Tailwind CSS v4 uses the Vite plugin, not PostCSS. The project had a stale `postcss.config.mjs` that referenced `@tailwindcss/postcss` (not installed). This caused `pnpm build` to fail with a PostCSS loading error. Fix: delete `postcss.config.mjs`. The `@tailwindcss/vite` plugin in `vite.config.ts` handles CSS.
+
+3. **`import.meta.env` requires `"types": ["vite/client"]`** — Without this in `tsconfig.json`, TypeScript reports "Property 'env' does not exist on type 'ImportMeta'". Added `"types": ["vite/client"]` to fix it.
+
+4. **`React.ReactElement.props` is typed as `unknown`** — Tried to access `.props.x` on a `React.ReactElement` for the selection highlight. TypeScript (strict mode) rejects this. Solution: don't access props of opaque ReactElements — instead pass data alongside the element, or use a wrapper component.
+
+5. **Dynamic `await import(...)` inside a sync function** — An early draft of `renderKeyChangeLabels` in `header-renderer.tsx` accidentally used `await import(...)` inside a non-async function. Fix: use static import at the top of the file.
+
+6. **Context limit mid-implementation** — The previous session ran out of context while designing `demo-score.ts`. The entire structural plan (15 measures, note IDs, tick calculations, tuplet cases) was worked out but not yet written when context was lost. The plan was preserved in the session summary and successfully recovered. Lesson: for large files with pre-planned content, write the file early in the session before spending time on planning.
+
+## Data Model Key Invariants
+
+These invariants exist in the TypeScript model and must be respected:
+
+- `Duration = "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond"` — **all 6 values**. But `"whole"` and `"half"` are **only valid when `Note.tuplet !== null`**. The `assertNonTupletDurationValid()` function enforces this.
+- `Note.type = "note" | "rest" | "dot"` — a "dot" is an **independent Note object** with its own `duration`. There is **no `Note.dotted` boolean** anywhere.
+- `Note.tuplet` has only `{ position, ratio: { actual, normal } }` — **no `type` enum field** on the tuplet object.
+- `Score.parts: Part[]` — **not `voices`**. The word "voice" in M1 code means `Note.voice: number` (1-based, for polyphony within a part row), not a `Part`.
+- `DEFAULT_DIVISION = 120` (= 2³×3×5). Tick duration per note: `4 × division / denominator(duration)`. LCM of division and all tuplet `ratio.actual` values gives the per-measure division.
 
 ## Out of Scope for v1
 

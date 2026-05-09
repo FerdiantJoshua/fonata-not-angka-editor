@@ -5,16 +5,17 @@ context: |
   the Indonesian music notation system using numerals 1–7.
 
   Tech stack:
-    - Vite + React 19 + TypeScript (target; current prototype is Next.js 16.2 — Vite migration pending before M1)
-    - Tailwind CSS v4 for UI shell
+    - Vite 6 + React 19 + TypeScript (Vite migration is complete; Next.js has been removed)
+    - Tailwind CSS v4 via @tailwindcss/vite plugin (NOT PostCSS)
     - Radix UI (shadcn/ui convention) for UI components in components/ui/
-    - Custom SVG renderer for the score canvas (components/editor/score-canvas.tsx)
+    - Custom SVG renderer — src/components/editor/ScoreCanvas.tsx (5-pass pipeline)
     - pnpm for package management
 
   Architecture:
     - Score canvas is a pure SVG renderer — takes props, outputs SVG, no internal state
-    - Score data model lives in app/page.tsx (prototype) — moving to Zustand store later
-    - All types defined in page.tsx for now; definitive model is in not-angka-editor-spec-v10.md
+    - Canonical data model lives in src/model/ — Score, Part, Measure, Note, etc.
+    - src/App.tsx holds score state (useState); Zustand planned for M2+
+    - Definitive model is in not-angka-editor-spec-v10.md
     - Custom rendering pipeline: layout engine → note renderer → overline renderer → slur/tie renderer → annotation renderer → lyric renderer → cursor overlay
 
   Domain knowledge:

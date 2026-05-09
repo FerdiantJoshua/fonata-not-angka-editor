@@ -1,0 +1,34 @@
+import type { Duration, ScoreDisplaySettings } from "./types"
+
+export const CURRENT_VERSION = "1.0"
+
+// Ticks per quarter note for non-tuplet measures.
+// 120 = 2³×3×5 — natively covers 32nd notes (÷8), triplets (÷3), quintuplets (÷5).
+export const DEFAULT_DIVISION = 120
+
+export const DEFAULT_DISPLAY_SETTINGS: ScoreDisplaySettings = {
+  fontSize: 16,
+  lineSpacing: 6,
+  voiceRowHeight: 32,
+  voiceLabelWidth: 28,
+  margins: { top: 15, right: 15, bottom: 15, left: 15 },
+}
+
+// Overline count per duration. Used by both note renderer and overline renderer.
+// Dot notes (type:"dot") use this same mapping — their overline count = OVERLINE_COUNT[dot.duration].
+export const OVERLINE_COUNT: Record<Duration, number> = {
+  whole: 0,
+  half: 0,
+  quarter: 0,
+  eighth: 1,
+  sixteenth: 2,
+  thirtysecond: 3,
+}
+
+// Rendering constants
+export const BASE_NOTE_WIDTH = 20    // px — minimum slot width for a note/rest
+export const MEASURE_LEFT_PAD = 6   // px — space before first note in a measure
+export const BAR_NUMBER_BOX_WIDTH = 28  // px — width of the bar number box at start of each row
+
+// Score font — CSS variable so it can be swapped during development
+export const SCORE_FONT = "'EB Garamond', 'Libre Baskerville', 'Cambria', serif"

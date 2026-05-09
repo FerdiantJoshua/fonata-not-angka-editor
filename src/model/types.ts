@@ -1,0 +1,132 @@
+// Canonical score data types — single source of truth for all modules.
+// Import from src/model (via src/model/index.ts), never from this file directly.
+
+export type Duration = "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond"
+// Invariant: "whole" and "half" require Note.tuplet !== null.
+// "quarter" | "eighth" | "sixteenth" | "thirtysecond" are always allowed.
+
+export type Accidental = "sharp" | "flat" | "natural"
+export type ArticulationMark = "accent" | "staccato" | "fermata"
+export type AnnotationType = "dynamic" | "text" | "keyChange" | "modulationCue" | "tempoChange"
+export type BarlineType = "normal" | "double" | "final" | "repeatOpen" | "repeatClose"
+export type DynamicValue = "pp" | "p" | "mp" | "mf" | "f" | "ff" | "sfz"
+export type LayoutMode = "onePerRow"
+
+// Key signature: circle-of-fifths position (MusicXML <fifths> concept).
+// null/0 = C (no accidentals); fifths = sharp direction; fourths = flat direction.
+export interface KeySignature {
+  type: "fifths" | "fourths" | null
+  value: number
+}
+
+// Tonal mode: which scale degree is "home" for display purposes.
+// Controls score header prefix: "Do = C", "La = A", etc.
+// v1 implements "do" and "la". Others reserved.
+export type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti"
+
+export interface Score {
+  id: string
+  version: string
+  title: string
+  subtitle: string | null
+  composer: string | null
+  composerLabel: string | null
+  lyricist: string | null
+  arranger: string | null
+  footerText: string | null
+  keySignature: KeySignature
+  tonicMode: TonicMode
+  timeSignature: { numerator: number; denominator: number }
+  tempo: { bpm: number; label: string | null }
+  parts: Part[]
+  layoutMode: LayoutMode
+  measuresPerRow: number
+  lineBreaks: number[]
+  slurs: Slur[]
+  annotations: Annotation[]
+  displaySettings: ScoreDisplaySettings
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Part {
+  id: string
+  name: string
+  color: string
+  visible: boolean
+  measures: Measure[]
+  lyricLines: LyricLine[]
+  sharedLyricsWith: string | null
+}
+
+export interface Measure {
+  index: number
+  notes: Note[]
+  barlineEnd: BarlineType
+  timeSignatureChange: { numerator: number; denominator: number } | null
+  keyChange: string | null
+  collapsed: boolean
+  collapseGroupSize: number | null
+}
+
+export interface Note {
+  id: string
+  type: "note" | "rest" | "dot"
+  // "dot" = independent dot note — no "dotted note" concept in the data model.
+  // A dotted quarter is stored as two notes: [note quarter] + [dot eighth].
+  degree: 1 | 2 | 3 | 4 | 5 | 6 | 7 | null   // null for rest and dot
+  octave: number                                // irrelevant for dot and rest
+  accidental: Accidental | null                 // irrelevant for dot and rest
+  duration: Duration
+  voice: number                                 // 1-based, default 1
+  tuplet: {
+    position: "start" | "middle" | "end"
+    ratio: { actual: number; normal: number }
+    // actual=notes in group, normal=beats they fill
+    // triplet: {actual:3, normal:2}; septuplet over 3 beats: {actual:7, normal:6}
+    // No `type` enum field — bracket numeral = ratio.actual
+  } | null
+  tied: boolean
+  articulations: ArticulationMark[]
+}
+
+export interface Slur {
+  id: string
+  partId: string
+  startNoteId: string
+  endNoteId: string
+  direction: "above" | "below"
+}
+
+export interface Annotation {
+  id: string
+  partId: string | null   // null = above all parts
+  measureIndex: number
+  noteId: string | null
+  type: AnnotationType
+  value: string
+  italic: boolean
+}
+
+export interface LyricLine {
+  verseNumber: number
+  syllables: Record<string, Syllable>   // noteId → Syllable
+}
+
+export interface Syllable {
+  text: string
+  connector: "hyphen" | "extend" | "none"
+}
+
+export interface ScoreDisplaySettings {
+  fontSize: number          // base numeral size in px, default 16
+  lineSpacing: number       // extra gap between part rows in px, default 6
+  voiceRowHeight: number    // part row height in px, default 32
+  voiceLabelWidth: number   // part label column width in px, default 28
+  margins: { top: number; right: number; bottom: number; left: number }   // in mm
+}
+
+// Stored in localStorage only — not in .notangka file
+export interface UserViewState {
+  zoom: number   // default 1.0
+}
