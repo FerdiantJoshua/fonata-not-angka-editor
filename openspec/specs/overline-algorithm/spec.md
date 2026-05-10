@@ -1,8 +1,11 @@
-## ADDED Requirements
+# overline-algorithm Specification
 
+## Purpose
+TBD - created by archiving change m1-data-model-renderer. Update Purpose after archive.
+## Requirements
 ### Requirement: Overline level definition
 
-Each note duration has an **overline count** — the number of overlines drawn above the numeral:
+Each note duration SHALL have an **overline count** — the number of overlines drawn above the numeral:
 
 | Duration | Overline count |
 |---|---|
@@ -37,7 +40,7 @@ Notes with overline count 0 are never part of a beam group. Rests with overline 
 
 ### Requirement: Beat-group formation
 
-Notes in a measure are partitioned into **beam groups** based on two rules. `tickOffset` and `division` values arrive pre-computed from the layout pass (Pass 1) via `NoteLayout`. The overline renderer does NOT compute tick offsets itself.
+Notes in a measure SHALL be partitioned into **beam groups** based on two rules. `tickOffset` and `division` values arrive pre-computed from the layout pass (Pass 1) via `NoteLayout`. The overline renderer does NOT compute tick offsets itself.
 
 **Rule 1 — Normal notes (tuplet === null):** Group by beat boundary. Beat boundaries are at `k × beat_ticks` for k=0,1,2,... where:
 - Simple meters (2/4, 3/4, 4/4): `beat_ticks = division`
@@ -79,7 +82,7 @@ Only notes with `overlineCount > 0` are included in any group. Notes without ove
 
 ### Requirement: Overlines stack top-down (level 1 = topmost)
 
-**Stacking direction is top-down.** Level 1 (primary) is the TOPMOST overline. Higher levels are progressively closer to the numeral.
+**Stacking direction SHALL be top-down.** Level 1 (primary) is the TOPMOST overline. Higher levels are progressively closer to the numeral.
 
 For a group with `maxLevel` levels:
 ```
@@ -106,7 +109,7 @@ level_k_y = note_top_y − bottom_gap − (maxLevel − k) × (strokeWidth + int
 
 ### Requirement: Primary overline per beam group
 
-For each beam group, draw one primary overline (level 1) spanning from the left edge of the first note's slot to the right edge of the last note's slot, at the level-1 y position.
+For each beam group, the renderer SHALL draw one primary overline (level 1) spanning from the left edge of the first note's slot to the right edge of the last note's slot, at the level-1 y position.
 
 #### Scenario: Primary spans the whole group
 - **WHEN** a beat group has three eighth notes
@@ -120,7 +123,7 @@ For each beam group, draw one primary overline (level 1) spanning from the left 
 
 ### Requirement: Secondary overlines for mixed-level groups
 
-For overline level L ≥ 2, find contiguous sub-spans where every note has `overlineCount ≥ L`, then draw one line per sub-span at level-L y.
+For overline level L ≥ 2, the renderer SHALL find contiguous sub-spans where every note has `overlineCount ≥ L`, then draw one line per sub-span at level-L y.
 
 **Algorithm complexity:**
 - **Time:** O(N × L_max) per group, where L_max ≤ 3. Effectively O(N).
@@ -159,7 +162,7 @@ For overline level L ≥ 2, find contiguous sub-spans where every note has `over
 
 ### Requirement: Overline stroke properties
 
-All overlines: SVG `<line>` with `stroke: #1a1a1a`, `stroke-width: 1.5`, `stroke-linecap: "butt"`, `fill: "none"`.
+All overlines SHALL use SVG `<line>` with `stroke: #1a1a1a`, `stroke-width: 1.5`, `stroke-linecap: "butt"`, `fill: "none"`.
 
 #### Scenario: Overline stroke is hardcoded black
 - **WHEN** the score renders an eighth note
@@ -169,7 +172,7 @@ All overlines: SVG `<line>` with `stroke: #1a1a1a`, `stroke-width: 1.5`, `stroke
 
 ### Requirement: Tuplet bracket sits above level-1 overline
 
-Tuplet bracket position: `level1_y − 4` (4px above the primary overline). Bracket shape: horizontal line from first note center to last note center with short vertical descenders (⌐ ¬). Numeral (`2` through `7`) centered above the bracket. Stroke: `#1a1a1a`, stroke-width: 1.
+The tuplet bracket SHALL be positioned at `level1_y − 4` (4px above the primary overline). Bracket shape: horizontal line from first note center to last note center with short vertical descenders (⌐ ¬). Numeral (`2` through `7`) centered above the bracket. Stroke: `#1a1a1a`, stroke-width: 1.
 
 The tuplet bracket is drawn AFTER all overline levels to guarantee it clears them.
 
@@ -231,3 +234,4 @@ The overline renderer iterates `data.parts` for each measure, forms beam groups,
 #### Scenario: Overline renderer uses only NoteLayout data
 - **WHEN** the overline renderer processes a beam group
 - **THEN** it uses only `NoteLayout` fields — it does not re-read `Score` or `Note` objects
+

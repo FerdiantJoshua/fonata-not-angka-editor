@@ -347,7 +347,7 @@ The layout engine computes tick duration as: `baseDuration_ticks × normal / act
 
 ### Requirement: Articulations stored as array, not separate booleans
 
-`Note.articulations: ArticulationMark[]`. An empty array means no articulations.
+`Note.articulations` SHALL be `ArticulationMark[]`. An empty array means no articulations.
 
 #### Scenario: Note with multiple articulations
 - **WHEN** a Note has both accent and staccato
@@ -375,7 +375,7 @@ Slurs SHALL be stored in `Score.slurs: Slur[]`. The `Note` interface SHALL NOT h
 
 ### Requirement: Annotations stored at Score level
 
-`Score.annotations: Annotation[]`. No `dynamic` or `textAbove` on Note.
+`Score.annotations` SHALL be `Annotation[]`. No `dynamic` or `textAbove` on Note.
 
 #### Scenario: Dynamic marking on a specific note
 - **WHEN** an `mf` dynamic is placed at the start of bar 5

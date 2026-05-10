@@ -90,7 +90,7 @@ For each measure boundary: barline x = `measureLayout.x + measureLayout.width`. 
 
 ### Requirement: Layout engine — TickSlot grid with dynamic division and multi-part support
 
-One `LayoutPlan` covers all parts. TickSlots are shared across parts (cross-part alignment). Part row Y-positions are included in `LayoutPlan`.
+One `LayoutPlan` SHALL cover all parts. TickSlots are shared across parts (cross-part alignment). Part row Y-positions are included in `LayoutPlan`.
 
 **`LayoutPlan` structure:**
 ```typescript
@@ -199,7 +199,7 @@ Using the same variable names defined under the Row Packing section below: M = m
 
 ### Requirement: Row packing — measuresPerRow is a maximum, with two distinct row-closing triggers
 
-`score.measuresPerRow` is a **maximum** — the layout engine may place fewer measures in a row when they don't fit. Two triggers close a row, with intentionally different mechanics: a hard cap (count reached `measuresPerRow`) and a width overflow (count below the cap but accumulated width exceeded `maxRowWidth`).
+`score.measuresPerRow` SHALL be treated as a **maximum** — the layout engine may place fewer measures in a row when they don't fit. Two triggers close a row, with intentionally different mechanics: a hard cap (count reached `measuresPerRow`) and a width overflow (count below the cap but accumulated width exceeded `maxRowWidth`).
 
 **Maximum row content width:**
 ```
@@ -355,7 +355,7 @@ The renderer SHALL render `duration: "whole"`, `duration: "half"`, and `duration
 
 ### Requirement: Barline renderer — vertical lines across all visible parts
 
-Barlines span from `row.partTops[firstVisiblePartId]` to `row.partTops[lastVisiblePartId] + voiceRowHeight`.
+Barlines SHALL span from `row.partTops[firstVisiblePartId]` to `row.partTops[lastVisiblePartId] + voiceRowHeight`.
 
 - Normal: single `<line>`, stroke `#1a1a1a`, stroke-width 1.
 - Double: two parallel `<line>`, 2px apart.
@@ -426,7 +426,7 @@ Footer (if set): centered, bottom of last page, `fontSize × 0.75`, fill `#555`.
 
 ### Requirement: Inline key change annotation — modality-aware format
 
-Format: `(<modeLabel> = <tonic>)` via `formatKeyLabel`. Italic, `fontSize × 0.75`. Position: `measure_x`, `row.partTops[firstPartId] − 4`.
+The annotation SHALL use format `(<modeLabel> = <tonic>)` via `formatKeyLabel`. Italic, `fontSize × 0.75`. Position: `measure_x`, `row.partTops[firstPartId] − 4`.
 
 #### Scenario: Key change label is modality-aware
 - **WHEN** `score.tonicMode = "la"` and measure 5 has `keyChange: "Eb"`

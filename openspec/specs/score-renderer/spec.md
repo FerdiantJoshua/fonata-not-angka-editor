@@ -1,0 +1,485 @@
+# score-renderer Specification
+
+## Purpose
+TBD - created by archiving change m1-data-model-renderer. Update Purpose after archive.
+## Requirements
+### Requirement: Renderer is a pure function component
+
+`ScoreCanvas` SHALL be a React functional component (`React.FC<ScoreCanvasProps>`) that renders an `<svg>` element. It SHALL have no internal state. Given identical props, it SHALL always produce identical SVG output. All score data flows in through props; the component never reads from a store or context directly.
+
+```typescript
+interface ScoreCanvasProps {
+  score: Score
+  displaySettings: ScoreDisplaySettings
+  zoom: number
+  // Interaction props (M1: not used — pass no-ops)
+  selectedNoteId: string | null
+  cursorPosition: { partId: string; measureIndex: number; noteIndex: number } | null
+  onNoteClick: (partId: string, measureIndex: number, noteId: string) => void
+}
+```
+
+In M1, `selectedNoteId` and `cursorPosition` are always `null` and `onNoteClick` is always a no-op. These props are included in the interface now so M2 doesn't require a prop signature change.
+
+#### Scenario: Same score renders identically on re-render
+- **WHEN** `ScoreCanvas` is rendered twice with the same `score` prop
+- **THEN** the SVG output is identical (no random IDs, no timestamps in SVG elements)
+
+#### Scenario: No internal state
+- **WHEN** `ScoreCanvas` is inspected at runtime
+- **THEN** it has no `useState` or `useReducer` hooks
+
+#### Scenario: cursorPosition references partId
+- **WHEN** the renderer receives a `cursorPosition` value
+- **THEN** the field is named `partId`, not `voiceId`
+
+---
+
+### Requirement: Rendering pipeline — five passes in order, with explicit data contracts
+
+The renderer SHALL execute five passes in order. Each pass's input and output types are the contract between passes.
+
+```
+Score + canvasWidth
+  │
+  ▼ Pass 1: Layout
+LayoutPlan
+  │                     Score
+  ▼ Pass 2: Note draw ◄──────
+React.ReactElement[] (SVG)   +   MeasureOverlineData[]
+                                  │
+                                  ▼ Pass 3: Overline
+                              React.ReactElement[] (SVG)
+
+LayoutPlan + Score
+  │
+  ▼ Pass 4: Barline
+React.ReactElement[] (SVG)
+
+Score + LayoutPlan
+  │
+  ▼ Pass 5: Header
+React.ReactElement[] (SVG)
+```
+
+**Pass-to-pass contracts:**
+
+| Pass | Function signature | Output |
+|---|---|---|
+| 1 — Layout | `computeLayout(score, canvasWidth): LayoutPlan` | `LayoutPlan` |
+| 2 — Note draw | `renderNotes(score, plan): { elements, measureData }` | `ReactElement[]` + `MeasureOverlineData[]` |
+| 3 — Overline | `renderOverlines(data): ReactElement[]` | `ReactElement[]` |
+| 4 — Barline | `renderBarlines(score, plan): ReactElement[]` | `ReactElement[]` |
+| 5 — Header | `renderHeader(score, plan): ReactElement[]` | `ReactElement[]` |
+
+**How Pass 2 uses LayoutPlan:**
+For each note in `score.parts[p].measures[m].notes`:
+1. Find the `RowLayout` whose `measures` array contains measure `m`.
+2. Get `partTop = rowLayout.partTops[partId]` — the absolute SVG y of this part's note baseline row.
+3. Find `slot = measureLayout.tickSlots.find(s => s.tickOffset === note.tickOffset)`.
+4. Render the note at `(slot.x, partTop + noteBaselineOffset)`.
+
+**How Pass 3 uses LayoutPlan:**
+Check the dedicated spec for the overline pass.
+
+**How Pass 4 uses LayoutPlan:**
+For each measure boundary: barline x = `measureLayout.x + measureLayout.width`. Barline spans from `rowLayout.partTops[firstVisiblePartId]` to `rowLayout.partTops[lastVisiblePartId] + voiceRowHeight`.
+
+#### Scenario: Overlines always appear above note numerals visually
+- **WHEN** the SVG is rendered
+- **THEN** the overline `<g>` element appears after the note `<g>` in the SVG DOM
+
+---
+
+### Requirement: Layout engine — TickSlot grid with dynamic division and multi-part support
+
+One `LayoutPlan` SHALL cover all parts. TickSlots are shared across parts (cross-part alignment). Part row Y-positions are included in `LayoutPlan`.
+
+**`LayoutPlan` structure:**
+```typescript
+interface LayoutPlan {
+  canvasWidth: number
+  canvasHeight: number              // total SVG height
+  rows: RowLayout[]
+  partOrder: string[]               // visible partIds in render order
+}
+
+interface RowLayout {
+  rowIndex: number
+  y: number                         // absolute SVG y of this system row top
+  height: number                    // total height (all visible parts + spacing)
+  partTops: Record<string, number>  // partId → absolute SVG y of that part's note row top
+  measures: MeasureLayout[]
+}
+
+interface MeasureLayout {
+  measureIndex: number
+  x: number                         // absolute SVG x of measure content left edge (after part label + barline)
+  width: number                     // total allocated measure width
+  division: number                  // dynamic ticks-per-quarter for this measure
+  tickSlots: TickSlot[]             // one per distinct tick position, in order
+}
+
+interface TickSlot {
+  tickOffset: number
+  x: number                         // absolute SVG x of slot left edge
+  width: number                     // allocated measure width
+}
+```
+
+**Dynamic division per measure:**
+`division = lcm(DEFAULT_DIVISION, ...tuplet_ratio_denominators_in_measure)`
+
+Where `DEFAULT_DIVISION = 120` (= 2³×3×5, natively covers 32nds, triplets, quintuplets). Tuplet denominators = `note.tuplet.ratio.actual` for each tuplet note in the measure.
+
+**Tick duration formulas:**
+- Non-tuplet note, duration `d`: `ticks = 4 × division / denominator(d)` where denominator(whole)=1, (half)=2, (quarter)=4, (eighth)=8, (sixteenth)=16, (thirtysecond)=32.
+- Tuplet note: `ticks = baseDuration_ticks × ratio.normal / ratio.actual`.
+- Dot note: `ticks = baseDuration_ticks` where `baseDuration` = the dot note's own `duration` field.
+
+**Tick offset:** Each note's `tickOffset` = sum of all preceding notes' tick durations within the measure (same voice, same part). Computed once in Pass 1.
+
+**TickSlot construction (per measure):**
+1. Collect all `tickOffset` values from all visible parts (voice 1 only for M1) for this measure.
+2. Sort and deduplicate → one `TickSlot` per distinct tickOffset.
+3. Each slot's `width` = `max(slotWidth(note))` across all notes at that tickOffset, across all parts, where `slotWidth(note)` is defined as:
+   - For `type: "note"` and `type: "rest"`: `slotWidth = max(BASE_NOTE_WIDTH + accidental_extra, lyric_syllable_width_at_note)`
+   - For `type: "dot"`: `slotWidth = max(DOT_MIN_WIDTH, lyric_syllable_width_at_note)`
+   - `BASE_NOTE_WIDTH = fontSize × 0.9`
+   - `DOT_MIN_WIDTH = fontSize × 0.35` (intrinsic width of the dot circle)
+   - `accidental_extra`: 0 for sharp/flat (slash fits in numeral box); `fontSize × 0.4` for natural
+   - `lyric_syllable_width_at_note`: width of the widest syllable anchored to this note (or dot) across all lyric lines and all parts at this tickOffset (see Lyric Width section below). Dot notes can carry syllables — typically `-` or `_`, but any text — and contribute to this term identically to notes and rests.
+4. Slot x-offsets accumulate: `slot[i].x = measure.x + sum(slot[0..i-1].width) + MEASURE_LEFT_PAD`.
+5. `measureLayout.width = sum(all slot widths) + MEASURE_LEFT_PAD + MEASURE_RIGHT_PAD`.
+
+**Part row Y-positions (per RowLayout):**
+```
+rowLayout.y = sum of all preceding rows' heights + SYSTEM_GAP
+partTops[partId] = rowLayout.y + partIndex × (voiceRowHeight + lineSpacing) + HEADER_RESERVE
+```
+Where `partIndex` = index in `partOrder` (visible parts only).
+
+**Algorithm complexity:**
+
+Using the same variable names defined under the Row Packing section below: M = measures, P = visible parts, N = avg notes per (part, measure), S = avg syllables per note position across verses, U = unique syllable strings.
+
+- **Time:** O(P × N log N) per measure for tickOffset collect+sort. Across all measures: O(M × P × N log N) for the slot grid. Lyric width pass: O(M × P × N × S) syllable occurrences uncached, O(U) cached. Total: **O(M × P × N log N + U)** with caching, **O(M × P × N log N + M × P × N × S)** without.
+- **Fast when:** No tuplets (DEFAULT_DIVISION used directly), no lyrics, uniform note density.
+- **Slow when:** Many parts with dense tuplets; many *unique* lyric syllables (the cache deduplicates repeats).
+- **Bottleneck:** `measureText()` for lyric widths — browser DOM overhead. The M1 cache (see below) makes the cost O(U).
+- **Improvement (M1 — REQUIRED):** Pre-compute all lyric syllable widths in one pass before TickSlot construction; cache by syllable string. This is the cache the row-packing complexity analysis assumes.
+- **Improvement (future):** Memoize `computeDivision()` results per unique set of tuplet ratios.
+
+#### Scenario: Beat alignment across two parts via tickOffset
+- **WHEN** part 1 has [quarter, quarter] and part 2 has [half] in the same measure
+- **THEN** the tickOffset=0 TickSlot is shared; both parts' first notes have the same x position
+
+#### Scenario: Dot note generates its own TickSlot
+- **WHEN** a measure has a quarter note at tickOffset=0 (division=120) followed by a dot with `duration: "eighth"`
+- **THEN** two TickSlots exist: tickOffset=0 (the quarter) and tickOffset=120 (the dot, width=`fontSize × 0.35` when no syllable is attached)
+
+#### Scenario: Dot TickSlot widens to fit its syllable
+- **WHEN** a dot note at tickOffset=120 carries the syllable `"_"` and `measureText("_")` returns width 8px while `fontSize × 0.35` resolves to 5.6px
+- **THEN** the dot's TickSlot width is 8px (the lyric width wins because it exceeds `DOT_MIN_WIDTH`)
+
+#### Scenario: Double-dotted quarter produces three consecutive TickSlots
+- **WHEN** a measure begins with `[note quarter, dot eighth, dot sixteenth]` (division=120, Western-equivalent total = 1.75 quarters)
+- **THEN** three TickSlots exist at tickOffsets 0, 120, and 180 — one for the quarter note, one for each dot, in order
+
+#### Scenario: Musical half-note equivalent produces two consecutive TickSlots
+- **WHEN** a measure begins with `[note quarter, dot quarter]` (division=120, total = 2 quarters)
+- **THEN** two TickSlots exist at tickOffsets 0 and 120 — the quarter note slot and the quarter-duration dot slot
+
+#### Scenario: LayoutPlan is shared across all parts
+- **WHEN** two parts exist in the score
+- **THEN** both parts use `row.partTops[partId]` from the same `LayoutPlan` — there is no separate LayoutPlan per part
+
+#### Scenario: BeatColumn and beatSlot are absent
+- **WHEN** the layout engine is inspected
+- **THEN** no `BeatColumn` type or `beatSlot` field exists — only `TickSlot` and `tickOffset`
+
+---
+
+### Requirement: Row packing — measuresPerRow is a maximum, with two distinct row-closing triggers
+
+`score.measuresPerRow` SHALL be treated as a **maximum** — the layout engine may place fewer measures in a row when they don't fit. Two triggers close a row, with intentionally different mechanics: a hard cap (count reached `measuresPerRow`) and a width overflow (count below the cap but accumulated width exceeded `maxRowWidth`).
+
+**Maximum row content width:**
+```
+maxRowWidth = canvasWidth - displaySettings.margins.left - displaySettings.margins.right
+              - voiceLabelWidth - BAR_NUMBER_BOX_WIDTH
+```
+
+Where `canvasWidth` defaults to A4 width in CSS pixels at 96dpi (794px). Future milestones may parameterize canvas size.
+
+**Minimum measure width:** The minimum width a measure can occupy = sum of all its TickSlot widths (using the slot width formula above, which already incorporates lyric widths and dot syllable widths). This is the same width computed during TickSlot construction.
+
+**Row packing algorithm:**
+
+The two triggers are handled separately. The hard cap is checked **before** appending a measure (we already know the row is full so we don't need to append-then-pop). Width overflow is checked **after** appending (we can only know the new total width once we have added the candidate measure). Forced breaks are consulted before each measure.
+
+```
+currentRow = []
+for each measure m (in order):
+  // 1. Forced break — close current row if requested.
+  if m.index ∈ score.lineBreaks and currentRow non-empty:
+    emit row(currentRow)
+    currentRow = []
+  // 2. Hard cap — if currentRow already holds measuresPerRow, close it before appending.
+  if length(currentRow) == measuresPerRow:
+    emit row(currentRow)
+    currentRow = []
+  // 3. Append the candidate.
+  currentRow.append(m)
+  // 4. Width overflow — only meaningful when count < measuresPerRow (the cap path
+  //    above already split rows when count == measuresPerRow). Pop and retry,
+  //    unless the row holds a single measure that still doesn't fit.
+  if sum(minWidth(c) for c in currentRow) > maxRowWidth:
+    if length(currentRow) == 1:
+      emit row(currentRow)        // single measure too wide — emit anyway, no retry
+      currentRow = []
+    else:
+      emit row(currentRow[:-1])   // pop last and retry — popped measure starts the next row
+      currentRow = [m]
+if currentRow non-empty: emit row(currentRow)
+```
+
+**Why two triggers instead of one:** An earlier draft used `if count >= measuresPerRow OR sum(minWidth) > maxRowWidth` after each append, which always pop-and-retried. That pattern is needlessly indirect for the hard-cap case, since we already know the row is full *before* the next append. Splitting the triggers keeps the code straightforward: the hard cap is a pre-append check, width overflow is a post-append check, and pop-and-retry runs only when width overflow surfaces below the cap.
+
+**Lyric width is factored in Pass 1:** The `slotWidth` formula already accounts for lyric syllable widths (including syllables on dot notes), so row packing automatically considers them.
+
+**Algorithm complexity:**
+
+Variables used in this analysis:
+- **M** — total measures in the score.
+- **P** — number of visible parts.
+- **N** — average notes per `(part, measure)` pair (including `type: "dot"` notes). Dense scores: N ≈ 16; typical: N ≈ 4–8.
+- **S** — average syllables per note position, summed across all lyric lines (verses) and parts. Most positions have 0 or 1 syllables; positions with 2+ verses can push it higher.
+- **U** — number of *unique* syllable strings in the score (after deduplication). U ≪ M × P × N × S in practice because lyric vocabularies are small relative to the position count.
+
+The two cost contributors are independent:
+
+1. **Row-packing control flow** — the loop over measures plus pop-and-retry on width overflow. Time complexity is O(M) average and O(M × measuresPerRow) worst case when overflow retries cascade. Hard-cap closures are O(1) per row (no pop). This part touches no DOM.
+2. **`measureText()` for lyric syllable widths** — the dominant real-world cost. Without caching, `measureText` is invoked once per syllable occurrence; the total occurrence count is O(M × P × N × S). With the M1-required string cache, it is invoked once per unique string, so the count drops to O(U). The earlier draft of this spec wrote `O(M × N × S)` and elided P — that was loose; the corrected expression is `O(M × P × N × S)` for occurrences, `O(U)` for cached calls.
+
+- **Fast when:** Uniform note density, no overflow, few unique lyric strings (or no lyrics at all). Hitting the hard cap is O(1) per row.
+- **Slow when:** Highly variable measure density causes cascading width-overflow retries; thousands of unique syllable strings stress `measureText`.
+- **Bottleneck:** `measureText()` calls. Uncached: O(M × P × N × S) calls; cached by string (M1 requirement): O(U) calls.
+- **Improvement (M1 — required, not optional):** Cache syllable widths by string before TickSlot construction. This makes the bottleneck O(U) rather than O(M × P × N × S).
+- **Improvement (future):** Binary search for optimal measure count per row instead of pop-and-retry on width overflow.
+
+#### Scenario: Hard cap reached — next measure starts a new row directly
+- **WHEN** `measuresPerRow == 4` and the current row already contains 4 measures, and measure 5 is about to be processed
+- **THEN** the algorithm emits the 4-measure row first (without ever appending measure 5 to it), then begins a new row containing measure 5 — no pop-and-retry occurs
+
+#### Scenario: Width overflow with multiple measures triggers pop-and-retry
+- **WHEN** `measuresPerRow == 8` and the row already contains 3 measures, and appending a 4th measure would cause `sum(minWidth) > maxRowWidth`
+- **THEN** the algorithm emits the first 3 measures as a row and starts a new row containing the 4th measure
+
+#### Scenario: Single measure always placed even if too wide
+- **WHEN** a single measure is too wide for one row on its own
+- **THEN** it is placed in its own row (no infinite retry)
+
+#### Scenario: Forced break respected regardless of width
+- **WHEN** measure 5 is in `score.lineBreaks`
+- **THEN** a new row begins at measure 5 even if the previous row had room
+
+---
+
+### Requirement: Note draw pass — numeral, octave dots, accidentals, articulations
+
+For each note in each part (voice 1 only in M1), the note draw pass SHALL render based on `note.type`:
+
+**`type: "note"`:**
+1. **Numeral:** `<text>` with degree 1–7. Font: EB Garamond, `fontSize`. Fill: `#1a1a1a`.
+2. **Octave dots:** `<circle>` r=2px above (octave>0) or below (octave<0). Two dots for ±2.
+3. **Accidental:** Sharp = `/` line (bottom-left to top-right of numeral box); Flat = `\` line (top-left to bottom-right). Stroke `#1a1a1a`, stroke-width 1.5, linecap `"round"`. Natural = `<text>` `♮` centered above numeral, `fontSize × 0.65`.
+4. **Articulations:** accent `>` at `numeral_top_y − 8`; staccato `<circle>` at `numeral_top_y − 6`; fermata `𝄐` at `numeral_top_y − 10`. Stack upward for multiple.
+5. **Tie arc:** If `tied: true`, cubic Bézier from right edge to next note's left edge, bulging downward. Stroke `#1a1a1a`, stroke-width 1.
+
+**`type: "rest"`:**
+- Numeral `<text>` `"0"`. Same font and position as a note numeral.
+
+**Visual identity of `whole`, `half`, and `quarter` durations:**
+
+The renderer SHALL render `duration: "whole"`, `duration: "half"`, and `duration: "quarter"` identically — a numeral with no overline, no special glyph. The only context in which `whole` and `half` appear is on tuplet members (`Note.tuplet !== null`), and the tuplet bracket above the group is the visual signal that conveys the duration relationship. This rule simplifies the note-draw pass: it does not branch on `whole` vs. `half` vs. `quarter`.
+
+**`type: "dot"`:**
+- `<circle>` radius 2px, fill `#1a1a1a`, centered in the dot TickSlot's x-range and at `note_baseline_y − 2`. No numeral. No accidentals. Overlines are rendered based on the `duration` field, same as all other notes (e.g., a dot with `duration: "eighth"` contributes to a level-1 overline).
+- If the dot has a syllable in any active lyric line, the syllable is rendered below the dot baseline using the same lyric-rendering path as note syllables (full lyric layout is M4 work; for M1 the slot width must be correct so the M4 layer drops in cleanly).
+
+#### Scenario: Degree 5 renders numeral "5"
+- **WHEN** a note has `degree: 5`
+- **THEN** an SVG `<text>` element with content `"5"` is present in the output
+
+#### Scenario: Rest renders numeral "0"
+- **WHEN** a note has `type: "rest"`
+- **THEN** an SVG `<text>` element with content `"0"` is present (degree is irrelevant for rests)
+
+#### Scenario: Half tuplet member renders identically to a quarter
+- **WHEN** a Note has `type: "note"`, `duration: "half"`, and `tuplet: { ratio: { actual: 3, normal: 2 }, position: "start" }`
+- **THEN** the rendered SVG contains the numeral with no overline (overline count for `"half"` is 0, same as `"quarter"`); no special glyph distinguishes it from a quarter note. The tuplet bracket above the group is what conveys the duration context.
+
+#### Scenario: Whole tuplet member renders identically to a quarter
+- **WHEN** a Note has `type: "note"`, `duration: "whole"`, and `tuplet !== null`
+- **THEN** the rendered SVG contains the numeral with no overline; the tuplet bracket conveys the duration context.
+
+#### Scenario: Octave +2 renders two dots above
+- **WHEN** a note has `octave: 2`
+- **THEN** two `<circle>` elements appear above the numeral
+
+#### Scenario: Sharp renders as a forward-slash line
+- **WHEN** a note has `accidental: "sharp"`
+- **THEN** a `<line>` element is drawn diagonally from bottom-left to top-right of the numeral bounding box; no `<text>` with `#` is present
+
+#### Scenario: Flat renders as a backslash line
+- **WHEN** a note has `accidental: "flat"`
+- **THEN** a `<line>` element is drawn diagonally from top-left to bottom-right of the numeral bounding box
+
+#### Scenario: Natural renders as ♮ text
+- **WHEN** a note has `accidental: "natural"`
+- **THEN** a `<text>` element with `♮` appears centered above the numeral, not a diagonal line
+
+#### Scenario: Dot note renders as circle with optional overline
+- **WHEN** a note has `type: "dot"` and `duration: "quarter"` (or longer)
+- **THEN** a `<circle>` appears in the dot TickSlot with no numeral and no overline (overlineCount=0 for quarter)
+- **WHEN** a note has `type: "dot"` and `duration: "eighth"` (or shorter)
+- **THEN** a `<circle>` appears in the dot TickSlot and its overline is drawn (overlineCount ≥ 1)
+
+#### Scenario: Dot after rest renders as dot circle (no override)
+- **WHEN** a dot note appears after a rest note in the data model
+- **THEN** the renderer draws the dot `<circle>` as-is — it does NOT draw `0` or any rest-style override
+
+#### Scenario: Articulation stacking — accent below fermata
+- **WHEN** a note has `articulations: ["accent", "fermata"]`
+- **THEN** the accent `>` appears lower (closer to the numeral) than the fermata symbol
+
+---
+
+### Requirement: Barline renderer — vertical lines across all visible parts
+
+Barlines SHALL span from `row.partTops[firstVisiblePartId]` to `row.partTops[lastVisiblePartId] + voiceRowHeight`.
+
+- Normal: single `<line>`, stroke `#1a1a1a`, stroke-width 1.
+- Double: two parallel `<line>`, 2px apart.
+- Final: thin + thick (stroke-width 3), 3px apart.
+- Repeat open/close: thick line + dots.
+
+Bar number boxes:
+- A bordered rectangle with the measure number is drawn at the left of each system row, above the first part row, to the left of the part label area.
+- Style: `fill: white`, `stroke: #1a1a1a`, `stroke-width: 0.75`. Text inside: `fontSize × 0.7`, fill `#1a1a1a`.
+- Bar 1 is always shown. Subsequent system rows show their starting measure number (1-based).
+
+#### Scenario: Barline spans all visible part rows
+- **WHEN** two parts are visible
+- **THEN** the barline `<line>` starts at the top of the first part's row and ends at the bottom of the second
+
+#### Scenario: Normal barline is a single vertical line
+- **WHEN** a measure has `barlineEnd: "normal"`
+- **THEN** one `<line>` is drawn at the end of the measure
+
+#### Scenario: Final barline is thin + thick
+- **WHEN** a measure has `barlineEnd: "final"`
+- **THEN** two `<line>` elements are drawn: one with stroke-width 1 and one with stroke-width 3
+
+#### Scenario: Bar number box on first measure of each row
+- **WHEN** a new system row begins
+- **THEN** a `<rect>` + `<text>` combination appears at the left margin showing the measure number
+
+---
+
+### Requirement: Score header renderer — modality-aware key line
+
+The score header SHALL appear above the first system row and render the following elements:
+
+- **Title**: centered horizontally. Font: `EB Garamond`, size `fontSize × 2.2`, weight bold. Fill: `#1a1a1a`.
+- **Subtitle**: centered, below title. Font size `fontSize × 1.1`, not bold.
+- **Lyricist** (if not null): left-aligned below subtitle. Font size `fontSize × 0.85`.
+- **Composer** (if not null): right-aligned, same baseline as lyricist. Format: `<composerLabel> <composer>` (if `composerLabel` is null, show only `composer`).
+- **Arranger** (if not null): right-aligned, one line below composer. Font size `fontSize × 0.85`.
+- **Key + Time + Tempo line**: left-aligned below the composer block. Format: `<modeLabel> = <tonic>  <numerator>/<denominator>  <tempoLabel> (♩= <bpm>)`. Font size `fontSize`. Where `<tempoLabel>` is omitted if `score.tempo.label` is null.
+
+**Header key display algorithm:**
+1. Resolve the major key tonic name from `score.keySignature` using the bidirectional lookup table.
+2. If `score.tonicMode === "do"`: display `"Do = <major_tonic>"` (e.g., `"Do = G"`).
+3. If `score.tonicMode === "la"`: compute the relative minor tonic (major tonic is 3 semitones above the minor tonic) and display `"La = <minor_tonic>"` (e.g., for C major → `"La = A"`).
+4. Other `tonicMode` values: fall back to `"Do = <major_tonic>"` for M1.
+
+This logic SHALL be implemented as a pure function `formatKeyLabel(keySignature: KeySignature, tonicMode: TonicMode): string` to enable reuse and future extension.
+
+Footer (if set): centered, bottom of last page, `fontSize × 0.75`, fill `#555`.
+
+#### Scenario: Title is centered
+- **WHEN** the score has `title: "Indonesia Pusaka"`
+- **THEN** a centered `<text>` element with that value appears in the header
+
+#### Scenario: Do mode shows major tonic
+- **WHEN** `keySignature = { type: "fifths", value: 1 }` and `tonicMode = "do"`
+- **THEN** key line starts with `"Do = G"`
+
+#### Scenario: La mode shows relative minor
+- **WHEN** `keySignature = { type: null, value: 0 }` and `tonicMode = "la"`
+- **THEN** key line starts with `"La = A"`
+
+#### Scenario: Header with no subtitle skips subtitle line
+- **WHEN** `subtitle` is `null`
+- **THEN** no subtitle `<text>` element is rendered and the spacing adjusts accordingly
+
+---
+
+### Requirement: Inline key change annotation — modality-aware format
+
+The annotation SHALL use format `(<modeLabel> = <tonic>)` via `formatKeyLabel`. Italic, `fontSize × 0.75`. Position: `measure_x`, `row.partTops[firstPartId] − 4`.
+
+#### Scenario: Key change label is modality-aware
+- **WHEN** `score.tonicMode = "la"` and measure 5 has `keyChange: "Eb"`
+- **THEN** the label above measure 5 reads `(La = C)` (C minor is the relative minor of Eb major)
+
+#### Scenario: Key change label format matches header format
+- **WHEN** both header and a key-change annotation reference the same key
+- **THEN** both use the same `<modeLabel>` string for the same `tonicMode`
+
+---
+
+### Requirement: Part label rendering
+
+Each **part** row SHALL have a part label at the left of each system row. The label is `part.name` (e.g., `"S"`, `"A"`, `"T"`, `"B"`, `"Dsc."`). Labels longer than 4 characters are truncated with an ellipsis in the display only (the full name is preserved in data).
+
+Label style: font size `fontSize × 0.8`, fill `#1a1a1a`, vertically centered within the part row. A colored left border (2px, `part.color`) is drawn alongside each part row to identify it visually.
+
+Parts with `visible: false` SHALL be omitted from rendering entirely (no row, no label, no barlines for that part).
+
+#### Scenario: Hidden part has no row in the canvas
+- **WHEN** a part has `visible: false`
+- **THEN** no SVG elements for that part appear in the output
+
+#### Scenario: Long part name is truncated in label
+- **WHEN** a part has `name: "Descant"`
+- **THEN** the label displays `"Desc…"` (max 4 chars + ellipsis) in the SVG text element
+
+#### Scenario: Part color shown as left border
+- **WHEN** a part has `color: "#4A90D9"`
+- **THEN** a 2px vertical line or rect with fill/stroke `#4A90D9` appears at the left edge of that part's rows
+
+---
+
+### Requirement: Vite scaffold migration
+
+Before M1 implementation, the project SHALL be migrated from Next.js 16.2 to Vite + React 19.
+
+- New scaffold: `pnpm create vite@latest . --template react-ts`
+- Tailwind CSS v4 with `@tailwindcss/vite` plugin (NOT PostCSS approach).
+- `components/` directory retained as-is. `app/` directory contents moved to `src/`.
+- `src/main.tsx` replaces `app/layout.tsx` as the entry point.
+- Next.js-specific files deleted: `next.config.mjs`, `next-env.d.ts`, `app/layout.tsx`.
+- `pnpm dev` starts the Vite dev server (default port 5173).
+- `pnpm build` produces a static bundle in `dist/`.
+
+#### Scenario: App starts with Vite
+- **WHEN** `pnpm dev` is run after migration
+- **THEN** the Vite dev server starts and serves the app at `localhost:5173`
+
+#### Scenario: No Next.js imports remain
+- **WHEN** the codebase is searched for `"next/"` imports
+- **THEN** zero results are found
+
