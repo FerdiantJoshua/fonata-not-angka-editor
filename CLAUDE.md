@@ -46,10 +46,10 @@ src/
     note-renderer.tsx                         — Pass 2: renderNotes() → SVG elements + MeasureOverlineData[]
     overline-renderer.tsx                     — Pass 3: renderOverlines() → overline <line> elements + tuplet brackets
     barline-renderer.tsx                      — Pass 4: renderBarlines() → barlines + bar number boxes
-    header-renderer.tsx                       — Pass 5: renderHeader(), renderFooter(), renderKeyChangeLabels(), formatKeyLabel()
+    header-renderer.tsx                       — Pass 5: renderHeader(), renderFooter(), renderKeyChangeLabels(), renderPartLabels(), formatKeyLabel()
 
   components/editor/
-    ScoreCanvas.tsx                           — assembles all 5 renderer passes; ResizeObserver for width; useMemo for each pass
+    ScoreCanvas.tsx                           — assembles all 5 renderer passes; fixed A4 width (794px); useMemo for each pass
 
 vite.config.ts                                — @vitejs/plugin-react + @tailwindcss/vite; @ alias → project root
 tsconfig.json                                 — Vite-compatible; "types": ["vite/client"]; paths: @/* → ./*
@@ -90,12 +90,12 @@ components/theme-provider.tsx           — was only used by app/layout.tsx (del
 
 > **Rule for future sessions:** Before deleting orphaned files, confirm with the user. `app/page.tsx` in particular contains the old prototype rendering logic which may be useful as a reference during M2 panel migration.
 
-not-angka-editor-spec-v10.md             — product specification (source of truth)
+not-angka-editor-spec-v11.md             — product specification (source of truth)
 openspec/                                — OpenSpec change management directory
 
 ## Working Principles
 
-- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v10.md`.
+- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v11.md`.
 - **No implementation without spec.** If a feature isn't in the spec, add it as an open question first, discuss with user, then implement.
 - **Score canvas is a pure SVG renderer.** It takes props and renders SVG — no internal state for score data.
 - **WYSIWYG.** The canvas must render identically in print mode.
@@ -114,7 +114,7 @@ openspec/                                — OpenSpec change management director
 - **Overline renderer** (`src/renderer/overline-renderer.tsx`): beat-group formation (Rule 1 beat boundary + Rule 2 tuplets), top-down stacking, primary/secondary overlines, tuplet brackets with numeral.
 - **Barline renderer** (`src/renderer/barline-renderer.tsx`): all 5 barline types, bar number boxes per row.
 - **Header renderer** (`src/renderer/header-renderer.tsx`): title/subtitle/composer/lyricist/arranger, key+time+tempo line, footer, inline key change labels using `formatKeyLabel()`.
-- **ScoreCanvas** (`src/components/editor/ScoreCanvas.tsx`): wires all 5 passes with `useMemo`, `ResizeObserver` for responsive width, DEV-mode `assertTickAlignment` on every layout.
+- **ScoreCanvas** (`src/components/editor/ScoreCanvas.tsx`): wires all 5 passes with `useMemo`, fixed 794px A4 canvas width (no ResizeObserver), DEV-mode `assertTickAlignment` on every layout.
 
 ### Known limitations in the M1 implementation
 
@@ -122,23 +122,23 @@ These are **not bugs** — they are deliberate simplifications for M1 that M2+ s
 
 1. **Lyric rendering** is layout-only in M1. The layout engine correctly widens dot/note slots to fit syllable text widths, but the actual syllable text is not rendered as SVG text elements. Full lyric rendering (syllable text below notes, hyphen connectors, extend lines) is M4.
 
-2. **Part label column** (`voiceLabelWidth = 28px`) is reserved in the layout geometry but not drawn as SVG text. The `VoicePanel` on the left of the editor shows part names, but the score SVG itself has no part labels.
+2. **Annotation rendering** is not implemented. Dynamics (p, mf, f), text annotations (unis., cresc., rit.), and modulation cues exist in `DEMO_SCORE.annotations` but are not rendered as SVG elements. This is M4 work.
 
-3. **Annotation rendering** is not implemented. Dynamics (p, mf, f), text annotations (unis., cresc., rit.), and modulation cues exist in `DEMO_SCORE.annotations` but are not rendered as SVG elements. This is M4 work.
+3. **Slur arcs** are not rendered. `DEMO_SCORE.slurs` has one slur, but the slur renderer does not exist yet. M4 work.
 
-4. **Slur arcs** are not rendered. `DEMO_SCORE.slurs` has one slur, but the slur renderer does not exist yet. M4 work.
+4. **Measure stretching / justification** is not implemented. Measures are left-aligned without stretching to fill row width. Notes in dense measures may look cramped on wide canvases.
 
-5. **Measure stretching / justification** is not implemented. Measures are left-aligned without stretching to fill row width. Notes in dense measures may look cramped on wide canvases.
+5. **Voice 2+ rendering**: The layout only creates TickSlots from voice-1 notes (per spec §M1). Voice 2+ notes piggyback on voice-1 slots. There is no visual separation of voices within a part row.
 
-6. **Voice 2+ rendering**: The layout only creates TickSlots from voice-1 notes (per spec §M1). Voice 2+ notes piggyback on voice-1 slots. There is no visual separation of voices within a part row.
+6. **Selected-note highlight** was removed from ScoreCanvas for M1 (there was a TypeScript type error with `el.props` being `unknown` on `React.ReactElement`). Selection state is tracked in App.tsx but has no visual effect until M2+.
 
-7. **Selected-note highlight** was removed from ScoreCanvas for M1 (there was a TypeScript type error with `el.props` being `unknown` on `React.ReactElement`). Selection state is tracked in App.tsx but has no visual effect until M2+.
+7. **`onNoteClick` is a no-op** in M1 per spec. Click events on the SVG do nothing meaningful.
 
-8. **`onNoteClick` is a no-op** in M1 per spec. Click events on the SVG do nothing meaningful.
+8. **Collapse groups** (`Measure.collapsed`, `Measure.collapseGroupSize`) are stored in the model but not rendered. Always treated as uncollapsed.
 
-9. **Collapse groups** (`Measure.collapsed`, `Measure.collapseGroupSize`) are stored in the model but not rendered. Always treated as uncollapsed.
+9. **Time signature change** mid-score (`Measure.timeSignatureChange`) is stored in the model but the layout engine uses the score-level `timeSignature` for all beat boundary calculations.
 
-10. **Time signature change** mid-score (`Measure.timeSignatureChange`) is stored in the model but the layout engine uses the score-level `timeSignature` for all beat boundary calculations.
+10. **Visual renderer refinements pending** — five items identified in the post-M1 spot-check are tracked in `openspec/changes/renderer-visual-refinements/`: dot slot width equality, tuplet bracket endpoint alignment, measure padding, repeat barline extra spacing, and non-tuplet overline measure-spanning (the last item requires a spec update to §2.2.1 before implementation).
 
 ### Past mistakes (for future sessions to avoid)
 

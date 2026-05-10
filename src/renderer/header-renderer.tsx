@@ -2,6 +2,42 @@ import type { Score, KeySignature, TonicMode } from "@/src/model"
 import { SCORE_FONT, keySignatureToName, relativeMinorName, nameToKeySignature } from "@/src/model"
 import type { LayoutPlan } from "./layout"
 
+// ── renderPartLabels ─────────────────────────────────────────────────────────
+
+export function renderPartLabels(plan: LayoutPlan, score: Score): React.ReactElement[] {
+  const elements: React.ReactElement[] = []
+  const ds = score.displaySettings
+  const fs = ds.fontSize
+  const labelCenterX = ds.margins.left + ds.voiceLabelWidth / 2
+
+  for (const row of plan.rows) {
+    for (const partId of plan.partOrder) {
+      const part = score.parts.find((p) => p.id === partId)
+      if (!part?.name) continue
+      const partTop = row.partTops[partId]
+      if (partTop === undefined) continue
+      const cy = partTop + ds.voiceRowHeight / 2
+
+      elements.push(
+        <text
+          key={`plbl-r${row.rowIndex}-${partId}`}
+          x={labelCenterX}
+          y={cy}
+          textAnchor="middle"
+          dominantBaseline="middle"
+          fontFamily={SCORE_FONT}
+          fontSize={fs * 0.7}
+          fill="#1a1a1a"
+        >
+          {part.name}
+        </text>
+      )
+    }
+  }
+
+  return elements
+}
+
 // ── formatKeyLabel ───────────────────────────────────────────────────────────
 
 export function formatKeyLabel(ks: KeySignature, tonicMode: TonicMode): string {

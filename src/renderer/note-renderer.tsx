@@ -116,16 +116,16 @@ function renderOctaveDots(note: Note, nl: NoteLayout, fs: number): React.ReactEl
   const els: React.ReactElement[] = []
   const count = Math.abs(octave)
   const r = 2
-  const aboveY = nl.y - numeralCapH(fs) - r - 2
-  const belowY = nl.y + r + 4
-  const dotY = octave > 0 ? aboveY : belowY
+  const step = r * 2 + 2  // vertical distance between stacked dots
+  // First dot sits just above/below the numeral; additional dots stack further out
+  const baseAboveY = nl.y - numeralCapH(fs) - r - 2
+  const baseBelowY = nl.y + r + 4
 
-  if (count === 1) {
-    els.push(<circle key={`${note.id}-oct`} cx={nl.x} cy={dotY} r={r} fill="#1a1a1a" />)
-  } else {
-    // Side-by-side for octave ±2
-    els.push(<circle key={`${note.id}-oct-l`} cx={nl.x - 4} cy={dotY} r={r} fill="#1a1a1a" />)
-    els.push(<circle key={`${note.id}-oct-r`} cx={nl.x + 4} cy={dotY} r={r} fill="#1a1a1a" />)
+  for (let i = 0; i < count; i++) {
+    const cy = octave > 0
+      ? baseAboveY - i * step   // stack upward for octave above
+      : baseBelowY + i * step   // stack downward for octave below
+    els.push(<circle key={`${note.id}-oct-${i}`} cx={nl.x} cy={cy} r={r} fill="#1a1a1a" />)
   }
   return els
 }

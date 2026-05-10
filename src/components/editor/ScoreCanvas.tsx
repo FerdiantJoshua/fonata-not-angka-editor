@@ -1,10 +1,10 @@
-import { useRef, useEffect, useState, useMemo } from "react"
+import { useEffect, useMemo } from "react"
 import type { Score, ScoreDisplaySettings } from "@/src/model"
 import { computeLayout, assertTickAlignment } from "@/src/renderer/layout"
 import { renderNotes } from "@/src/renderer/note-renderer"
 import { renderOverlines } from "@/src/renderer/overline-renderer"
 import { renderBarlines } from "@/src/renderer/barline-renderer"
-import { renderHeader, renderFooter, renderKeyChangeLabels } from "@/src/renderer/header-renderer"
+import { renderHeader, renderFooter, renderKeyChangeLabels, renderPartLabels } from "@/src/renderer/header-renderer"
 
 export interface ScoreCanvasProps {
   score: Score
@@ -15,31 +15,38 @@ export interface ScoreCanvasProps {
   onNoteClick: (partId: string, measureIndex: number, noteId: string) => void
 }
 
-const DEFAULT_CANVAS_WIDTH = 794  // A4 width in px at 96dpi
+const A4_WIDTH = 794  // A4 width in px at 96dpi
 
 export function ScoreCanvas({
   score,
   zoom,
   onNoteClick,
 }: ScoreCanvasProps) {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const [canvasWidth, setCanvasWidth] = useState(DEFAULT_CANVAS_WIDTH)
+  // Can use this if we want to enable responsive width
+  //
+  // const containerRef = useRef<HTMLDivElement>(null)
+  // const [canvasWidth, setCanvasWidth] = useState(A4_WIDTH)
 
-  // Observe container width for responsive layout
-  useEffect(() => {
-    const el = containerRef.current
-    if (!el) return
-    const obs = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width
-      if (w && w > 0) setCanvasWidth(Math.floor(w / zoom))
-    })
-    obs.observe(el)
-    return () => obs.disconnect()
-  }, [zoom])
+  // // Observe container width for responsive layout
+  // useEffect(() => {
+  //   const el = containerRef.current
+  //   if (!el) return
+  //   const obs = new ResizeObserver((entries) => {
+  //     const w = entries[0]?.contentRect.width
+  //     if (w && w > 0) setCanvasWidth(Math.floor(w / zoom))
+  //   })
+  //   obs.observe(el)
+  //   return () => obs.disconnect()
+  // }, [zoom])
+
+  // const plan = useMemo(
+  //   () => computeLayout(score, canvasWidth),
+  //   [score, canvasWidth],
+  // )
 
   const plan = useMemo(
-    () => computeLayout(score, canvasWidth),
-    [score, canvasWidth],
+    () => computeLayout(score, A4_WIDTH),
+    [score],
   )
 
   const { elements: noteElements, measureData } = useMemo(
@@ -72,6 +79,11 @@ export function ScoreCanvas({
     [plan, score],
   )
 
+  const partLabelElements = useMemo(
+    () => renderPartLabels(plan, score),
+    [plan, score],
+  )
+
   // Dev-mode tick alignment smoke test
   useEffect(() => {
     if (import.meta.env.DEV) {
@@ -88,7 +100,7 @@ export function ScoreCanvas({
 
   return (
     <div
-      ref={containerRef}
+      // ref={containerRef}
       className="flex-1 overflow-auto bg-[var(--score-canvas)]"
       onClick={() => onNoteClick("", -1, "")}
     >
@@ -101,6 +113,7 @@ export function ScoreCanvas({
         <g id="header">
           {headerElements}
           {keyChangeElements}
+          {partLabelElements}
         </g>
         <g id="barlines">{barlineElements}</g>
         <g id="notes">{noteElements}</g>

@@ -23,12 +23,12 @@ context: |
     - Duration shown by overlines above the numeral (1 overline = eighth, 2 = sixteenth, 3 = 32nd)
     - Augmentation dots (type: "dot") are independent Note objects; their overline count is determined by their duration field, the same mapping as all other notes — they participate in beam groups when overlineCount > 0
     - Octave shown by dots above/below the numeral
-    - Overlines are grouped by beat boundary (beam grouping algorithm); tuplet notes always form one unbroken group regardless of beat boundaries
+    - Overlines are currently grouped by beat boundary (beam grouping algorithm); tuplet notes always form one unbroken group regardless of beat boundaries. NOTE: the beat-boundary grouping for non-tuplet notes is proposed for removal in renderer-visual-refinements (task 5) — see that change's proposal.md and tasks.md
     - Target output quality matches Parnumation (Word macro) but better — smoother slurs, better spacing
     - Key is expressed as "<mode> = <tonic>" (e.g. "Do = C" for major, "La = A" for natural minor); mode is set per score via the TonicMode field ("do", "la", others reserved)
     - SATB choral layout: one voice per row (Mode A), with shared lyrics convention (A carries SA lyrics, B carries TB lyrics)
 
-  Source of truth: not-angka-editor-spec-v10.md
+  Source of truth: not-angka-editor-spec-v11.md
 
 rules:
   proposal:

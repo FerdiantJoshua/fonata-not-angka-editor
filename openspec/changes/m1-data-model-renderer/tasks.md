@@ -65,30 +65,32 @@
 - [x] 8.2 Wire all passes in order: layout → noteRenderer → overlineRenderer → barlineRenderer → headerRenderer. Place each pass output into a named `<g>` element: `<g id="notes">`, `<g id="overlines">`, `<g id="barlines">`, `<g id="header">`.
 - [x] 8.3 Apply `zoom` via SVG `viewBox` or a wrapping `<g transform="scale(zoom)">`. The outer `<svg>` width/height responds to its container.
 - [x] 8.4 Wire `DEMO_SCORE` into `src/App.tsx` as the initial score state. Pass `DEFAULT_DISPLAY_SETTINGS` and `zoom: 1.0` to `ScoreCanvas`. `onNoteClick` is a no-op in M1.
-- [ ] 8.5 Run `pnpm dev`, load the app in browser, and do a visual spot-check:
-  - [ ] Title/header rendered and positioned correctly
-  - [ ] Header key line uses correct modality (`Do = C` or `La = A`)
-  - [ ] All six note durations visible and distinguishable
-  - [ ] Octave dots above and below numerals
-  - [ ] Sharp renders as `/` line over numeral (no `#` text beside it)
-  - [ ] Flat renders as `\` line over numeral (no `b` text beside it)
-  - [ ] Natural renders as `♮` above numeral
-  - [ ] Dot note: dot appears in its own TickSlot, not beside the numeral
-  - [ ] Double-dotted quarter `[note quarter, dot eighth, dot sixteenth]` renders three TickSlots in order: numeral, dot, dot
-  - [ ] Musical half-note equivalent (non-tuplet) `[note quarter, dot quarter]` renders two TickSlots (numeral, dot)
-  - [ ] Musical whole-note equivalent (non-tuplet) `[note quarter, dot quarter, dot quarter, dot quarter]` renders four TickSlots in a 4/4 measure
-  - [ ] Half-rest equivalent `[rest quarter, rest quarter]` renders two `0` numerals — never a `0` followed by a dot
-  - [ ] Half-note triplet (3× `Note { duration: "half", tuplet: {3:2} }`) renders as three numerals with no overlines, with the triplet bracket conveying the duration — visually indistinguishable from a quarter-note triplet except for the bracket position over a wider span
-  - [ ] A dot note carrying a syllable (`-` or `_`) widens its own TickSlot to fit the syllable
-  - [ ] Overlines are black, grouped per beat, level 1 is always topmost
-  - [ ] Partial secondary overlines for dotted-eighth + sixteenth (level 2 below level 1)
-  - [ ] Triplet across beat boundary has single connected primary overline
-  - [ ] Septuplet has one connected beam with bracket showing `7`
-  - [ ] Tick slots align across Soprano and Alto parts
-  - [ ] Barlines span all part rows
-  - [ ] Bar number boxes at start of each system row
-  - [ ] Double and final barlines rendered correctly
-  - [ ] Inline key change label uses correct `<modeLabel> = <tonic>` format
-  - [ ] No `Voice`, `voiceId`, `beatSlot`, `BeatColumn`, or `note.dotted` references remain in runtime code
-  - [ ] No `note.tuplet.type` enum references remain — only `ratio.actual` and `ratio.normal`
-  - [ ] Dense measures overflow to next row (e.g., 4 measures of 32nd notes may produce 5+ rows)
+- [x] 8.5 Run `pnpm dev`, load the app in browser, and do a visual spot-check:
+  - [x] Title/header rendered and positioned correctly
+  - [x] Header key line uses correct modality (`Do = C` or `La = A`)
+  - [x] All six note durations visible and distinguishable
+  - [x] Octave dots above and below numerals
+  - [x] Sharp renders as `/` line over numeral (no `#` text beside it)
+  - [x] Flat renders as `\` line over numeral (no `b` text beside it)
+  - [x] Natural renders as `♮` above numeral
+  - [x] Dot note: dot appears in its own TickSlot, not beside the numeral
+  - [x] Double-dotted quarter `[note quarter, dot eighth, dot sixteenth]` renders three TickSlots in order: numeral, dot, dot
+  - [x] Musical half-note equivalent (non-tuplet) `[note quarter, dot quarter]` renders two TickSlots (numeral, dot)
+  - [x] Musical whole-note equivalent (non-tuplet) `[note quarter, dot quarter, dot quarter, dot quarter]` renders four TickSlots in a 4/4 measure
+  - [x] Half-rest equivalent `[rest quarter, rest quarter]` renders two `0` numerals — never a `0` followed by a dot
+  - [x] Half-note triplet (3× `Note { duration: "half", tuplet: {3:2} }`) renders as three numerals with no overlines, with the triplet bracket conveying the duration — visually indistinguishable from a quarter-note triplet except for the bracket position over a wider span
+  - [x] A dot note carrying a syllable (`-` or `_`) widens its own TickSlot to fit the syllable
+  - [x] Overlines are black, grouped per beat, level 1 is always topmost
+  - [x] Partial secondary overlines for dotted-eighth + sixteenth (level 2 below level 1)
+  - [x] Triplet across beat boundary has single connected primary overline
+  - [x] Septuplet has one connected beam with bracket showing `7`
+  - [x] Tick slots align across Soprano and Alto parts
+  - [x] Barlines span all part rows
+  - [x] Bar number boxes at start of each system row
+  - [x] Double and final barlines rendered correctly
+  - [x] Inline key change label uses correct `<modeLabel> = <tonic>` format
+  - [x] No `Voice`, `voiceId`, `beatSlot`, `BeatColumn`, or `note.dotted` references remain in runtime code
+  - [x] No `note.tuplet.type` enum references remain — only `ratio.actual` and `ratio.normal`
+  - [x] Dense measures overflow to next row (e.g., 4 measures of 32nd notes may produce 5+ rows)
+
+> **Bug fixed during spot-check (2026-05-09):** `formBeatGroups()` in `overline-renderer.tsx` filtered with `n.overlineCount > 0 && n.voice === 1`, excluding all notes with `overlineCount === 0` even when they were tuplet members. This caused the half-note triplet (3× `duration: "half"`, overlineCount=0) and the quarter-note triplet spanning >2 beats to have no tuplet bracket rendered. Fix: changed filter to `n.voice === 1 && (n.overlineCount > 0 || n.tuplet !== null)`. The `renderGroup()` function already returned `[]` for groups with `maxLevel === 0`, so no overlines are incorrectly drawn for these groups — only the bracket rendering was affected.

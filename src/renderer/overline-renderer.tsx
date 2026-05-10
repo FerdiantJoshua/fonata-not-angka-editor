@@ -22,7 +22,7 @@ function formBeatGroups(
   division: number,
   timeSignature: { numerator: number; denominator: number },
 ): OverlineNoteInfo[][] {
-  const eligible = notes.filter((n) => n.overlineCount > 0 && n.voice === 1)
+  const eligible = notes.filter((n) => n.voice === 1 && (n.overlineCount > 0 || n.tuplet !== null))
   if (eligible.length === 0) return []
 
   const beatTicks = isCompound(timeSignature)
