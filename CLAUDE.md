@@ -97,9 +97,11 @@ openspec/                                — OpenSpec change management director
 
 - **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v12.md`.
 - **No implementation without spec.** If a feature isn't in the spec, add it as an open question first, discuss with user, then implement.
+- **Code beats archived specs on naming/shape gaps.** When the implementation and an archived capability spec disagree on a field name, field presence, or interface shape, treat the code as SSOT. Archived specs are not always kept in sync with implementation detail changes. Flag the gap in CLAUDE.md rather than silently propagating the stale spec name into new delta specs.
 - **Score canvas is a pure SVG renderer.** It takes props and renders SVG — no internal state for score data.
 - **WYSIWYG.** The canvas must render identically in print mode.
 - **Model import rule.** All imports of score data types come from `@/src/model` (the index). Never import from individual files like `@/src/model/types`.
+- **Variable naming — use full names in code and specs.** The user has renamed short variables to full names for readability: `noteLayout` (not `nl`), `fontSize` (not `fs`), `displaySettings` (not `ds`). Use full names in all new code and spec text. Exceptions: `r` for radius, `i`/`j`/`k` for loop indices, and other universally obvious abbreviations.
 
 ## M1 Implementation Status (m1-data-model-renderer)
 
@@ -138,7 +140,9 @@ These are **not bugs** — they are deliberate simplifications for M1 that M2+ s
 
 9. **Time signature change** mid-score (`Measure.timeSignatureChange`) is stored in the model but the layout engine uses the score-level `timeSignature` for all beat boundary calculations.
 
-10. **Visual renderer refinements pending** — five items identified in the post-M1 spot-check are tracked in `openspec/changes/renderer-visual-refinements/`: dot slot width equality, tuplet bracket endpoint alignment, measure padding, repeat barline extra spacing, and non-tuplet overline measure-spanning (the last item requires a spec update to §2.2.1 before implementation).
+10. **Visual renderer refinements** — the five items identified in the post-M1 spot-check (dot slot width, overline endpoints, measure padding, repeat barline spacing, natural accidental position) are **implemented and archived** in `openspec/changes/archive/2026-06-01-renderer-visual-refinements/`.
+
+11. **Articulation render order bug** — articulations currently render inside the note pass (before overlines in SVG DOM order), causing them to appear visually below overlines. `OverlineNoteInfo.topY` also ignores octave dots so overlines can overlap them. Fix is tracked in `openspec/changes/articulation-render-pass/` (spec complete, not yet implemented).
 
 ### Past mistakes (for future sessions to avoid)
 
@@ -153,6 +157,17 @@ These are **not bugs** — they are deliberate simplifications for M1 that M2+ s
 5. **Dynamic `await import(...)` inside a sync function** — An early draft of `renderKeyChangeLabels` in `header-renderer.tsx` accidentally used `await import(...)` inside a non-async function. Fix: use static import at the top of the file.
 
 6. **Context limit mid-implementation** — The previous session ran out of context while designing `demo-score.ts`. The entire structural plan (15 measures, note IDs, tick calculations, tuplet cases) was worked out but not yet written when context was lost. The plan was preserved in the session summary and successfully recovered. Lesson: for large files with pre-planned content, write the file early in the session before spending time on planning.
+
+7. **Known spec/code gaps in renderer interfaces (do not silently propagate)** — The archived `openspec/specs/overline-algorithm/spec.md` describes a `NoteLayout` interface that diverges from the actual code type `OverlineNoteInfo` in `src/renderer/note-renderer.tsx` in several ways:
+   - Spec field `width` → code field `slotWidth`
+   - Spec field `y` (top of elements) → code field `topY`
+   - Spec has `partId` and `measureIndex` on `NoteLayout` — in code these live on the parent structs (`PartOverlineData` and `MeasureOverlineData` respectively), not on `OverlineNoteInfo`
+   - Code has `slotX` (slot left edge) — absent from spec
+   - `MeasureOverlineData.parts` in spec is `Record<string, NoteLayout[]>` but in code it is `PartOverlineData[]` (an array with `partId` on each element)
+   - Code `MeasureOverlineData` has extra fields not in spec: `rowIndex`, `timeSignature`, `partTops`, `voiceRowHeight`
+   When writing new delta specs that touch these interfaces, match the **code** field names. Do not rename them back to the archived spec names.
+
+8. **`nl.x`/`nl.y`/`fs` abbreviations in main archived spec** — `openspec/specs/score-renderer/spec.md` still uses `nl.x`, `nl.y` (in the accidental description). These are stale abbreviations; per the naming convention, they should be `noteLayout.x`, `noteLayout.y`. Do not copy these abbreviated names into new delta specs. A future housekeeping pass can clean up the main spec.
 
 ## Data Model Key Invariants
 
