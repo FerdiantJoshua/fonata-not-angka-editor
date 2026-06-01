@@ -152,7 +152,7 @@ export function computeLayout(
   canvasWidth: number,
   measureText: MeasureTextFn = defaultMeasureText,
 ): LayoutPlan {
-  const ds = score.displaySettings
+  const displaySettings = score.displaySettings
   const visibleParts = score.parts.filter((p) => p.visible)
   const partOrder = visibleParts.map((p) => p.id)
   const numMeasures = score.parts[0]?.measures.length ?? 0
@@ -161,7 +161,7 @@ export function computeLayout(
   const syllableWidthCache = new Map<string, number>()
   function getSyllableWidth(text: string): number {
     if (!syllableWidthCache.has(text)) {
-      syllableWidthCache.set(text, measureText(text, ds.fontSize * 0.85))
+      syllableWidthCache.set(text, measureText(text, displaySettings.fontSize * 0.85))
     }
     return syllableWidthCache.get(text)!
   }
@@ -176,8 +176,8 @@ export function computeLayout(
   const headerH = estimateHeaderHeight(score)
 
   // voiceLabelWidth column + bar-number box at start of each row
-  const labelColWidth = ds.voiceLabelWidth + BAR_NUMBER_BOX_WIDTH
-  const maxRowWidth = canvasWidth - ds.margins.left - ds.margins.right - labelColWidth
+  const labelColWidth = displaySettings.voiceLabelWidth + BAR_NUMBER_BOX_WIDTH
+  const maxRowWidth = canvasWidth - displaySettings.margins.left - displaySettings.margins.right - labelColWidth
 
   // ── Phase 1: compute per-measure tick slots and widths ─────────────────
 
@@ -269,7 +269,7 @@ export function computeLayout(
       const notesHere = notesAtTick.get(tick) ?? []
       let minW = 0
       for (const { note } of notesHere) {
-        minW = Math.max(minW, slotMinWidth(note, ds.fontSize))
+        minW = Math.max(minW, slotMinWidth(note, displaySettings.fontSize))
       }
       const lyricW = lyricWidthAtTick.get(tick) ?? 0
       const slotW = Math.max(minW, lyricW, 4)  // never narrower than 4px
@@ -334,20 +334,20 @@ export function computeLayout(
   // ── Phase 3: compute row y positions and absolute measure x ─────────────
 
   const rows: RowLayout[] = []
-  let rowY = headerH + ds.margins.top
+  let rowY = headerH + displaySettings.margins.top
 
   for (let ri = 0; ri < rowGroups.length; ri++) {
     const group = rowGroups[ri]
 
     // Absolute x of content area for this row
-    const contentX = ds.margins.left + labelColWidth
+    const contentX = displaySettings.margins.left + labelColWidth
 
     // Compute partTops within this row
     const partTops: Record<string, number> = {}
     let partY = rowY
     for (const part of visibleParts) {
       partTops[part.id] = partY
-      partY += ds.voiceRowHeight + ds.lineSpacing
+      partY += displaySettings.voiceRowHeight + displaySettings.lineSpacing
     }
 
     // Build MeasureLayouts with absolute x and note positions
@@ -368,7 +368,7 @@ export function computeLayout(
         const m = part.measures[pm.measureIndex]
         if (!m) continue
         const partTop = partTops[part.id]
-        const noteBaselineY = partTop + ds.voiceRowHeight * 0.65
+        const noteBaselineY = partTop + displaySettings.voiceRowHeight * 0.65
 
         for (const note of m.notes) {
           const info = pm.noteTickMap.get(note.id)
@@ -420,7 +420,7 @@ export function computeLayout(
     rowY += rowH
   }
 
-  const canvasHeight = rowY + ds.margins.bottom
+  const canvasHeight = rowY + displaySettings.margins.bottom
 
   return {
     rows,

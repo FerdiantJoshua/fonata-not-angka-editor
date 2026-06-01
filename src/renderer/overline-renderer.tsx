@@ -72,6 +72,7 @@ function formBeatGroups(
 function renderGroup(
   group: OverlineNoteInfo[],
   key: string,
+  articulationAnchors: Map<string, number>,
 ): React.ReactElement[] {
   if (group.length === 0) return []
   const els: React.ReactElement[] = []
@@ -84,6 +85,7 @@ function renderGroup(
 
   // Level 1 (primary): note-quarter-left to note-quarter-right
   const l1y = levelY(groupTopY, 1, maxLevel)
+  for (const note of group) articulationAnchors.set(note.noteId, l1y)
   els.push(
     <line
       key={`${key}-l1`}
@@ -132,6 +134,7 @@ function renderGroup(
 function renderTupletBracket(
   group: OverlineNoteInfo[],
   key: string,
+  articulationAnchors: Map<string, number>,
 ): React.ReactElement[] {
   if (group.length === 0 || group[0].tuplet === null) return []
   const els: React.ReactElement[] = []
@@ -143,6 +146,7 @@ function renderTupletBracket(
   const baseY = maxLevel > 0
     ? levelY(groupTopY, 1, maxLevel) - 4
     : groupTopY - BOTTOM_GAP - 4
+  for (const note of group) articulationAnchors.set(note.noteId, baseY)
 
   const x1 = group[0].x
   const x2 = group[group.length - 1].x
@@ -197,8 +201,12 @@ function renderTupletBracket(
 
 // ── renderOverlines ──────────────────────────────────────────────────────────
 
-export function renderOverlines(data: MeasureOverlineData[]): React.ReactElement[] {
+export function renderOverlines(data: MeasureOverlineData[]): {
+  elements: React.ReactElement[]
+  articulationAnchors: Map<string, number>
+} {
   const elements: React.ReactElement[] = []
+  const articulationAnchors = new Map<string, number>()
 
   for (const md of data) {
     for (const partData of md.parts) {
@@ -208,21 +216,26 @@ export function renderOverlines(data: MeasureOverlineData[]): React.ReactElement
       for (let gi = 0; gi < groups.length; gi++) {
         const group = groups[gi]
         const key = `ol-m${md.measureIndex}-p${partData.partId}-g${gi}`
-
-        // Draw overlines first
-        elements.push(...renderGroup(group, key))
+        elements.push(...renderGroup(group, key, articulationAnchors))
       }
 
-      // Draw tuplet brackets after all overlines
+      // Draw tuplet brackets after all overlines (overwrites group anchors with bracket top)
       for (let gi = 0; gi < groups.length; gi++) {
         const group = groups[gi]
         if (group[0]?.tuplet !== null) {
           const key = `brk-m${md.measureIndex}-p${partData.partId}-g${gi}`
-          elements.push(...renderTupletBracket(group, key))
+          elements.push(...renderTupletBracket(group, key, articulationAnchors))
+        }
+      }
+
+      // Notes not in any group (no overlines, no tuplet) fall back to their topY
+      for (const note of sortedNotes) {
+        if (!articulationAnchors.has(note.noteId)) {
+          articulationAnchors.set(note.noteId, note.topY)
         }
       }
     }
   }
 
-  return elements
+  return { elements, articulationAnchors }
 }

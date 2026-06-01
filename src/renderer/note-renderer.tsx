@@ -46,7 +46,13 @@ function groupByVoice(notes: Note[]): Map<number, Note[]> {
 function numeralHalfW(fontSize: number): number { return fontSize * 0.35 }
 
 // Approximate top of the numeral glyph (above baseline)
-function numeralCapH(fontSize: number): number { return fontSize * 0.75 }
+export function numeralCapH(fontSize: number): number { return fontSize * 0.75 }
+
+function noteVisualTopY(noteBaseline: number, octave: number, fontSize: number): number {
+  const topY = noteBaseline - numeralCapH(fontSize) - 4
+  if (octave <= 0) return topY
+  return topY - (octave - 1) * 5
+}
 
 // ── Element renderers ───────────────────────────────────────────────────────
 
@@ -115,11 +121,11 @@ function renderOctaveDots(note: Note, noteLayout: NoteLayout, fontSize: number):
   if (octave === 0) return []
   const els: React.ReactElement[] = []
   const count = Math.abs(octave)
-  const r = 1.5
+  const r = 1.25
   const step = r * 2 + 2  // vertical distance between stacked dots
   // First dot sits just above/below the numeral; additional dots stack further out
-  const baseAboveY = noteLayout.y - numeralCapH(fontSize) - r - 6
-  const baseBelowY = noteLayout.y + r + 6
+  const baseAboveY = noteLayout.y - numeralCapH(fontSize) - r - 1.2
+  const baseBelowY = noteLayout.y + r + 1.2
 
   for (let i = 0; i < count; i++) {
     const cy = octave > 0
@@ -130,58 +136,13 @@ function renderOctaveDots(note: Note, noteLayout: NoteLayout, fontSize: number):
   return els
 }
 
-function renderArticulations(note: Note, noteLayout: NoteLayout, fontSize: number): React.ReactElement[] {
-  if (note.articulations.length === 0) return []
-  const els: React.ReactElement[] = []
-  const { octave } = note
-  let artY = noteLayout.y - numeralCapH(fontSize) - octave * 5 - 6  // the "5" comes from "step" in renderOctaveDots()
-
-  for (const art of note.articulations) {
-    if (art === "accent") {
-      els.push(
-        <text
-          key={`${note.id}-art-accent`}
-          x={noteLayout.x} y={artY}
-          textAnchor="middle" dominantBaseline="auto"
-          fontFamily={SCORE_FONT} fontSize={fontSize * 0.9}
-          fill="#1a1a1a"
-        >
-          &gt;
-        </text>
-      )
-    } else if (art === "staccato") {
-      els.push(
-        <circle
-          key={`${note.id}-art-stac`}
-          cx={noteLayout.x} cy={artY - 2}
-          r={2} fill="#1a1a1a"
-        />
-      )
-    } else if (art === "fermata") {
-      els.push(
-        <text
-          key={`${note.id}-art-ferm`}
-          x={noteLayout.x} y={artY}
-          textAnchor="middle" dominantBaseline="auto"
-          fontFamily={SCORE_FONT} fontSize={fontSize * 1.1}
-          fill="#1a1a1a"
-        >
-          𝄐
-        </text>
-      )
-    }
-    artY -= 14
-  }
-  return els
-}
-
 function renderDotNote(note: Note, noteLayout: NoteLayout): React.ReactElement {
   return (
     <circle
       key={`${note.id}-dot`}
       cx={noteLayout.x}
       cy={noteLayout.y - 2}
-      r={2}
+      r={1.2}
       fill="#1a1a1a"
     />
   )
@@ -218,8 +179,8 @@ export function renderNotes(
   elements: React.ReactElement[]
   measureData: MeasureOverlineData[]
 } {
-  const displaySetting: ScoreDisplaySettings = score.displaySettings
-  const fontSize = displaySetting.fontSize
+  const displaySettings: ScoreDisplaySettings = score.displaySettings
+  const fontSize = displaySettings.fontSize
   const elements: React.ReactElement[] = []
   const measureData: MeasureOverlineData[] = []
 
@@ -274,7 +235,7 @@ export function renderNotes(
         for (const note of measureObj.notes) {
           const noteLayout = measure.noteLayouts[note.id]
           if (!noteLayout) continue
-          const noteTopY = noteLayout.y - numeralCapH(fontSize)
+          const noteTopY = noteVisualTopY(noteLayout.y, note.octave ?? 0, fontSize)
 
           // Render the note/rest/dot
           if (note.type === "dot") {
@@ -287,7 +248,7 @@ export function renderNotes(
             const acc = renderAccidental(note, noteLayout, fontSize)
             if (acc) elements.push(acc)
             elements.push(...renderOctaveDots(note, noteLayout, fontSize))
-            elements.push(...renderArticulations(note, noteLayout, fontSize))
+            // articulations are rendered in another pass articulation-renderer.tsx
           }
 
           // Tie arc
@@ -328,7 +289,7 @@ export function renderNotes(
         division: measure.division,
         timeSignature: score.timeSignature,
         partTops: row.partTops,
-        voiceRowHeight: displaySetting.voiceRowHeight,
+        voiceRowHeight: displaySettings.voiceRowHeight,
       })
     }
   }

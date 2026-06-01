@@ -3,6 +3,7 @@ import type { Score, ScoreDisplaySettings } from "@/src/model"
 import { computeLayout, assertTickAlignment } from "@/src/renderer/layout"
 import { renderNotes } from "@/src/renderer/note-renderer"
 import { renderOverlines } from "@/src/renderer/overline-renderer"
+import { renderArticulations } from "@/src/renderer/articulation-renderer"
 import { renderBarlines } from "@/src/renderer/barline-renderer"
 import { renderHeader, renderFooter, renderKeyChangeLabels, renderPartLabels } from "@/src/renderer/header-renderer"
 
@@ -54,9 +55,14 @@ export function ScoreCanvas({
     [plan, score],
   )
 
-  const overlineElements = useMemo(
+  const { elements: overlineElements, articulationAnchors } = useMemo(
     () => renderOverlines(measureData),
     [measureData],
+  )
+
+  const articulationElements = useMemo(
+    () => renderArticulations(plan, score, articulationAnchors),
+    [plan, score, articulationAnchors],
   )
 
   const barlineElements = useMemo(
@@ -118,6 +124,7 @@ export function ScoreCanvas({
         <g id="barlines">{barlineElements}</g>
         <g id="notes">{noteElements}</g>
         <g id="overlines">{overlineElements}</g>
+        <g id="articulations">{articulationElements}</g>
         <g id="footer">{footerElements}</g>
       </svg>
     </div>
