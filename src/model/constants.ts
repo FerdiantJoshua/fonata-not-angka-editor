@@ -27,7 +27,8 @@ export const OVERLINE_COUNT: Record<Duration, number> = {
 
 // Rendering constants
 export const BASE_NOTE_WIDTH = 20    // px — minimum slot width for a note/rest
-export const MEASURE_LEFT_PAD = 6   // px — space before first note in a measure
+export const MEASURE_LEFT_PAD = 10  // px — space before first note in a measure
+export const MEASURE_RIGHT_PAD = 8  // px — space after last note in a measure
 export const BAR_NUMBER_BOX_WIDTH = 28  // px — width of the bar number box at start of each row
 
 // Score font — CSS variable so it can be swapped during development

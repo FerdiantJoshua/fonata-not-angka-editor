@@ -3,6 +3,7 @@ import {
   DEFAULT_DIVISION,
   BASE_NOTE_WIDTH,
   MEASURE_LEFT_PAD,
+  MEASURE_RIGHT_PAD,
   BAR_NUMBER_BOX_WIDTH,
   OVERLINE_COUNT,
   SCORE_FONT,
@@ -115,9 +116,9 @@ function defaultMeasureText(text: string, fontSize: number): number {
 // ── Slot min-width ──────────────────────────────────────────────────────────
 
 function slotMinWidth(note: Note, fontSize: number): number {
-  if (note.type === "dot") return fontSize * 0.35
+  if (note.type === "dot") return BASE_NOTE_WIDTH
   let w = BASE_NOTE_WIDTH
-  if (note.accidental === "natural") w += fontSize * 0.4
+  if (note.accidental === "natural") w += fontSize * 0.5
   return w
 }
 
@@ -276,7 +277,7 @@ export function computeLayout(
       relX += slotW
     }
 
-    const measureW = relX  // total content width (MEASURE_LEFT_PAD + sum of slots)
+    const measureW = relX + MEASURE_RIGHT_PAD  // total content width
 
     prelimMeasures.push({
       measureIndex: mi,

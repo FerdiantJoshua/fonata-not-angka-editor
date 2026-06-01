@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.11  
+**Version:** 0.12  
 **Status:** Draft — under review  
-**Last updated:** 2026-05-09
+**Last updated:** 2026-05-10
 
 ---
 
@@ -75,7 +75,7 @@ This section defines every visual element the renderer must produce, derived fro
 | Octave below | Small dot below the numeral. Stack dots for multiple octaves down. |
 | Sharp | A `/` (forward slash) line drawn over the numeral — the note appears visually "crossed". |
 | Flat | A `\` (backslash) line drawn over the numeral — the note appears visually "crossed" in the other direction. |
-| Natural | `♮` symbol drawn over the numeral, cancels a previous accidental within a measure. |
+| Natural | `♮` symbol drawn to the right of the numeral, baseline-aligned, cancels a previous accidental within a measure. |
 
 ### 2.2 Duration — Overlines
 
@@ -875,8 +875,8 @@ Computes per-measure **dynamic division**, assigns each note a `tickOffset`, bui
 
 **TickSlot alignment:**
 A `TickSlot` is created for each unique `tickOffset` across all parts in the measure (including `type: "dot"` notes). All notes with the same `tickOffset` share the same x position. Slot width = `max(slotMinWidth, lyric_syllable_width)` across all notes at that tick from all parts, where:
-- `slotMinWidth(note)` for `type: "note"` or `"rest"` = `BASE_NOTE_WIDTH + accidental_extra` (sharp/flat add 0; natural adds `fontSize × 0.4`).
-- `slotMinWidth(note)` for `type: "dot"` = `fontSize × 0.35` (the dot circle's intrinsic width).
+- `slotMinWidth(note)` for `type: "note"` or `"rest"` = `BASE_NOTE_WIDTH + accidental_extra` (sharp/flat add 0; natural adds `fontSize × 0.5` to accommodate the right-side glyph).
+- `slotMinWidth(note)` for `type: "dot"` = `BASE_NOTE_WIDTH` (same as a regular note, giving dot notes equal visual rhythm).
 - `lyric_syllable_width` is the widest syllable anchored to any note at this tickOffset across all lyric lines and all parts. Dot notes can carry syllables (`-`, `_`, or any text — see §3.10), so the dot's slot widens accordingly.
 
 Lyric syllable widths are pre-computed (cached by string) before the slot loop.
@@ -1134,4 +1134,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.11 —*
+*— End of Specification v0.12 —*

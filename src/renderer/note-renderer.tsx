@@ -43,24 +43,24 @@ function groupByVoice(notes: Note[]): Map<number, Note[]> {
 }
 
 // Approximate half-width of a numeral glyph
-function numeralHalfW(fs: number): number { return fs * 0.35 }
+function numeralHalfW(fontSize: number): number { return fontSize * 0.35 }
 
 // Approximate top of the numeral glyph (above baseline)
-function numeralCapH(fs: number): number { return fs * 0.75 }
+function numeralCapH(fontSize: number): number { return fontSize * 0.75 }
 
 // ── Element renderers ───────────────────────────────────────────────────────
 
-function renderNumeral(note: Note, nl: NoteLayout, fs: number): React.ReactElement {
+function renderNumeral(note: Note, noteLayout: NoteLayout, fontSize: number): React.ReactElement {
   const text = note.degree !== null ? String(note.degree) : "0"
   return (
     <text
       key={`${note.id}-num`}
-      x={nl.x}
-      y={nl.y}
+      x={noteLayout.x}
+      y={noteLayout.y}
       textAnchor="middle"
       dominantBaseline="auto"
       fontFamily={SCORE_FONT}
-      fontSize={fs}
+      fontSize={fontSize}
       fill="#1a1a1a"
     >
       {text}
@@ -68,17 +68,17 @@ function renderNumeral(note: Note, nl: NoteLayout, fs: number): React.ReactEleme
   )
 }
 
-function renderAccidental(note: Note, nl: NoteLayout, fs: number): React.ReactElement | null {
+function renderAccidental(note: Note, noteLayout: NoteLayout, fontSize: number): React.ReactElement | null {
   if (!note.accidental) return null
-  const hw = numeralHalfW(fs)
-  const top = nl.y - numeralCapH(fs)
+  const hw = numeralHalfW(fontSize)
+  const top = noteLayout.y - numeralCapH(fontSize)
 
   if (note.accidental === "sharp") {
     return (
       <line
         key={`${note.id}-acc`}
-        x1={nl.x - hw} y1={nl.y}
-        x2={nl.x + hw} y2={top}
+        x1={noteLayout.x - hw} y1={noteLayout.y}
+        x2={noteLayout.x + hw} y2={top}
         stroke="#1a1a1a" strokeWidth={1.5} strokeLinecap="round"
       />
     )
@@ -87,22 +87,22 @@ function renderAccidental(note: Note, nl: NoteLayout, fs: number): React.ReactEl
     return (
       <line
         key={`${note.id}-acc`}
-        x1={nl.x - hw} y1={top}
-        x2={nl.x + hw} y2={nl.y}
+        x1={noteLayout.x - hw} y1={top}
+        x2={noteLayout.x + hw} y2={noteLayout.y}
         stroke="#1a1a1a" strokeWidth={1.5} strokeLinecap="round"
       />
     )
   }
-  // natural
+  // natural — right of numeral, baseline-aligned
   return (
     <text
       key={`${note.id}-acc`}
-      x={nl.x}
-      y={nl.y - numeralCapH(fs) - 2}
-      textAnchor="middle"
+      x={noteLayout.x + numeralHalfW(fontSize) + 2}
+      y={noteLayout.y}
+      textAnchor="start"
       dominantBaseline="auto"
       fontFamily={SCORE_FONT}
-      fontSize={fs * 0.65}
+      fontSize={fontSize * 0.65}
       fill="#1a1a1a"
     >
       ♮
@@ -110,39 +110,40 @@ function renderAccidental(note: Note, nl: NoteLayout, fs: number): React.ReactEl
   )
 }
 
-function renderOctaveDots(note: Note, nl: NoteLayout, fs: number): React.ReactElement[] {
+function renderOctaveDots(note: Note, noteLayout: NoteLayout, fontSize: number): React.ReactElement[] {
   const { octave } = note
   if (octave === 0) return []
   const els: React.ReactElement[] = []
   const count = Math.abs(octave)
-  const r = 2
+  const r = 1.5
   const step = r * 2 + 2  // vertical distance between stacked dots
   // First dot sits just above/below the numeral; additional dots stack further out
-  const baseAboveY = nl.y - numeralCapH(fs) - r - 2
-  const baseBelowY = nl.y + r + 4
+  const baseAboveY = noteLayout.y - numeralCapH(fontSize) - r - 6
+  const baseBelowY = noteLayout.y + r + 6
 
   for (let i = 0; i < count; i++) {
     const cy = octave > 0
       ? baseAboveY - i * step   // stack upward for octave above
       : baseBelowY + i * step   // stack downward for octave below
-    els.push(<circle key={`${note.id}-oct-${i}`} cx={nl.x} cy={cy} r={r} fill="#1a1a1a" />)
+    els.push(<circle key={`${note.id}-oct-${i}`} cx={noteLayout.x} cy={cy} r={r} fill="#1a1a1a" />)
   }
   return els
 }
 
-function renderArticulations(note: Note, nl: NoteLayout, fs: number): React.ReactElement[] {
+function renderArticulations(note: Note, noteLayout: NoteLayout, fontSize: number): React.ReactElement[] {
   if (note.articulations.length === 0) return []
   const els: React.ReactElement[] = []
-  let artY = nl.y - numeralCapH(fs) - 8
+  const { octave } = note
+  let artY = noteLayout.y - numeralCapH(fontSize) - octave * 5 - 6  // the "5" comes from "step" in renderOctaveDots()
 
   for (const art of note.articulations) {
     if (art === "accent") {
       els.push(
         <text
           key={`${note.id}-art-accent`}
-          x={nl.x} y={artY}
+          x={noteLayout.x} y={artY}
           textAnchor="middle" dominantBaseline="auto"
-          fontFamily={SCORE_FONT} fontSize={fs * 0.9}
+          fontFamily={SCORE_FONT} fontSize={fontSize * 0.9}
           fill="#1a1a1a"
         >
           &gt;
@@ -152,7 +153,7 @@ function renderArticulations(note: Note, nl: NoteLayout, fs: number): React.Reac
       els.push(
         <circle
           key={`${note.id}-art-stac`}
-          cx={nl.x} cy={artY - 2}
+          cx={noteLayout.x} cy={artY - 2}
           r={2} fill="#1a1a1a"
         />
       )
@@ -160,9 +161,9 @@ function renderArticulations(note: Note, nl: NoteLayout, fs: number): React.Reac
       els.push(
         <text
           key={`${note.id}-art-ferm`}
-          x={nl.x} y={artY}
+          x={noteLayout.x} y={artY}
           textAnchor="middle" dominantBaseline="auto"
-          fontFamily={SCORE_FONT} fontSize={fs * 1.1}
+          fontFamily={SCORE_FONT} fontSize={fontSize * 1.1}
           fill="#1a1a1a"
         >
           𝄐
@@ -174,12 +175,12 @@ function renderArticulations(note: Note, nl: NoteLayout, fs: number): React.Reac
   return els
 }
 
-function renderDotNote(note: Note, nl: NoteLayout): React.ReactElement {
+function renderDotNote(note: Note, noteLayout: NoteLayout): React.ReactElement {
   return (
     <circle
       key={`${note.id}-dot`}
-      cx={nl.x}
-      cy={nl.y - 2}
+      cx={noteLayout.x}
+      cy={noteLayout.y - 2}
       r={2}
       fill="#1a1a1a"
     />
@@ -187,16 +188,16 @@ function renderDotNote(note: Note, nl: NoteLayout): React.ReactElement {
 }
 
 function renderTieArc(
-  fromNl: NoteLayout,
-  toNl: NoteLayout,
-  fs: number,
+  fromNoteLayout: NoteLayout,
+  toNoteLayout: NoteLayout,
+  fontSize: number,
   key: string,
 ): React.ReactElement {
-  const x1 = fromNl.x + numeralHalfW(fs)
-  const x2 = toNl.x - numeralHalfW(fs)
-  const y = fromNl.y + 6  // arc bulges downward
+  const x1 = fromNoteLayout.x + numeralHalfW(fontSize)
+  const x2 = toNoteLayout.x - numeralHalfW(fontSize)
+  const y = fromNoteLayout.y + 6  // arc bulges downward
   const midX = (x1 + x2) / 2
-  const d = `M ${x1} ${fromNl.y} C ${midX} ${y}, ${midX} ${y}, ${x2} ${toNl.y}`
+  const d = `M ${x1} ${fromNoteLayout.y} C ${midX} ${y}, ${midX} ${y}, ${x2} ${toNoteLayout.y}`
   return (
     <path
       key={key}
@@ -217,8 +218,8 @@ export function renderNotes(
   elements: React.ReactElement[]
   measureData: MeasureOverlineData[]
 } {
-  const ds: ScoreDisplaySettings = score.displaySettings
-  const fs = ds.fontSize
+  const displaySetting: ScoreDisplaySettings = score.displaySettings
+  const fontSize = displaySetting.fontSize
   const elements: React.ReactElement[] = []
   const measureData: MeasureOverlineData[] = []
 
@@ -271,22 +272,22 @@ export function renderNotes(
         const overlineNotes: OverlineNoteInfo[] = []
 
         for (const note of measureObj.notes) {
-          const nl = measure.noteLayouts[note.id]
-          if (!nl) continue
-          const noteTopY = nl.y - numeralCapH(fs)
+          const noteLayout = measure.noteLayouts[note.id]
+          if (!noteLayout) continue
+          const noteTopY = noteLayout.y - numeralCapH(fontSize)
 
           // Render the note/rest/dot
           if (note.type === "dot") {
-            elements.push(renderDotNote(note, nl))
+            elements.push(renderDotNote(note, noteLayout))
           } else if (note.type === "rest") {
-            elements.push(renderNumeral(note, nl, fs))
+            elements.push(renderNumeral(note, noteLayout, fontSize))
           } else {
             // note
-            elements.push(renderNumeral(note, nl, fs))
-            const acc = renderAccidental(note, nl, fs)
+            elements.push(renderNumeral(note, noteLayout, fontSize))
+            const acc = renderAccidental(note, noteLayout, fontSize)
             if (acc) elements.push(acc)
-            elements.push(...renderOctaveDots(note, nl, fs))
-            elements.push(...renderArticulations(note, nl, fs))
+            elements.push(...renderOctaveDots(note, noteLayout, fontSize))
+            elements.push(...renderArticulations(note, noteLayout, fontSize))
           }
 
           // Tie arc
@@ -295,7 +296,7 @@ export function renderNotes(
             if (nxtId) {
               const nxtNl = allNoteLayouts.get(nxtId)
               if (nxtNl) {
-                elements.push(renderTieArc(nl, nxtNl, fs, `${note.id}-tie`))
+                elements.push(renderTieArc(noteLayout, nxtNl, fontSize, `${note.id}-tie`))
               }
             }
           }
@@ -306,11 +307,11 @@ export function renderNotes(
             overlineNotes.push({
               noteId: note.id,
               overlineCount: olCount,
-              x: nl.x,
-              slotX: nl.slotX,
-              slotWidth: nl.slotWidth,
+              x: noteLayout.x,
+              slotX: noteLayout.slotX,
+              slotWidth: noteLayout.slotWidth,
               topY: noteTopY,
-              tickOffset: nl.tickOffset,
+              tickOffset: noteLayout.tickOffset,
               tuplet: note.tuplet,
               voice: note.voice,
             })
@@ -327,7 +328,7 @@ export function renderNotes(
         division: measure.division,
         timeSignature: score.timeSignature,
         partTops: row.partTops,
-        voiceRowHeight: ds.voiceRowHeight,
+        voiceRowHeight: displaySetting.voiceRowHeight,
       })
     }
   }

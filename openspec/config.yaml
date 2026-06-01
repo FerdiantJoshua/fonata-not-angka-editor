@@ -15,7 +15,7 @@ context: |
     - Score canvas is a pure SVG renderer — takes props, outputs SVG, no internal state
     - Canonical data model lives in src/model/ — Score, Part, Measure, Note, etc.
     - src/App.tsx holds score state (useState); Zustand planned for M2+
-    - Definitive model is in not-angka-editor-spec-v10.md
+    - Definitive model is in not-angka-editor-spec-v12.md
     - Custom rendering pipeline: layout engine → note renderer → overline renderer → slur/tie renderer → annotation renderer → lyric renderer → cursor overlay
 
   Domain knowledge:
@@ -23,12 +23,12 @@ context: |
     - Duration shown by overlines above the numeral (1 overline = eighth, 2 = sixteenth, 3 = 32nd)
     - Augmentation dots (type: "dot") are independent Note objects; their overline count is determined by their duration field, the same mapping as all other notes — they participate in beam groups when overlineCount > 0
     - Octave shown by dots above/below the numeral
-    - Overlines are currently grouped by beat boundary (beam grouping algorithm); tuplet notes always form one unbroken group regardless of beat boundaries. NOTE: the beat-boundary grouping for non-tuplet notes is proposed for removal in renderer-visual-refinements (task 5) — see that change's proposal.md and tasks.md
+    - Overlines are grouped by beat boundary (beam grouping algorithm); tuplet notes always form one unbroken group regardless of beat boundaries. The grouping logic is correct; renderer-visual-refinements (task 2) fixes the visual bug where adjacent beat groups appeared as one line by switching overline span endpoints to note centers.
     - Target output quality matches Parnumation (Word macro) but better — smoother slurs, better spacing
     - Key is expressed as "<mode> = <tonic>" (e.g. "Do = C" for major, "La = A" for natural minor); mode is set per score via the TonicMode field ("do", "la", others reserved)
     - SATB choral layout: one voice per row (Mode A), with shared lyrics convention (A carries SA lyrics, B carries TB lyrics)
 
-  Source of truth: not-angka-editor-spec-v11.md
+  Source of truth: not-angka-editor-spec-v12.md
 
 rules:
   proposal:
@@ -38,6 +38,6 @@ rules:
     - Keep proposals under 600 words
   tasks:
     - Each task must be independently implementable
-    - Tasks touching the data model must also update not-angka-editor-spec-v10.md to stay in sync
+    - Tasks touching the data model must also update not-angka-editor-spec-v12.md to stay in sync
     - Tasks touching the renderer must reference the rendering pass they belong to (§4.5)
     - Break tasks into chunks of max 2–3 hours of implementation work

@@ -4,7 +4,7 @@ import type { MeasureOverlineData, OverlineNoteInfo } from "./note-renderer"
 // ── Constants ───────────────────────────────────────────────────────────────
 
 const BOTTOM_GAP = 3
-const STROKE_WIDTH = 1.5
+const STROKE_WIDTH = 1
 const INTER_GAP = 2
 
 function levelY(groupTopY: number, level: number, maxLevel: number): number {
@@ -82,20 +82,18 @@ function renderGroup(
   // Reference y: top of the highest note in the group
   const groupTopY = Math.min(...group.map((n) => n.topY))
 
-  // Level 1 (primary): full span
+  // Level 1 (primary): note-quarter-left to note-quarter-right
   const l1y = levelY(groupTopY, 1, maxLevel)
-  const spanX1 = group[0].slotX
-  const spanX2 = group[group.length - 1].slotX + group[group.length - 1].slotWidth
   els.push(
     <line
       key={`${key}-l1`}
-      x1={spanX1} y1={l1y}
-      x2={spanX2} y2={l1y}
+      x1={group[0].x - group[0].slotWidth / 4} y1={l1y}
+      x2={group[group.length - 1].x + group[group.length - 1].slotWidth / 4} y2={l1y}
       stroke="#1a1a1a" strokeWidth={STROKE_WIDTH} strokeLinecap="butt"
     />
   )
 
-  // Levels 2+ (secondary): contiguous sub-spans
+  // Levels 2+ (secondary): contiguous sub-spans, note-quarter-left to note-quarter-right
   for (let level = 2; level <= maxLevel; level++) {
     const ly = levelY(groupTopY, level, maxLevel)
     let spanStart: OverlineNoteInfo | null = null
@@ -108,11 +106,14 @@ function renderGroup(
         spanLast = note
       } else {
         if (spanStart && spanLast) {
+          // Draw overline on previous notes
+          const x1 = spanStart.x - spanStart.slotWidth / 4
+          const x2 = spanLast.x + spanLast.slotWidth / 4
           els.push(
             <line
               key={`${key}-l${level}-${i}`}
-              x1={spanStart.slotX} y1={ly}
-              x2={spanLast.slotX + spanLast.slotWidth} y2={ly}
+              x1={x1} y1={ly}
+              x2={x2} y2={ly}
               stroke="#1a1a1a" strokeWidth={STROKE_WIDTH} strokeLinecap="butt"
             />
           )

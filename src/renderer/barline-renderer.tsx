@@ -58,7 +58,7 @@ function drawBarline(
       // thick | . .
       els.push(
         <line key={`${key}-thick`} x1={x} y1={y1} x2={x} y2={y2}
-          stroke="#1a1a1a" strokeWidth={3} />,
+          stroke="#1a1a1a" strokeWidth={1.5} />,
         <circle key={`${key}-d1`} cx={x + 5} cy={mid - 4} r={2} fill="#1a1a1a" />,
         <circle key={`${key}-d2`} cx={x + 5} cy={mid + 4} r={2} fill="#1a1a1a" />
       )
@@ -70,7 +70,7 @@ function drawBarline(
         <circle key={`${key}-d1`} cx={x - 5} cy={mid - 4} r={2} fill="#1a1a1a" />,
         <circle key={`${key}-d2`} cx={x - 5} cy={mid + 4} r={2} fill="#1a1a1a" />,
         <line key={`${key}-thick`} x1={x} y1={y1} x2={x} y2={y2}
-          stroke="#1a1a1a" strokeWidth={3} />
+          stroke="#1a1a1a" strokeWidth={1.5} />
       )
       break
 
