@@ -109,7 +109,7 @@ level_k_y = note_top_y − bottom_gap − (maxLevel − k) × (strokeWidth + int
 
 ### Requirement: Primary overline per beam group
 
-For each beam group, the renderer SHALL draw one primary overline (level 1) spanning from the left edge of the first note's slot to the right edge of the last note's slot, at the level-1 y position.
+For each beam group, the renderer SHALL draw one primary overline (level 1) spanning from the center x of the first note (`group[0].x`) to the center x of the last note (`group[last].x`), at the level-1 y position.
 
 #### Scenario: Primary spans the whole group
 - **WHEN** a beat group has three eighth notes
@@ -117,7 +117,7 @@ For each beam group, the renderer SHALL draw one primary overline (level 1) span
 
 #### Scenario: Single note gets its own overline
 - **WHEN** a single eighth note occupies a beat alone
-- **THEN** the primary overline spans from its left to its right edge
+- **THEN** a primary overline is drawn above it at level-1 y, with both endpoints at the note's center x
 
 ---
 
@@ -133,7 +133,7 @@ For overline level L ≥ 2, the renderer SHALL find contiguous sub-spans where e
 
 #### Scenario: Dotted eighth + sixteenth — partial secondary
 - **WHEN** a group has [eighth (overlineCount=1), dot(duration=sixteenth, overlineCount=2), sixteenth (overlineCount=2)]
-- **THEN** level 1 spans all three notes (from the eighth's left edge to the sixteenth's right edge)
+- **THEN** level 1 spans all three notes (from the eighth's center x to the sixteenth's center x)
 - **THEN** level 2 spans only the dot and the sixteenth (the contiguous sub-span where overlineCount ≥ 2)
 
 #### Scenario: Eighth + two sixteenths on one beat
@@ -157,6 +157,17 @@ For overline level L ≥ 2, the renderer SHALL find contiguous sub-spans where e
 #### Scenario: Four sixteenth notes (homogeneous group)
 - **WHEN** a group contains four sixteenths
 - **THEN** level 1 spans all four; level 2 also spans all four
+
+#### Scenario: Single-note secondary overline has non-zero width
+- **WHEN** a secondary overline sub-span contains exactly one note (e.g., a lone sixteenth in a dotted-eighth + sixteenth pattern)
+- **THEN** the secondary overline SHALL extend `slotWidth / 2` to the left and right of the note center
+- **THEN** the rendered `<line>` SHALL have `x1 < x2`
+
+#### Scenario: Adjacent beat groups have a visible horizontal gap
+- **WHEN** a 4/4 measure contains eight consecutive eighth notes
+- **THEN** the primary overlines SHALL form four separate segments
+- **THEN** each segment SHALL have a visible gap to its neighbor (gap ≈ `slotWidth / 2` on each side)
+- **THEN** no two adjacent segments SHALL share an x-endpoint (i.e., right end of group N < left end of group N+1)
 
 ---
 
@@ -202,7 +213,7 @@ interface NoteLayout {
   partId: string
   measureIndex: number
   tickOffset: number             // ticks from measure start (replaces beatSlot, pre-computed by layout pass)
-  x: number                     // left edge of note's TickSlot (absolute SVG x)
+  x: number                     // center x of the note numeral (absolute SVG x)
   width: number                 // width of the TickSlot
   y: number                     // top edge of the numeral bounding box
   overlineCount: number          // 0 for whole/half/quarter/rest; for dot notes, follows the duration field (same mapping)
@@ -229,7 +240,7 @@ The overline renderer iterates `data.parts` for each measure, forms beam groups,
 
 #### Scenario: Overline renderer receives post-layout positions
 - **WHEN** the layout engine places note 1 at x=120 and note 2 at x=148
-- **THEN** the overline for the group spans from x=120 to x=148 + note2.width
+- **THEN** the overline for the group spans from note1.x=120 to note2.x=148 (note centers)
 
 #### Scenario: Overline renderer uses only NoteLayout data
 - **WHEN** the overline renderer processes a beam group

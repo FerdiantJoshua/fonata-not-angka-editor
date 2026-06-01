@@ -77,7 +77,7 @@ For each note in `score.parts[p].measures[m].notes`:
 1. Find the `RowLayout` whose `measures` array contains measure `m`.
 2. Get `partTop = rowLayout.partTops[partId]` — the absolute SVG y of this part's note baseline row.
 3. Find `slot = measureLayout.tickSlots.find(s => s.tickOffset === note.tickOffset)`.
-4. Render the note at `(slot.x, partTop + noteBaselineOffset)`.
+4. Render the note centered at `(slot.x + slot.width / 2, partTop + noteBaselineOffset)`. Store this center x in `NoteLayout.x` for use by the overline pass.
 
 **How Pass 3 uses LayoutPlan:**
 Check the dedicated spec for the overline pass.
@@ -143,14 +143,12 @@ Where `DEFAULT_DIVISION = 120` (= 2³×3×5, natively covers 32nds, triplets, qu
 1. Collect all `tickOffset` values from all visible parts (voice 1 only for M1) for this measure.
 2. Sort and deduplicate → one `TickSlot` per distinct tickOffset.
 3. Each slot's `width` = `max(slotWidth(note))` across all notes at that tickOffset, across all parts, where `slotWidth(note)` is defined as:
-   - For `type: "note"` and `type: "rest"`: `slotWidth = max(BASE_NOTE_WIDTH + accidental_extra, lyric_syllable_width_at_note)`
-   - For `type: "dot"`: `slotWidth = max(DOT_MIN_WIDTH, lyric_syllable_width_at_note)`
+   - For all note types (`"note"`, `"rest"`, `"dot"`): `slotWidth = max(BASE_NOTE_WIDTH + accidental_extra, lyric_syllable_width_at_note)`
    - `BASE_NOTE_WIDTH = fontSize × 0.9`
-   - `DOT_MIN_WIDTH = fontSize × 0.35` (intrinsic width of the dot circle)
-   - `accidental_extra`: 0 for sharp/flat (slash fits in numeral box); `fontSize × 0.4` for natural
+   - `accidental_extra`: 0 for sharp/flat, dot notes, or no accidental; `fontSize × 0.5` for natural
    - `lyric_syllable_width_at_note`: width of the widest syllable anchored to this note (or dot) across all lyric lines and all parts at this tickOffset (see Lyric Width section below). Dot notes can carry syllables — typically `-` or `_`, but any text — and contribute to this term identically to notes and rests.
 4. Slot x-offsets accumulate: `slot[i].x = measure.x + sum(slot[0..i-1].width) + MEASURE_LEFT_PAD`.
-5. `measureLayout.width = sum(all slot widths) + MEASURE_LEFT_PAD + MEASURE_RIGHT_PAD`.
+5. `measureLayout.width = sum(all slot widths) + MEASURE_LEFT_PAD + MEASURE_RIGHT_PAD`. When `measure.barlineEnd === "repeatClose"`, `REPEAT_EXTRA_PAD` is additionally added to the right-side total (accommodates the dot cluster of the repeat barline).
 
 **Part row Y-positions (per RowLayout):**
 ```
@@ -176,11 +174,11 @@ Using the same variable names defined under the Row Packing section below: M = m
 
 #### Scenario: Dot note generates its own TickSlot
 - **WHEN** a measure has a quarter note at tickOffset=0 (division=120) followed by a dot with `duration: "eighth"`
-- **THEN** two TickSlots exist: tickOffset=0 (the quarter) and tickOffset=120 (the dot, width=`fontSize × 0.35` when no syllable is attached)
+- **THEN** two TickSlots exist: tickOffset=0 (the quarter) and tickOffset=120 (the dot, width=`BASE_NOTE_WIDTH` when no syllable is attached)
 
-#### Scenario: Dot TickSlot widens to fit its syllable
-- **WHEN** a dot note at tickOffset=120 carries the syllable `"_"` and `measureText("_")` returns width 8px while `fontSize × 0.35` resolves to 5.6px
-- **THEN** the dot's TickSlot width is 8px (the lyric width wins because it exceeds `DOT_MIN_WIDTH`)
+#### Scenario: Dot TickSlot widens to fit a wide syllable
+- **WHEN** a dot note at tickOffset=120 carries the syllable `"Hal-"` and `measureText("Hal-")` returns width 22px while `BASE_NOTE_WIDTH` resolves to 14.4px at 16px font
+- **THEN** the dot's TickSlot width is 22px (the lyric width wins because it exceeds `BASE_NOTE_WIDTH`)
 
 #### Scenario: Double-dotted quarter produces three consecutive TickSlots
 - **WHEN** a measure begins with `[note quarter, dot eighth, dot sixteenth]` (division=120, Western-equivalent total = 1.75 quarters)
@@ -197,6 +195,30 @@ Using the same variable names defined under the Row Packing section below: M = m
 #### Scenario: BeatColumn and beatSlot are absent
 - **WHEN** the layout engine is inspected
 - **THEN** no `BeatColumn` type or `beatSlot` field exists — only `TickSlot` and `tickOffset`
+
+#### Scenario: Left padding creates breathing room from left barline
+- **WHEN** any measure is rendered
+- **THEN** the first note slot's left edge starts at least `MEASURE_LEFT_PAD` pixels to the right of the measure's left barline x
+
+#### Scenario: Right padding creates breathing room from right barline
+- **WHEN** any measure is rendered
+- **THEN** the last note slot's right edge ends at least `MEASURE_RIGHT_PAD` pixels to the left of the measure's right barline x
+
+#### Scenario: Repeat close barline dots do not overlap note content
+- **WHEN** a measure ends with a `repeatClose` barline
+- **THEN** the repeat-barline dot cluster SHALL NOT overlap the last note slot
+
+#### Scenario: Dot note slot equals note slot width
+- **WHEN** a `type: "dot"` note is laid out
+- **THEN** its TickSlot width SHALL be at least `BASE_NOTE_WIDTH` pixels
+
+#### Scenario: Natural accidental slot is wider than plain note
+- **WHEN** a note with `accidental: "natural"` is laid out
+- **THEN** its TickSlot width SHALL be at least `BASE_NOTE_WIDTH + fontSize × 0.5` pixels
+
+#### Scenario: Sharp and flat accidentals do not widen slots
+- **WHEN** a note with `accidental: "sharp"` or `accidental: "flat"` is laid out
+- **THEN** its TickSlot width SHALL be `BASE_NOTE_WIDTH` (no extra width)
 
 ---
 
@@ -293,7 +315,7 @@ For each note in each part (voice 1 only in M1), the note draw pass SHALL render
 **`type: "note"`:**
 1. **Numeral:** `<text>` with degree 1–7. Font: EB Garamond, `fontSize`. Fill: `#1a1a1a`.
 2. **Octave dots:** `<circle>` r=2px above (octave>0) or below (octave<0). Two dots for ±2.
-3. **Accidental:** Sharp = `/` line (bottom-left to top-right of numeral box); Flat = `\` line (top-left to bottom-right). Stroke `#1a1a1a`, stroke-width 1.5, linecap `"round"`. Natural = `<text>` `♮` centered above numeral, `fontSize × 0.65`.
+3. **Accidental:** Sharp = `/` line (bottom-left to top-right of numeral box); Flat = `\` line (top-left to bottom-right). Stroke `#1a1a1a`, stroke-width 1.5, linecap `"round"`. Natural = `<text>` `♮` to the right of the numeral, baseline-aligned; x = `nl.x + numeralHalfWidth + 2`, y = `nl.y`, text-anchor `"start"`, `fontSize × 0.65`.
 4. **Articulations:** accent `>` at `numeral_top_y − 8`; staccato `<circle>` at `numeral_top_y − 6`; fermata `𝄐` at `numeral_top_y − 10`. Stack upward for multiple.
 5. **Tie arc:** If `tied: true`, cubic Bézier from right edge to next note's left edge, bulging downward. Stroke `#1a1a1a`, stroke-width 1.
 
@@ -338,7 +360,20 @@ The renderer SHALL render `duration: "whole"`, `duration: "half"`, and `duration
 
 #### Scenario: Natural renders as ♮ text
 - **WHEN** a note has `accidental: "natural"`
-- **THEN** a `<text>` element with `♮` appears centered above the numeral, not a diagonal line
+- **THEN** a `<text>` element with `♮` appears to the right of the numeral at the same baseline, not a diagonal line
+
+#### Scenario: Natural glyph is to the right of the numeral
+- **WHEN** a note with `accidental: "natural"` is rendered
+- **THEN** the `♮` text element SHALL have x ≥ `nl.x` (i.e. right-of-center)
+- **THEN** the `♮` text element SHALL have y equal to the numeral's y (same baseline)
+
+#### Scenario: Natural glyph does not overlap overlines
+- **WHEN** a note with `accidental: "natural"` also has `overlineCount ≥ 1`
+- **THEN** the `♮` glyph SHALL NOT intersect any overline `<line>` element
+
+#### Scenario: Natural glyph fits within the slot
+- **WHEN** a note with `accidental: "natural"` is rendered at `fontSize = 16`
+- **THEN** the `♮` glyph right edge SHALL be at or before the slot's right edge (`slotX + slotWidth`)
 
 #### Scenario: Dot note renders as circle with optional overline
 - **WHEN** a note has `type: "dot"` and `duration: "quarter"` (or longer)
