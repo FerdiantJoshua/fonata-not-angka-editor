@@ -7,15 +7,8 @@ function rowTop(row: RowLayout, partOrder: string[]): number {
   return firstPartId !== undefined ? (row.partTops[firstPartId] ?? row.y) : row.y
 }
 
-function rowBottom(
-  row: RowLayout,
-  partOrder: string[],
-  voiceRowHeight: number,
-): number {
-  const lastId = partOrder[partOrder.length - 1]
-  if (!lastId) return row.y + voiceRowHeight
-  const top = row.partTops[lastId] ?? row.y
-  return top + voiceRowHeight
+function rowBottom(row: RowLayout): number {
+  return row.rowContentBottom
 }
 
 function drawBarline(
@@ -123,7 +116,7 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
 
   for (const row of plan.rows) {
     const y1 = rowTop(row, partOrder)
-    const y2 = rowBottom(row, partOrder, ds.voiceRowHeight)
+    const y2 = rowBottom(row)
 
     // Bar number box at start of row
     if (row.measures.length > 0) {

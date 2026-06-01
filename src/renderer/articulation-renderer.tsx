@@ -1,7 +1,7 @@
 import type { Score } from "@/src/model"
 import { SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, NoteLayout } from "./layout"
-import { numeralCapH } from "./note-renderer"
+import { numeralCapH } from "./layout"
 
 export function renderArticulations(
   plan: LayoutPlan,

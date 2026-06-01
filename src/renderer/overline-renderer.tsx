@@ -1,14 +1,9 @@
 import { SCORE_FONT } from "@/src/model"
 import type { MeasureOverlineData, OverlineNoteInfo } from "./note-renderer"
-
-// ── Constants ───────────────────────────────────────────────────────────────
-
-const BOTTOM_GAP = 3
-const STROKE_WIDTH = 1
-const INTER_GAP = 2
+import { OVERLINE_BOTTOM_GAP, OVERLINE_INTER_GAP, OVERLINE_STROKE_WIDTH } from "./layout";
 
 function levelY(groupTopY: number, level: number, maxLevel: number): number {
-  return groupTopY - BOTTOM_GAP - (maxLevel - level) * (STROKE_WIDTH + INTER_GAP)
+  return groupTopY - OVERLINE_BOTTOM_GAP - (maxLevel - level) * (OVERLINE_STROKE_WIDTH + OVERLINE_INTER_GAP)
 }
 
 // ── Beat-group formation ─────────────────────────────────────────────────────
@@ -91,7 +86,7 @@ function renderGroup(
       key={`${key}-l1`}
       x1={group[0].x - group[0].slotWidth / 4} y1={l1y}
       x2={group[group.length - 1].x + group[group.length - 1].slotWidth / 4} y2={l1y}
-      stroke="#1a1a1a" strokeWidth={STROKE_WIDTH} strokeLinecap="butt"
+      stroke="#1a1a1a" strokeWidth={OVERLINE_STROKE_WIDTH} strokeLinecap="butt"
     />
   )
 
@@ -116,7 +111,7 @@ function renderGroup(
               key={`${key}-l${level}-${i}`}
               x1={x1} y1={ly}
               x2={x2} y2={ly}
-              stroke="#1a1a1a" strokeWidth={STROKE_WIDTH} strokeLinecap="butt"
+              stroke="#1a1a1a" strokeWidth={OVERLINE_STROKE_WIDTH} strokeLinecap="butt"
             />
           )
         }
@@ -145,7 +140,7 @@ function renderTupletBracket(
   // Bracket y is above the primary overline
   const baseY = maxLevel > 0
     ? levelY(groupTopY, 1, maxLevel) - 4
-    : groupTopY - BOTTOM_GAP - 4
+    : groupTopY - OVERLINE_BOTTOM_GAP - 4
   for (const note of group) articulationAnchors.set(note.noteId, baseY)
 
   const x1 = group[0].x

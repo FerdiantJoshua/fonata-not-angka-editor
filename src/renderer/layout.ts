@@ -22,6 +22,7 @@ export interface NoteLayout {
   tickOffset: number
   x: number        // absolute SVG x (center of numeral/dot)
   y: number        // absolute SVG y (numeral baseline)
+  topY: number     // absolute SVG y (top of visual content: numeral cap + octave dots)
   slotX: number    // absolute SVG x (left edge of slot)
   slotWidth: number
   partId: string
@@ -44,8 +45,9 @@ export interface RowLayout {
   y: number              // absolute SVG y (top of row)
   height: number         // total height including all parts + lyric lines + spacing
   measures: MeasureLayout[]
-  partTops: Record<string, number>   // partId → absolute SVG y (top of part's note row)
+  partTops: Record<string, number>   // partId → absolute SVG y (top of part's allocated space)
   contentX: number       // absolute SVG x where measures begin (after label + bar-number box)
+  rowContentBottom: number  // absolute SVG y of the bottom of the last part's content (for barlines)
 }
 
 export interface LayoutPlan {
@@ -55,6 +57,12 @@ export interface LayoutPlan {
   partOrder: string[]   // visible partIds in display order
   headerHeight: number  // height reserved for score header
 }
+
+// ── Numeral geometry helpers ─────────────────────────────────────────────────
+
+// Approximate cap height of a numeral glyph above its baseline.
+// Used by both the layout engine (to size rows) and the note/articulation renderers.
+export function numeralCapH(fontSize: number): number { return fontSize * 0.75 }
 
 // ── Duration helpers ────────────────────────────────────────────────────────
 
@@ -133,15 +141,46 @@ function estimateHeaderHeight(score: Score): number {
   return Math.ceil(h)
 }
 
-// ── Row height ───────────────────────────────────────────────────────────────
+// ── Note vertical geometry ────────────────────────────────────────────────────
 
-function rowHeight(score: Score, lyricLineCount: number): number {
-  const ds = score.displaySettings
-  const nParts = score.parts.filter((p) => p.visible).length
-  let h = nParts * ds.voiceRowHeight
-  if (nParts > 1) h += (nParts - 1) * ds.lineSpacing
-  h += lyricLineCount * 14  // 14px per lyric line
-  h += 8                    // bottom padding per row
+const NOTE_TOP_CLEARANCE = 4     // px gap between numeral cap and the note's visual top boundary
+const NOTE_BOTTOM_CLEARANCE = 4  // px gap below numeral baseline for descenders and layout comfort
+const OCTAVE_DOT_STEP = 5        // px per additional octave level (stacked dot spacing)
+
+export const OVERLINE_BOTTOM_GAP = 3   // px gap between note-y to the bottom-most overline
+export const OVERLINE_STROKE_WIDTH = 1
+export const OVERLINE_INTER_GAP = 2
+
+// Canonical formula for the top of a note's visual content above its baseline.
+// Accounts for the numeral cap height, a clearance gap, and octave dot height.
+// This is THE single source of truth for groupTopY used by the overline renderer.
+export function noteVisualTopY(noteBaseline: number, octave: number, fontSize: number): number {
+  const topY = noteBaseline - numeralCapH(fontSize) - NOTE_TOP_CLEARANCE
+  if (octave <= 0) return topY
+  return topY - (octave - 1) * OCTAVE_DOT_STEP
+}
+
+// Total pixel height above the numeral baseline a note requires, including overlines,
+// tuplet brackets, and articulation symbols. Used by computeLayout to size rows.
+function noteAboveBaselineH(note: Note, fontSize: number): number {
+  const octave = note.octave ?? 0
+  // Numeral cap + clearance gap + octave dot zone (mirrors noteVisualTopY)
+  let h = numeralCapH(fontSize) + NOTE_TOP_CLEARANCE + (octave > 0 ? (octave - 1) * OCTAVE_DOT_STEP : 0)
+  // Overlines
+  const olCount = OVERLINE_COUNT[note.duration]
+  h += OVERLINE_BOTTOM_GAP + olCount * (OVERLINE_STROKE_WIDTH + OVERLINE_INTER_GAP)
+  // Tuplet bracket + bracket numeral text above overlines (or above topY if no overlines)
+  if (note.tuplet !== null) h += olCount > 0 ? 8 : 12
+  // Articulation symbols above the overline/bracket anchor
+  if (note.articulations.length > 0) h += 2 + note.articulations.length * 8
+  return h
+}
+
+// Total pixel height below the numeral baseline a note requires.
+function noteBelowBaselineH(note: Note, fontSize: number): number {
+  const octave = note.octave ?? 0
+  let h = (fontSize - numeralCapH(fontSize)) + NOTE_BOTTOM_CLEARANCE
+  if (octave < 0) h += 4 + (-octave - 1) * OCTAVE_DOT_STEP  // octave dots below
   return h
 }
 
@@ -172,7 +211,6 @@ export function computeLayout(
     ...visibleParts.map((p) => p.lyricLines.length),
   )
 
-  const rowH = rowHeight(score, maxLyricLines)
   const headerH = estimateHeaderHeight(score)
 
   // voiceLabelWidth column + bar-number box at start of each row
@@ -338,17 +376,37 @@ export function computeLayout(
 
   for (let ri = 0; ri < rowGroups.length; ri++) {
     const group = rowGroups[ri]
-
-    // Absolute x of content area for this row
     const contentX = displaySettings.margins.left + labelColWidth
 
-    // Compute partTops within this row
+    // Compute max above/below-baseline heights per part for this row.
+    // The tallest note in a part (across all measures) drives that part's allocated space.
+    const maxAbove: Record<string, number> = {}
+    const maxBelow: Record<string, number> = {}
+    for (const part of visibleParts) {
+      let aboveH = numeralCapH(displaySettings.fontSize) + NOTE_TOP_CLEARANCE
+      let belowH = (displaySettings.fontSize - numeralCapH(displaySettings.fontSize)) + NOTE_BOTTOM_CLEARANCE
+      for (const pm of group.measures) {
+        const m = part.measures[pm.measureIndex]
+        if (!m) continue
+        for (const note of m.notes) {
+          aboveH = Math.max(aboveH, noteAboveBaselineH(note, displaySettings.fontSize))
+          belowH = Math.max(belowH, noteBelowBaselineH(note, displaySettings.fontSize))
+        }
+      }
+      maxAbove[part.id] = aboveH
+      maxBelow[part.id] = belowH
+    }
+
+    // Position each part: partTop → baseline → bottom of part content
     const partTops: Record<string, number> = {}
     let partY = rowY
     for (const part of visibleParts) {
       partTops[part.id] = partY
-      partY += displaySettings.voiceRowHeight + displaySettings.lineSpacing
+      partY += maxAbove[part.id] + maxBelow[part.id] + displaySettings.lineSpacing
     }
+    const rowContentBottom = partY - displaySettings.lineSpacing  // drop the last inter-part gap
+
+    const thisRowH = rowContentBottom - rowY + maxLyricLines * 14 + 8  // + lyrics + bottom pad
 
     // Build MeasureLayouts with absolute x and note positions
     const measureLayouts: MeasureLayout[] = []
@@ -359,16 +417,14 @@ export function computeLayout(
 
       // Build a map from tickOffset to slot
       const slotByTick = new Map<number, TickSlot>()
-      for (const slot of pm.tickSlots) {
-        slotByTick.set(slot.tickOffset, slot)
-      }
+      for (const slot of pm.tickSlots) slotByTick.set(slot.tickOffset, slot)
 
       // For each visible part, for each note, compute NoteLayout
       for (const part of visibleParts) {
         const m = part.measures[pm.measureIndex]
         if (!m) continue
-        const partTop = partTops[part.id]
-        const noteBaselineY = partTop + displaySettings.voiceRowHeight * 0.65
+        // noteBaselineY = top of part + above-baseline budget for this part
+        const noteBaselineY = partTops[part.id] + maxAbove[part.id]
 
         for (const note of m.notes) {
           const info = pm.noteTickMap.get(note.id)
@@ -377,7 +433,6 @@ export function computeLayout(
           // Only voice-1 notes have slots; voice-2+ notes piggyback on the same slot
           const slot = slotByTick.get(info.tickOffset)
           if (!slot) continue
-
           const absSlotX = measureX + slot.x
           const absNoteX = absSlotX + slot.width / 2
 
@@ -386,6 +441,7 @@ export function computeLayout(
             tickOffset: info.tickOffset,
             x: absNoteX,
             y: noteBaselineY,
+            topY: noteVisualTopY(noteBaselineY, note.octave ?? 0, displaySettings.fontSize),
             slotX: absSlotX,
             slotWidth: slot.width,
             partId: part.id,
@@ -404,20 +460,20 @@ export function computeLayout(
         noteLayouts,
         division: pm.division,
       })
-
       measureX += pm.width
     }
 
     rows.push({
       rowIndex: ri,
       y: rowY,
-      height: rowH,
+      height: thisRowH,
       measures: measureLayouts,
       partTops,
       contentX,
+      rowContentBottom,
     })
 
-    rowY += rowH
+    rowY += thisRowH
   }
 
   const canvasHeight = rowY + displaySettings.margins.bottom

@@ -1,6 +1,7 @@
 import type { Score, Note, ScoreDisplaySettings } from "@/src/model"
 import { OVERLINE_COUNT, SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, NoteLayout } from "./layout"
+import { numeralCapH } from "./layout"
 
 // ── Types exported for overline renderer ───────────────────────────────────
 
@@ -44,15 +45,6 @@ function groupByVoice(notes: Note[]): Map<number, Note[]> {
 
 // Approximate half-width of a numeral glyph
 function numeralHalfW(fontSize: number): number { return fontSize * 0.35 }
-
-// Approximate top of the numeral glyph (above baseline)
-export function numeralCapH(fontSize: number): number { return fontSize * 0.75 }
-
-function noteVisualTopY(noteBaseline: number, octave: number, fontSize: number): number {
-  const topY = noteBaseline - numeralCapH(fontSize) - 4
-  if (octave <= 0) return topY
-  return topY - (octave - 1) * 5
-}
 
 // ── Element renderers ───────────────────────────────────────────────────────
 
@@ -235,7 +227,7 @@ export function renderNotes(
         for (const note of measureObj.notes) {
           const noteLayout = measure.noteLayouts[note.id]
           if (!noteLayout) continue
-          const noteTopY = noteVisualTopY(noteLayout.y, note.octave ?? 0, fontSize)
+          const noteTopY = noteLayout.topY
 
           // Render the note/rest/dot
           if (note.type === "dot") {
