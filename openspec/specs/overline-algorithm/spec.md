@@ -205,7 +205,7 @@ The OverlineRenderer SHALL receive `MeasureOverlineData[]` — produced by the n
 interface MeasureOverlineData {
   measureIndex: number
   division: number               // ticks-per-quarter for this measure (from LayoutPlan, dynamic)
-  parts: Record<string, NoteLayout[]>  // partId → notes in thie measure ordered by tickOffset
+  parts: Record<string, NoteLayout[]>  // partId → notes in this measure ordered by tickOffset
 }
 
 interface NoteLayout {
@@ -215,7 +215,8 @@ interface NoteLayout {
   tickOffset: number             // ticks from measure start (replaces beatSlot, pre-computed by layout pass)
   x: number                     // center x of the note numeral (absolute SVG x)
   width: number                 // width of the TickSlot
-  y: number                     // top edge of the numeral bounding box
+  y: number                     // top y of all visual elements above the note baseline,
+                                 // including octave dots (see score-renderer spec — note draw pass topY formula)
   overlineCount: number          // 0 for whole/half/quarter/rest; for dot notes, follows the duration field (same mapping)
                                  // 1 for eighth, 2 for sixteenth, 3 for 32nd
   voice: number
@@ -223,7 +224,19 @@ interface NoteLayout {
 }
 ```
 
-The overline renderer iterates `data.parts` for each measure, forms beam groups, and draws overlines.
+The overline renderer iterates `data.parts` for each measure, forms beam groups, draws overlines, and produces `articulationAnchors`.
+
+**`articulationAnchors` output (produced by `renderOverlines`):**
+
+`renderOverlines` SHALL return `{ elements: React.ReactElement[], articulationAnchors: Map<string, number> }`.
+
+For each note processed:
+- If the note belongs to a beam group: `articulationAnchors.set(note.noteId, groupTopAnchor)` where `groupTopAnchor` is:
+  - Tuplet group: `bracketY` (the tuplet bracket horizontal bar y)
+  - Non-tuplet group: `level1Y` (the primary overline y)
+- If the note does NOT belong to any beam group (filtered out as singleton non-tuplet, or overlineCount=0): `articulationAnchors.set(note.noteId, note.y)` (the pre-corrected topY from Pass 2)
+
+All notes in `MeasureOverlineData` SHALL have an entry in `articulationAnchors`, regardless of whether they have overlines.
 
 **Algorithm complexity:**
 - **Time:** O(M × P × N) for the full pass, where M = measures, P = parts, N = avg notes/measure.
@@ -245,4 +258,20 @@ The overline renderer iterates `data.parts` for each measure, forms beam groups,
 #### Scenario: Overline renderer uses only NoteLayout data
 - **WHEN** the overline renderer processes a beam group
 - **THEN** it uses only `NoteLayout` fields — it does not re-read `Score` or `Note` objects
+
+#### Scenario: articulationAnchors covers every note
+- **WHEN** `renderOverlines` finishes processing a measure
+- **THEN** every `noteId` that appeared in `MeasureOverlineData.parts` for that measure has an entry in `articulationAnchors`
+
+#### Scenario: Beam-group note anchor is the group's topmost element y
+- **WHEN** a note belongs to a non-tuplet beam group with maxLevel=2
+- **THEN** its `articulationAnchors` entry equals the level-1 (primary) overline y for that group
+
+#### Scenario: Tuplet note anchor is the bracket y
+- **WHEN** a note belongs to a tuplet beam group
+- **THEN** its `articulationAnchors` entry equals the tuplet bracket horizontal bar y
+
+#### Scenario: Unbeamed note anchor is its topY
+- **WHEN** a quarter note (overlineCount=0, no tuplet) is processed
+- **THEN** its `articulationAnchors` entry equals `note.y` (the topY value from Pass 2, including octave-dot correction)
 

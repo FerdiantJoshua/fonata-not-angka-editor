@@ -1,6 +1,6 @@
 ## MODIFIED Requirements
 
-### Requirement: Rendering pipeline — six passes in order, with explicit data contracts
+### Requirement: Rendering pipeline — five passes in order, with explicit data contracts
 
 The renderer SHALL execute six passes in order. Each pass's input and output types are the contract between passes.
 
@@ -67,7 +67,7 @@ For each measure boundary: barline x = `measureLayout.x + measureLayout.width`. 
 
 ---
 
-### Requirement: Note draw pass — numeral, octave dots, accidentals, ties
+### Requirement: Note draw pass — numeral, octave dots, accidentals, articulations
 
 For each note in each part (voice 1 only in M1), the note draw pass SHALL render based on `note.type`:
 
