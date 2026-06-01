@@ -42,14 +42,15 @@ src/
     index.ts                                  — single re-export point; always import from here, never individual files
 
   renderer/
-    layout.ts                                 — Pass 1: computeLayout(), computeDivision(), TickSlot, NoteLayout, LayoutPlan
+    layout.ts                                 — Pass 1: computeLayout(), computeDivision(), TickSlot, NoteLayout, LayoutPlan; also exports numeralCapH(), noteVisualTopY(), OVERLINE_BOTTOM_GAP/STROKE_WIDTH/INTER_GAP
     note-renderer.tsx                         — Pass 2: renderNotes() → SVG elements + MeasureOverlineData[]
-    overline-renderer.tsx                     — Pass 3: renderOverlines() → overline <line> elements + tuplet brackets
-    barline-renderer.tsx                      — Pass 4: renderBarlines() → barlines + bar number boxes
-    header-renderer.tsx                       — Pass 5: renderHeader(), renderFooter(), renderKeyChangeLabels(), renderPartLabels(), formatKeyLabel()
+    overline-renderer.tsx                     — Pass 3: renderOverlines() → overline <line> elements + tuplet brackets + articulationAnchors Map
+    articulation-renderer.tsx                 — Pass 4: renderArticulations() → accent/staccato/fermata above overline anchors
+    barline-renderer.tsx                      — Pass 5: renderBarlines() → barlines (span partTops[first] to rowContentBottom) + bar number boxes
+    header-renderer.tsx                       — Pass 6: renderHeader(), renderFooter(), renderKeyChangeLabels(), renderPartLabels(), formatKeyLabel()
 
   components/editor/
-    ScoreCanvas.tsx                           — assembles all 5 renderer passes; fixed A4 width (794px); useMemo for each pass
+    ScoreCanvas.tsx                           — assembles all 6 renderer passes; fixed A4 width (794px); useMemo for each pass
 
 vite.config.ts                                — @vitejs/plugin-react + @tailwindcss/vite; @ alias → project root
 tsconfig.json                                 — Vite-compatible; "types": ["vite/client"]; paths: @/* → ./*
@@ -90,12 +91,12 @@ components/theme-provider.tsx           — was only used by app/layout.tsx (del
 
 > **Rule for future sessions:** Before deleting orphaned files, confirm with the user. `app/page.tsx` in particular contains the old prototype rendering logic which may be useful as a reference during M2 panel migration.
 
-not-angka-editor-spec-v12.md             — product specification (source of truth)
+not-angka-editor-spec-v13.md             — product specification (source of truth)
 openspec/                                — OpenSpec change management directory
 
 ## Working Principles
 
-- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v12.md`.
+- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v13.md`.
 - **No implementation without spec.** If a feature isn't in the spec, add it as an open question first, discuss with user, then implement.
 - **Code beats archived specs on naming/shape gaps.** When the implementation and an archived capability spec disagree on a field name, field presence, or interface shape, treat the code as SSOT. Archived specs are not always kept in sync with implementation detail changes. Flag the gap in CLAUDE.md rather than silently propagating the stale spec name into new delta specs.
 - **Score canvas is a pure SVG renderer.** It takes props and renders SVG — no internal state for score data.
@@ -112,11 +113,13 @@ openspec/                                — OpenSpec change management director
 - **Canonical data model**: `src/model/` — complete type system, constants, key mapping, validation, demo score.
 - **Demo score**: 15 measures × 2 parts (Soprano + Alto). Exercises all 5 tuplet types, all accidentals, all articulations, all barline types, double-dotted notes, half-note triplets (only legal use of `duration: "half"`), thirtysecond notes, lyric extend on a dot slot, key change to Db at M9.
 - **Layout engine** (`src/renderer/layout.ts`): TickSlot grid, LCM-based `computeDivision()`, row packing with hard-cap + width-overflow triggers, `assertTickAlignment()` smoke test.
-- **Note renderer** (`src/renderer/note-renderer.tsx`): numerals, octave dots, accidental slash lines, dot circles, articulations, tie arcs, `MeasureOverlineData[]` output for next pass.
-- **Overline renderer** (`src/renderer/overline-renderer.tsx`): beat-group formation (Rule 1 beat boundary + Rule 2 tuplets), top-down stacking, primary/secondary overlines, tuplet brackets with numeral.
-- **Barline renderer** (`src/renderer/barline-renderer.tsx`): all 5 barline types, bar number boxes per row.
+- **Note renderer** (`src/renderer/note-renderer.tsx`): numerals, octave dots, accidental slash lines, dot circles, tie arcs, `MeasureOverlineData[]` output for next pass. Articulations are NOT rendered here — deferred to Pass 4.
+- **Overline renderer** (`src/renderer/overline-renderer.tsx`): beat-group formation (Rule 1 beat boundary + Rule 2 tuplets), top-down stacking, primary/secondary overlines, tuplet brackets with numeral. Also returns `articulationAnchors: Map<string, number>` (noteId → top of overline/bracket y).
+- **Articulation renderer** (`src/renderer/articulation-renderer.tsx`): accent `>`, staccato dot, fermata `𝄐` rendered above overline anchors from Pass 3. Separate pass ensures articulations always appear above overlines in SVG DOM order.
+- **Barline renderer** (`src/renderer/barline-renderer.tsx`): all 5 barline types, bar number boxes per row. Barlines span `partTops[firstPartId]` to `rowContentBottom`.
 - **Header renderer** (`src/renderer/header-renderer.tsx`): title/subtitle/composer/lyricist/arranger, key+time+tempo line, footer, inline key change labels using `formatKeyLabel()`.
-- **ScoreCanvas** (`src/components/editor/ScoreCanvas.tsx`): wires all 5 passes with `useMemo`, fixed 794px A4 canvas width (no ResizeObserver), DEV-mode `assertTickAlignment` on every layout.
+- **ScoreCanvas** (`src/components/editor/ScoreCanvas.tsx`): wires all 6 passes with `useMemo`, fixed 794px A4 canvas width (no ResizeObserver), DEV-mode `assertTickAlignment` on every layout.
+- **Dynamic row heights** (`src/renderer/layout.ts`): row height is now computed per-row from actual note content (numeral cap + octave dots + overlines + tuplet bracket + articulations above baseline; descenders + octave dots below). `NoteLayout.topY` and `RowLayout.rowContentBottom` added. `numeralCapH()` and `noteVisualTopY()` are now exported from `layout.ts` for use by all renderer passes.
 
 ### Known limitations in the M1 implementation
 
@@ -142,7 +145,7 @@ These are **not bugs** — they are deliberate simplifications for M1 that M2+ s
 
 10. **Visual renderer refinements** — the five items identified in the post-M1 spot-check (dot slot width, overline endpoints, measure padding, repeat barline spacing, natural accidental position) are **implemented and archived** in `openspec/changes/archive/2026-06-01-renderer-visual-refinements/`.
 
-11. **Articulation render order bug** — articulations currently render inside the note pass (before overlines in SVG DOM order), causing them to appear visually below overlines. `OverlineNoteInfo.topY` also ignores octave dots so overlines can overlap them. Fix is tracked in `openspec/changes/articulation-render-pass/` (spec complete, not yet implemented).
+11. **Articulation render order** — ✅ **Fixed.** Articulations are now rendered in a dedicated Pass 4 (`articulation-renderer.tsx`), after overlines in SVG DOM order. `NoteLayout.topY` (exported from `layout.ts`) accounts for octave dots. Anchors flow from `renderOverlines()` via `articulationAnchors: Map<string, number>`. Archived in `openspec/changes/archive/2026-06-01-articulation-render-pass/`.
 
 ### Past mistakes (for future sessions to avoid)
 

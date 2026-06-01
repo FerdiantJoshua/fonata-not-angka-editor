@@ -8,15 +8,15 @@ context: |
     - Vite 6 + React 19 + TypeScript (Vite migration is complete; Next.js has been removed)
     - Tailwind CSS v4 via @tailwindcss/vite plugin (NOT PostCSS)
     - Radix UI (shadcn/ui convention) for UI components in components/ui/
-    - Custom SVG renderer — src/components/editor/ScoreCanvas.tsx (5-pass pipeline)
+    - Custom SVG renderer — src/components/editor/ScoreCanvas.tsx (6-pass pipeline)
     - pnpm for package management
 
   Architecture:
     - Score canvas is a pure SVG renderer — takes props, outputs SVG, no internal state
     - Canonical data model lives in src/model/ — Score, Part, Measure, Note, etc.
     - src/App.tsx holds score state (useState); Zustand planned for M2+
-    - Definitive model is in not-angka-editor-spec-v12.md
-    - Custom rendering pipeline: layout engine → note renderer → overline renderer → slur/tie renderer → annotation renderer → lyric renderer → cursor overlay
+    - Definitive model is in not-angka-editor-spec-v13.md
+    - Custom rendering pipeline: layout engine → note renderer → overline renderer → articulation renderer → barline renderer → header renderer → (future: slur/tie, annotation, lyric, cursor overlay)
 
   Domain knowledge:
     - Not angka uses numerals 1–7 for scale degrees, 0 for rest
@@ -28,7 +28,7 @@ context: |
     - Key is expressed as "<mode> = <tonic>" (e.g. "Do = C" for major, "La = A" for natural minor); mode is set per score via the TonicMode field ("do", "la", others reserved)
     - SATB choral layout: one voice per row (Mode A), with shared lyrics convention (A carries SA lyrics, B carries TB lyrics)
 
-  Source of truth: not-angka-editor-spec-v12.md
+  Source of truth: not-angka-editor-spec-v13.md
 
 rules:
   proposal:
@@ -38,6 +38,6 @@ rules:
     - Keep proposals under 600 words
   tasks:
     - Each task must be independently implementable
-    - Tasks touching the data model must also update not-angka-editor-spec-v12.md to stay in sync
+    - Tasks touching the data model must also update not-angka-editor-spec-v13.md to stay in sync
     - Tasks touching the renderer must reference the rendering pass they belong to (§4.5)
     - Break tasks into chunks of max 2–3 hours of implementation work

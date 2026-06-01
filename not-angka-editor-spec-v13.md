@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.12  
+**Version:** 0.13  
 **Status:** Draft — under review  
-**Last updated:** 2026-05-10
+**Last updated:** 2026-06-01
 
 ---
 
@@ -834,7 +834,7 @@ The importer treats each `<note>` (or `<rest>`) according to its tuplet membersh
 
 ### 4.5 Rendering Architecture
 
-The M1 renderer is a **pure function component** (`ScoreCanvas`): `(Score, canvasWidth) → SVG`. It executes five passes in order with explicit data contracts:
+The M1 renderer is a **pure function component** (`ScoreCanvas`): `(Score, canvasWidth) → SVG`. It executes six passes in order with explicit data contracts:
 
 ```
 Score + canvasWidth
@@ -846,22 +846,32 @@ LayoutPlan
 ReactElement[] (SVG)  +  MeasureOverlineData[]
                            │
                            ▼ Pass 3: renderOverlines()
-                       ReactElement[] (SVG)
+                       ReactElement[] (SVG)  +  articulationAnchors: Map<string, number>
+                                                          │
+                           LayoutPlan + Score             │
+                                   └────────────────────►▼ Pass 4: renderArticulations()
+                                                      ReactElement[] (SVG)
 
 LayoutPlan + Score
   │
-  ▼ Pass 4: renderBarlines()
+  ▼ Pass 5: renderBarlines()
 ReactElement[] (SVG)
 
 Score + LayoutPlan
   │
-  ▼ Pass 5: renderHeader()
+  ▼ Pass 6: renderHeader()
 ReactElement[] (SVG)
 ```
 
 **Pass 1 — Layout engine**
 
 Computes per-measure **dynamic division**, assigns each note a `tickOffset`, builds `TickSlot[]` per measure, packs measures into rows, computes y-positions for all parts. Output: one shared `LayoutPlan` for all parts.
+
+**Dynamic row height:** Each row's height is computed from the actual note content within it, not from a fixed `voiceRowHeight` constant. For each part in a row, the layout engine scans all notes in every measure of that row and computes:
+- `maxAbove[partId]` — the tallest above-baseline space required by any note in this part for this row (numeral cap + clearance gap + octave dots + overlines + tuplet bracket + articulation symbols).
+- `maxBelow[partId]` — the deepest below-baseline space required (descender clearance + below-octave dots).
+
+The part's note baseline is then `partTops[partId] + maxAbove[partId]`, and the part's allocated height is `maxAbove[partId] + maxBelow[partId]`. Parts are stacked with `displaySettings.lineSpacing` between them. `RowLayout.rowContentBottom` is the bottom of the last part's content area (before the inter-part spacing of the final part). The `voiceRowHeight` display setting is no longer used as a fixed row height — it remains in `ScoreDisplaySettings` for possible future use (e.g., a minimum-height clamp) but the actual row height is always content-driven.
 
 **Dynamic measure division (MusicXML `<divisions>` concept):**
 - The division value = number of ticks per quarter note for a given measure.
@@ -888,13 +898,16 @@ interface LayoutPlan {
   canvasHeight: number
   rows: RowLayout[]
   partOrder: string[]              // visible partIds in render order
+  headerHeight: number             // height reserved for score header
 }
 interface RowLayout {
   rowIndex: number
   y: number                        // absolute SVG y of system row top
-  height: number
-  partTops: Record<string, number> // partId → absolute SVG y of that part's note row top
+  height: number                   // total height including all parts + lyric lines + spacing
+  partTops: Record<string, number> // partId → absolute SVG y of that part's allocated space
   measures: MeasureLayout[]
+  contentX: number                 // absolute SVG x where measures begin (after label + bar-number box)
+  rowContentBottom: number         // absolute SVG y of the bottom of the last part's content (used by barline renderer)
 }
 interface MeasureLayout {
   measureIndex: number
@@ -902,6 +915,20 @@ interface MeasureLayout {
   width: number
   division: number                 // per-measure LCM-computed division
   tickSlots: TickSlot[]
+  noteLayouts: Record<string, NoteLayout>  // noteId → NoteLayout
+}
+interface NoteLayout {
+  noteId: string
+  tickOffset: number
+  x: number         // absolute SVG x (center of numeral/dot)
+  y: number         // absolute SVG y (numeral baseline)
+  topY: number      // absolute SVG y (top of visual content: numeral cap + octave dots)
+  slotX: number     // absolute SVG x (left edge of slot)
+  slotWidth: number
+  partId: string
+  measureIndex: number
+  voice: number
+  overlineCount: number
 }
 interface TickSlot {
   tickOffset: number
@@ -945,7 +972,7 @@ if currentRow non-empty: emit currentRow
 
 **Pass 2 — Note draw**
 
-For each note in each visible part (voice 1 only in M1), renders: numeral `<text>`, octave dots `<circle>`, accidental slash `<line>` or `♮` text, articulation marks. For `type: "dot"`: renders `<circle>` in the dot TickSlot. Also produces `MeasureOverlineData[]` (tickOffset, x, y, width, overlineCount per note) for Pass 3.
+For each note in each visible part (voice 1 only in M1), renders: numeral `<text>`, octave dots `<circle>`, accidental slash `<line>` or `♮` text. For `type: "dot"`: renders `<circle>` in the dot TickSlot. Also produces `MeasureOverlineData[]` (per-note: noteId, tickOffset, x, topY, slotWidth, overlineCount) for Pass 3. Articulations are **not** rendered here — they are deferred to Pass 4.
 
 **Pass 3 — Overline renderer**
 
@@ -955,13 +982,24 @@ Groups notes into beam groups and draws overline `<line>` elements. Uses only pr
 
 **Tuplet overlines always connected:** Tuplet notes form one unbroken beam group regardless of beat boundaries. A septuplet spanning 3 beats has a single primary overline spanning all 7 notes.
 
+In addition to `ReactElement[]`, Pass 3 returns `articulationAnchors: Map<string, number>` — a map from `noteId` to the y-coordinate of the top of that note's overline stack (or tuplet bracket top). This is the anchor point above which Pass 4 places articulation symbols. Notes with no overlines or tuplet bracket fall back to `noteLayout.topY` as their anchor.
+
 See full algorithm spec: `openspec/changes/m1-data-model-renderer/specs/overline-algorithm/spec.md`.
 
-**Pass 4 — Barline renderer**
+**Pass 4 — Articulation renderer**
 
-Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]` to `row.partTops[lastVisiblePartId] + voiceRowHeight`. Includes bar number boxes.
+Consumes `LayoutPlan`, `Score`, and the `articulationAnchors` map from Pass 3. For each note with `articulations.length > 0`, looks up the note's `NoteLayout` from `LayoutPlan` and the overline anchor from `articulationAnchors`. Renders articulation symbols above the anchor point:
+- `accent` → `>` text glyph at `fontSize × 0.9`.
+- `staccato` → small filled circle (r = 2px).
+- `fermata` → `𝄐` text glyph at `fontSize × 1.1`.
 
-**Pass 5 — Header renderer**
+Multiple articulations on the same note stack upward, 14px apart. Rendering articulations in this separate pass (after overlines in SVG DOM order) ensures they always appear visually above overlines — the bug where articulations rendered beneath overlines is fixed by this pass separation.
+
+**Pass 5 — Barline renderer**
+
+Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]` to `row.rowContentBottom`. Includes bar number boxes.
+
+**Pass 6 — Header renderer**
 
 Renders title, subtitle, lyricist, composer+composerLabel, arranger, key+time+tempo line, part labels, inline key change annotations. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.).
 
@@ -970,6 +1008,8 @@ Renders title, subtitle, lyricist, composer+composerLabel, arranger, key+time+te
 - Annotation renderer — dynamics, text, key change labels.
 - Lyric renderer — syllable text below notes.
 - Cursor overlay — selection cursor layer.
+
+These future passes will be inserted between or after the current six passes as needed.
 
 **Hit testing:** each rendered note element tracks its bounding box so mouse clicks can resolve to a specific note / part / measure position.
 
@@ -1134,4 +1174,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.12 —*
+*— End of Specification v0.13 —*
