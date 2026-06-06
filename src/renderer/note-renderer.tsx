@@ -32,6 +32,18 @@ export interface MeasureOverlineData {
   voiceRowHeight: number
 }
 
+// ── Module constants ─────────────────────────────────────────────────────────
+
+const OCTAVE_DOT_RADIUS = 1.25
+const OCTAVE_DOT_SPACING = 2        // px gap between stacked octave dots (beyond diameter)
+const OCTAVE_DOT_GLYPH_GAP = 1.2   // px clearance between numeral cap/baseline and first dot
+const DURATION_DOT_RADIUS = 1.2    // radius of augmentation dot (type:"dot" notes)
+const DURATION_DOT_Y_OFFSET = 2    // px above baseline for augmentation dot center
+const ACCIDENTAL_STROKE_WIDTH = 1.5
+const NATURAL_FONT_SCALE = 0.65    // font size fraction for natural accidental glyph
+const NATURAL_X_GAP = 2            // px between numeral right edge and natural glyph
+const TIE_ARC_BULGE = 6            // px the tie arc dips below the note baseline
+
 // ── Internal helpers ────────────────────────────────────────────────────────
 
 function groupByVoice(notes: Note[]): Map<number, Note[]> {
@@ -77,7 +89,7 @@ function renderAccidental(note: Note, noteLayout: NoteLayout, fontSize: number):
         key={`${note.id}-acc`}
         x1={noteLayout.x - hw} y1={noteLayout.y}
         x2={noteLayout.x + hw} y2={top}
-        stroke="#1a1a1a" strokeWidth={1.5} strokeLinecap="round"
+        stroke="#1a1a1a" strokeWidth={ACCIDENTAL_STROKE_WIDTH} strokeLinecap="round"
       />
     )
   }
@@ -87,7 +99,7 @@ function renderAccidental(note: Note, noteLayout: NoteLayout, fontSize: number):
         key={`${note.id}-acc`}
         x1={noteLayout.x - hw} y1={top}
         x2={noteLayout.x + hw} y2={noteLayout.y}
-        stroke="#1a1a1a" strokeWidth={1.5} strokeLinecap="round"
+        stroke="#1a1a1a" strokeWidth={ACCIDENTAL_STROKE_WIDTH} strokeLinecap="round"
       />
     )
   }
@@ -95,12 +107,12 @@ function renderAccidental(note: Note, noteLayout: NoteLayout, fontSize: number):
   return (
     <text
       key={`${note.id}-acc`}
-      x={noteLayout.x + numeralHalfW(fontSize) + 2}
+      x={noteLayout.x + numeralHalfW(fontSize) + NATURAL_X_GAP}
       y={noteLayout.y}
       textAnchor="start"
       dominantBaseline="auto"
       fontFamily={SCORE_FONT}
-      fontSize={fontSize * 0.65}
+      fontSize={fontSize * NATURAL_FONT_SCALE}
       fill="#1a1a1a"
     >
       ♮
@@ -113,11 +125,11 @@ function renderOctaveDots(note: Note, noteLayout: NoteLayout, fontSize: number):
   if (octave === 0) return []
   const els: React.ReactElement[] = []
   const count = Math.abs(octave)
-  const r = 1.25
-  const step = r * 2 + 2  // vertical distance between stacked dots
+  const r = OCTAVE_DOT_RADIUS
+  const step = r * 2 + OCTAVE_DOT_SPACING  // vertical distance between stacked dots
   // First dot sits just above/below the numeral; additional dots stack further out
-  const baseAboveY = noteLayout.y - numeralCapH(fontSize) - r - 1.2
-  const baseBelowY = noteLayout.y + r + 1.2
+  const baseAboveY = noteLayout.y - numeralCapH(fontSize) - r - OCTAVE_DOT_GLYPH_GAP
+  const baseBelowY = noteLayout.y + r + OCTAVE_DOT_GLYPH_GAP
 
   for (let i = 0; i < count; i++) {
     const cy = octave > 0
@@ -133,8 +145,8 @@ function renderDotNote(note: Note, noteLayout: NoteLayout): React.ReactElement {
     <circle
       key={`${note.id}-dot`}
       cx={noteLayout.x}
-      cy={noteLayout.y - 2}
-      r={1.2}
+      cy={noteLayout.y - DURATION_DOT_Y_OFFSET}
+      r={DURATION_DOT_RADIUS}
       fill="#1a1a1a"
     />
   )
@@ -148,7 +160,7 @@ function renderTieArc(
 ): React.ReactElement {
   const x1 = fromNoteLayout.x + numeralHalfW(fontSize)
   const x2 = toNoteLayout.x - numeralHalfW(fontSize)
-  const y = fromNoteLayout.y + 6  // arc bulges downward
+  const y = fromNoteLayout.y + TIE_ARC_BULGE  // arc bulges downward
   const midX = (x1 + x2) / 2
   const d = `M ${x1} ${fromNoteLayout.y} C ${midX} ${y}, ${midX} ${y}, ${x2} ${toNoteLayout.y}`
   return (

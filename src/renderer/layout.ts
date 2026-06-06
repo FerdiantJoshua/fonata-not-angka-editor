@@ -5,6 +5,8 @@ import {
   MEASURE_LEFT_PAD,
   MEASURE_RIGHT_PAD,
   BAR_NUMBER_BOX_WIDTH,
+  BAR_NUMBER_BOX_HEIGHT_EXTRA,
+  BAR_NUMBER_BOX_TOP_MARGIN,
   OVERLINE_COUNT,
   SCORE_FONT,
 } from "@/src/model"
@@ -107,20 +109,23 @@ export function computeDivision(notes: Note[]): number {
 
 export type MeasureTextFn = (text: string, fontSize: number) => number
 
+const CANVAS_MEASURE_FONT_SCALE = 0.85  // font size fraction for canvas text width measurement
+const CHAR_WIDTH_ESTIMATE_RATIO = 0.55  // fallback char-width estimate as fraction of fontSize
+
 function defaultMeasureText(text: string, fontSize: number): number {
   if (typeof document !== "undefined") {
     try {
       const canvas = document.createElement("canvas")
       const ctx = canvas.getContext("2d")
       if (ctx) {
-        ctx.font = `${Math.round(fontSize * 0.85)}px sans-serif`
+        ctx.font = `${Math.round(fontSize * CANVAS_MEASURE_FONT_SCALE)}px sans-serif`
         return ctx.measureText(text).width
       }
     } catch {
       // fall through to estimate
     }
   }
-  return text.length * fontSize * 0.55
+  return text.length * fontSize * CHAR_WIDTH_ESTIMATE_RATIO
 }
 
 // ── Slot min-width ──────────────────────────────────────────────────────────
@@ -145,9 +150,17 @@ function estimateHeaderHeight(score: Score): number {
 
 // ── Note vertical geometry ────────────────────────────────────────────────────
 
-const NOTE_TOP_CLEARANCE = 4     // px gap between numeral cap and the note's visual top boundary
-const NOTE_BOTTOM_CLEARANCE = 4  // px gap below numeral baseline for descenders and layout comfort
-const OCTAVE_DOT_STEP = 5        // px per additional octave level (stacked dot spacing)
+const NOTE_TOP_CLEARANCE = 4      // px gap between numeral cap and the note's visual top boundary
+const NOTE_BOTTOM_CLEARANCE = 4   // px gap below numeral baseline for descenders and layout comfort
+const OCTAVE_DOT_STEP = 5         // px per additional octave level (stacked dot spacing)
+const OCTAVE_BELOW_EXTRA = 4      // px extra clearance for the sub-baseline octave dot zone
+const MIN_SLOT_WIDTH = 4          // px — tick slots are never narrower than this
+const TUPLET_HEIGHT_ABOVE_OVERLINES = 8   // px — tuplet bracket budget when overlines are present
+const TUPLET_HEIGHT_NO_OVERLINES = 12     // px — tuplet bracket budget when no overlines
+const ARTICULATION_ABOVE_GAP = 2   // px — layout gap above overlines before first articulation
+const ARTICULATION_STEP_H = 8      // px — layout height reserved per articulation symbol
+const LYRIC_LINE_H = 14            // px — height per lyric text line below content
+const LYRIC_BOTTOM_PAD = 8         // px — padding below lyric lines at row bottom
 
 export const OVERLINE_BOTTOM_GAP = 3   // px gap between note-y to the bottom-most overline
 export const OVERLINE_STROKE_WIDTH = 1
@@ -172,9 +185,9 @@ function noteAboveBaselineH(note: Note, fontSize: number): number {
   const olCount = OVERLINE_COUNT[note.duration]
   h += OVERLINE_BOTTOM_GAP + olCount * (OVERLINE_STROKE_WIDTH + OVERLINE_INTER_GAP)
   // Tuplet bracket + bracket numeral text above overlines (or above topY if no overlines)
-  if (note.tuplet !== null) h += olCount > 0 ? 8 : 12
+  if (note.tuplet !== null) h += olCount > 0 ? TUPLET_HEIGHT_ABOVE_OVERLINES : TUPLET_HEIGHT_NO_OVERLINES
   // Articulation symbols above the overline/bracket anchor
-  if (note.articulations.length > 0) h += 2 + note.articulations.length * 8
+  if (note.articulations.length > 0) h += ARTICULATION_ABOVE_GAP + note.articulations.length * ARTICULATION_STEP_H
   return h
 }
 
@@ -182,7 +195,7 @@ function noteAboveBaselineH(note: Note, fontSize: number): number {
 function noteBelowBaselineH(note: Note, fontSize: number): number {
   const octave = note.octave ?? 0
   let h = (fontSize - numeralCapH(fontSize)) + NOTE_BOTTOM_CLEARANCE
-  if (octave < 0) h += 4 + (-octave - 1) * OCTAVE_DOT_STEP  // octave dots below
+  if (octave < 0) h += OCTAVE_BELOW_EXTRA + (-octave - 1) * OCTAVE_DOT_STEP  // octave dots below
   return h
 }
 
@@ -202,7 +215,7 @@ export function computeLayout(
   const syllableWidthCache = new Map<string, number>()
   function getSyllableWidth(text: string): number {
     if (!syllableWidthCache.has(text)) {
-      syllableWidthCache.set(text, measureText(text, displaySettings.fontSize * 0.85))
+      syllableWidthCache.set(text, measureText(text, displaySettings.fontSize * CANVAS_MEASURE_FONT_SCALE))
     }
     return syllableWidthCache.get(text)!
   }
@@ -312,7 +325,7 @@ export function computeLayout(
         minW = Math.max(minW, slotMinWidth(note, displaySettings.fontSize))
       }
       const lyricW = lyricWidthAtTick.get(tick) ?? 0
-      const slotW = Math.max(minW, lyricW, 4)  // never narrower than 4px
+      const slotW = Math.max(minW, lyricW, MIN_SLOT_WIDTH)
       tickSlots.push({ tickOffset: tick, x: relX, width: slotW })
       relX += slotW
     }
@@ -400,7 +413,7 @@ export function computeLayout(
       // Save the natural value first so barlineTop can exclude the extra padding.
       if (part.id === partOrder[0]) {
         firstPartNaturalAbove = aboveH
-        const barNumBoxBottom = displaySettings.fontSize + 4 + 2  // boxH + boxTopMargin
+        const barNumBoxBottom = displaySettings.fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA + BAR_NUMBER_BOX_TOP_MARGIN
         const minAboveForBox = barNumBoxBottom + numeralCapH(displaySettings.fontSize) + NOTE_TOP_CLEARANCE
         aboveH = Math.max(aboveH, minAboveForBox)
       }
@@ -425,7 +438,7 @@ export function computeLayout(
       ? (partTops[firstPartId] ?? rowY) + ((maxAbove[firstPartId] ?? 0) - firstPartNaturalAbove)
       : rowY
 
-    const thisRowH = rowContentBottom - rowY + maxLyricLines * 14 + 8  // + lyrics + bottom pad
+    const thisRowH = rowContentBottom - rowY + maxLyricLines * LYRIC_LINE_H + LYRIC_BOTTOM_PAD
 
     // Build MeasureLayouts with absolute x and note positions
     const measureLayouts: MeasureLayout[] = []

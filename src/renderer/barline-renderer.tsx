@@ -1,6 +1,20 @@
 import type { Score } from "@/src/model"
-import { BAR_NUMBER_BOX_WIDTH, SCORE_FONT } from "@/src/model"
+import { BAR_NUMBER_BOX_WIDTH, BAR_NUMBER_BOX_HEIGHT_EXTRA, BAR_NUMBER_BOX_TOP_MARGIN, SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, MeasureLayout, RowLayout } from "./layout"
+
+// ── Module constants ─────────────────────────────────────────────────────────
+
+const DOUBLE_BAR_GAP = 2             // px between the two lines of a double barline
+const FINAL_BAR_THIN_OFFSET = 4      // px left offset of the thin line from barline x
+const FINAL_BAR_THICK_WIDTH = 3
+const REPEAT_BAR_STROKE_WIDTH = 1.5
+const REPEAT_DOT_OFFSET_X = 5       // px dots sit away from the repeat barline
+const REPEAT_DOT_OFFSET_Y = 4       // px dots offset above/below the barline midpoint
+const REPEAT_DOT_RADIUS = 1.5
+const BAR_NUM_BOX_INNER_SHRINK = 2  // px narrower than BAR_NUMBER_BOX_WIDTH (visual margin)
+const BAR_NUM_BOX_STROKE = 0.5
+const BAR_NUM_TEXT_Y_NUDGE = 1      // px vertical nudge for bar number text centering
+const BAR_NUM_FONT_SCALE = 0.65
 
 function rowTop(row: RowLayout): number {
   return row.barlineTop
@@ -30,7 +44,7 @@ function drawBarline(
 
     case "double":
       els.push(
-        <line key={`${key}-a`} x1={x - 2} y1={y1} x2={x - 2} y2={y2}
+        <line key={`${key}-a`} x1={x - DOUBLE_BAR_GAP} y1={y1} x2={x - DOUBLE_BAR_GAP} y2={y2}
           stroke="#1a1a1a" strokeWidth={1} />,
         <line key={`${key}-b`} x1={x} y1={y1} x2={x} y2={y2}
           stroke="#1a1a1a" strokeWidth={1} />
@@ -39,10 +53,10 @@ function drawBarline(
 
     case "final":
       els.push(
-        <line key={`${key}-thin`} x1={x - 4} y1={y1} x2={x - 4} y2={y2}
+        <line key={`${key}-thin`} x1={x - FINAL_BAR_THIN_OFFSET} y1={y1} x2={x - FINAL_BAR_THIN_OFFSET} y2={y2}
           stroke="#1a1a1a" strokeWidth={1} />,
         <line key={`${key}-thick`} x1={x} y1={y1} x2={x} y2={y2}
-          stroke="#1a1a1a" strokeWidth={3} />
+          stroke="#1a1a1a" strokeWidth={FINAL_BAR_THICK_WIDTH} />
       )
       break
 
@@ -50,19 +64,19 @@ function drawBarline(
       // thick | . .
       els.push(
         <line key={`${key}-thick`} x1={x} y1={y1} x2={x} y2={y2}
-          stroke="#1a1a1a" strokeWidth={1.5} />,
-        <circle key={`${key}-d1`} cx={x + 5} cy={mid - 4} r={1.5} fill="#1a1a1a" />,
-        <circle key={`${key}-d2`} cx={x + 5} cy={mid + 4} r={1.5} fill="#1a1a1a" />
+          stroke="#1a1a1a" strokeWidth={REPEAT_BAR_STROKE_WIDTH} />,
+        <circle key={`${key}-d1`} cx={x + REPEAT_DOT_OFFSET_X} cy={mid - REPEAT_DOT_OFFSET_Y} r={REPEAT_DOT_RADIUS} fill="#1a1a1a" />,
+        <circle key={`${key}-d2`} cx={x + REPEAT_DOT_OFFSET_X} cy={mid + REPEAT_DOT_OFFSET_Y} r={REPEAT_DOT_RADIUS} fill="#1a1a1a" />
       )
       break
 
     case "repeatClose":
       // . . |thick
       els.push(
-        <circle key={`${key}-d1`} cx={x - 5} cy={mid - 4} r={1.5} fill="#1a1a1a" />,
-        <circle key={`${key}-d2`} cx={x - 5} cy={mid + 4} r={1.5} fill="#1a1a1a" />,
+        <circle key={`${key}-d1`} cx={x - REPEAT_DOT_OFFSET_X} cy={mid - REPEAT_DOT_OFFSET_Y} r={REPEAT_DOT_RADIUS} fill="#1a1a1a" />,
+        <circle key={`${key}-d2`} cx={x - REPEAT_DOT_OFFSET_X} cy={mid + REPEAT_DOT_OFFSET_Y} r={REPEAT_DOT_RADIUS} fill="#1a1a1a" />,
         <line key={`${key}-thick`} x1={x} y1={y1} x2={x} y2={y2}
-          stroke="#1a1a1a" strokeWidth={1.5} />
+          stroke="#1a1a1a" strokeWidth={REPEAT_BAR_STROKE_WIDTH} />
       )
       break
 
@@ -84,23 +98,23 @@ function drawBarNumberBox(
 ): React.ReactElement[] {
   const barNum = firstMeasure.measureIndex + 1
   const boxX = row.contentX - BAR_NUMBER_BOX_WIDTH
-  const boxY = row.y + 2
-  const boxW = BAR_NUMBER_BOX_WIDTH - 2
-  const boxH = ds.fontSize + 4
+  const boxY = row.y + BAR_NUMBER_BOX_TOP_MARGIN
+  const boxW = BAR_NUMBER_BOX_WIDTH - BAR_NUM_BOX_INNER_SHRINK
+  const boxH = ds.fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA
 
   return [
     <rect
       key={`${key}-rect`}
       x={boxX} y={boxY}
       width={boxW} height={boxH}
-      fill="none" stroke="#1a1a1a" strokeWidth={0.5}
+      fill="none" stroke="#1a1a1a" strokeWidth={BAR_NUM_BOX_STROKE}
     />,
     <text
       key={`${key}-num`}
-      x={boxX + boxW / 2} y={boxY + boxH / 2 + 1}
+      x={boxX + boxW / 2} y={boxY + boxH / 2 + BAR_NUM_TEXT_Y_NUDGE}
       textAnchor="middle" dominantBaseline="middle"
       fontFamily={SCORE_FONT}
-      fontSize={ds.fontSize * 0.65}
+      fontSize={ds.fontSize * BAR_NUM_FONT_SCALE}
       fill="#1a1a1a"
     >
       {barNum}

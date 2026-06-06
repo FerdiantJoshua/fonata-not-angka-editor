@@ -30,6 +30,8 @@ export const BASE_NOTE_WIDTH = 20    // px — minimum slot width for a note/res
 export const MEASURE_LEFT_PAD = 10  // px — space before first note in a measure
 export const MEASURE_RIGHT_PAD = 8  // px — space after last note in a measure
 export const BAR_NUMBER_BOX_WIDTH = 28  // px — width of the bar number box at start of each row
+export const BAR_NUMBER_BOX_HEIGHT_EXTRA = 4   // px — bar number box height = fontSize + this
+export const BAR_NUMBER_BOX_TOP_MARGIN = 2     // px — gap from row top to bar number box top
 
 // Score font — CSS variable so it can be swapped during development
 export const SCORE_FONT = "'EB Garamond', 'Libre Baskerville', 'Cambria', serif"

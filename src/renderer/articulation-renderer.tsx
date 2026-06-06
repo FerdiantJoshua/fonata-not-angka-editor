@@ -3,6 +3,15 @@ import { SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, NoteLayout } from "./layout"
 import { numeralCapH } from "./layout"
 
+// ── Module constants ─────────────────────────────────────────────────────────
+
+const ARTICULATION_ANCHOR_GAP = 2   // px above overline anchor before the first articulation
+const ACCENT_FONT_SCALE = 0.9       // font size fraction for accent (>)
+const FERMATA_FONT_SCALE = 1.1      // font size fraction for fermata (𝄐)
+const STACCATO_Y_OFFSET = 2        // additional px above artY for staccato dot center
+const STACCATO_RADIUS = 2
+const ARTICULATION_STEP = 14       // px vertical step between stacked articulations
+
 export function renderArticulations(
   plan: LayoutPlan,
   score: Score,
@@ -27,7 +36,7 @@ export function renderArticulations(
         const noteLayout = allNoteLayouts.get(note.id)
         if (!noteLayout) continue
         const anchor = articulationAnchors.get(note.id) ?? noteLayout.y - numeralCapH(fontSize)
-        let artY = anchor - 2
+        let artY = anchor - ARTICULATION_ANCHOR_GAP
 
         for (const art of note.articulations) {
           if (art === "accent") {
@@ -36,7 +45,7 @@ export function renderArticulations(
                 key={`${note.id}-art-accent`}
                 x={noteLayout.x} y={artY}
                 textAnchor="middle" dominantBaseline="auto"
-                fontFamily={SCORE_FONT} fontSize={fontSize * 0.9}
+                fontFamily={SCORE_FONT} fontSize={fontSize * ACCENT_FONT_SCALE}
                 fill="#1a1a1a"
               >
                 &gt;
@@ -46,8 +55,8 @@ export function renderArticulations(
             elements.push(
               <circle
                 key={`${note.id}-art-stac`}
-                cx={noteLayout.x} cy={artY - 2}
-                r={2} fill="#1a1a1a"
+                cx={noteLayout.x} cy={artY - STACCATO_Y_OFFSET}
+                r={STACCATO_RADIUS} fill="#1a1a1a"
               />
             )
           } else if (art === "fermata") {
@@ -56,14 +65,14 @@ export function renderArticulations(
                 key={`${note.id}-art-ferm`}
                 x={noteLayout.x} y={artY}
                 textAnchor="middle" dominantBaseline="auto"
-                fontFamily={SCORE_FONT} fontSize={fontSize * 1.1}
+                fontFamily={SCORE_FONT} fontSize={fontSize * FERMATA_FONT_SCALE}
                 fill="#1a1a1a"
               >
                 𝄐
               </text>
             )
           }
-          artY -= 14
+          artY -= ARTICULATION_STEP
         }
       }
     }

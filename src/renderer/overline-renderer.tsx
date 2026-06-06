@@ -2,6 +2,13 @@ import { SCORE_FONT } from "@/src/model"
 import type { MeasureOverlineData, OverlineNoteInfo } from "./note-renderer"
 import { OVERLINE_BOTTOM_GAP, OVERLINE_INTER_GAP, OVERLINE_STROKE_WIDTH } from "./layout";
 
+// ── Module constants ─────────────────────────────────────────────────────────
+
+const TUPLET_BRACKET_OVERLINE_GAP = 4  // px the bracket sits above the primary overline
+const TUPLET_BRACKET_DESCENDER_H = 5   // px the bracket descenders extend downward
+const TUPLET_NUMERAL_FONT_SIZE = 9     // px font size for the tuplet ratio numeral
+const TUPLET_NUMERAL_Y_GAP = 2         // px gap between bracket line and numeral baseline
+
 function levelY(groupTopY: number, level: number, maxLevel: number): number {
   return groupTopY - OVERLINE_BOTTOM_GAP - (maxLevel - level) * (OVERLINE_STROKE_WIDTH + OVERLINE_INTER_GAP)
 }
@@ -139,13 +146,12 @@ function renderTupletBracket(
 
   // Bracket y is above the primary overline
   const baseY = maxLevel > 0
-    ? levelY(groupTopY, 1, maxLevel) - 4
-    : groupTopY - OVERLINE_BOTTOM_GAP - 4
+    ? levelY(groupTopY, 1, maxLevel) - TUPLET_BRACKET_OVERLINE_GAP
+    : groupTopY - OVERLINE_BOTTOM_GAP - TUPLET_BRACKET_OVERLINE_GAP
   for (const note of group) articulationAnchors.set(note.noteId, baseY)
 
   const x1 = group[0].x
   const x2 = group[group.length - 1].x
-  const descenderH = 5
   const numeral = String(group[0].tuplet!.ratio.actual)
 
   // Horizontal line
@@ -162,7 +168,7 @@ function renderTupletBracket(
     <line
       key={`${key}-brk-l`}
       x1={x1} y1={baseY}
-      x2={x1} y2={baseY + descenderH}
+      x2={x1} y2={baseY + TUPLET_BRACKET_DESCENDER_H}
       stroke="#1a1a1a" strokeWidth={1}
     />
   )
@@ -171,7 +177,7 @@ function renderTupletBracket(
     <line
       key={`${key}-brk-r`}
       x1={x2} y1={baseY}
-      x2={x2} y2={baseY + descenderH}
+      x2={x2} y2={baseY + TUPLET_BRACKET_DESCENDER_H}
       stroke="#1a1a1a" strokeWidth={1}
     />
   )
@@ -180,11 +186,11 @@ function renderTupletBracket(
     <text
       key={`${key}-brk-n`}
       x={(x1 + x2) / 2}
-      y={baseY - 2}
+      y={baseY - TUPLET_NUMERAL_Y_GAP}
       textAnchor="middle"
       dominantBaseline="auto"
       fontFamily={SCORE_FONT}
-      fontSize={9}
+      fontSize={TUPLET_NUMERAL_FONT_SIZE}
       fill="#1a1a1a"
     >
       {numeral}
