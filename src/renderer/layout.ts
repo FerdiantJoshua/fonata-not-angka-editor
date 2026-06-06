@@ -45,7 +45,8 @@ export interface RowLayout {
   y: number              // absolute SVG y (top of row)
   height: number         // total height including all parts + lyric lines + spacing
   measures: MeasureLayout[]
-  partTops: Record<string, number>   // partId → absolute SVG y (top of part's allocated space)
+  partTops: Record<string, number>      // partId → absolute SVG y (top of part's allocated space)
+  partBaselines: Record<string, number> // partId → absolute SVG y of the numeral baseline
   contentX: number       // absolute SVG x where measures begin (after label + bar-number box)
   rowContentBottom: number  // absolute SVG y of the bottom of the last part's content (for barlines)
 }
@@ -399,9 +400,11 @@ export function computeLayout(
 
     // Position each part: partTop → baseline → bottom of part content
     const partTops: Record<string, number> = {}
+    const partBaselines: Record<string, number> = {}
     let partY = rowY
     for (const part of visibleParts) {
       partTops[part.id] = partY
+      partBaselines[part.id] = partY + maxAbove[part.id]
       partY += maxAbove[part.id] + maxBelow[part.id] + displaySettings.lineSpacing
     }
     const rowContentBottom = partY - displaySettings.lineSpacing  // drop the last inter-part gap
@@ -469,6 +472,7 @@ export function computeLayout(
       height: thisRowH,
       measures: measureLayouts,
       partTops,
+      partBaselines,
       contentX,
       rowContentBottom,
     })

@@ -14,9 +14,14 @@ export function renderPartLabels(plan: LayoutPlan, score: Score): React.ReactEle
     for (const partId of plan.partOrder) {
       const part = score.parts.find((p) => p.id === partId)
       if (!part?.name) continue
+      
       const partTop = row.partTops[partId]
       if (partTop === undefined) continue
-      const cy = partTop + ds.voiceRowHeight / 2
+
+      let cy = partTop + ds.voiceRowHeight / 2
+      if (row.partBaselines[partId]) {
+        cy = row.partBaselines[partId] - ds.fontSize / 4
+      }
 
       elements.push(
         <text
@@ -154,19 +159,19 @@ export function renderHeader(score: Score, canvasWidth: number): React.ReactElem
     )
   }
 
-  // Key / Time / Tempo line (centered)
+  // Key / Time / Tempo line (left)
   y += fs * 0.9 + 6
   const keyLabel = formatKeyLabel(score.keySignature, score.tonicMode)
   const timeSig = `${score.timeSignature.numerator}/${score.timeSignature.denominator}`
   const tempoStr = score.tempo.label
     ? `♩= ${score.tempo.bpm} ${score.tempo.label}`
     : `♩= ${score.tempo.bpm}`
-  const infoLine = `${keyLabel}   ${timeSig}   ${tempoStr}`
+  const infoLine = `${keyLabel}  |  ${timeSig}  |  ${tempoStr}`
   elements.push(
     <text
       key="hdr-info"
-      x={centerX} y={y}
-      textAnchor="middle" dominantBaseline="auto"
+      x={marginL} y={y}
+      textAnchor="start" dominantBaseline="auto"
       fontFamily={SCORE_FONT}
       fontSize={fs * 0.9}
       fill="#1a1a1a"
@@ -188,7 +193,7 @@ export function renderFooter(score: Score, canvasWidth: number, canvasHeight: nu
     <text
       key="footer"
       x={canvasWidth / 2}
-      y={canvasHeight - ds.margins.bottom - 2}
+      y={canvasHeight - ds.margins.bottom + 12}
       textAnchor="middle" dominantBaseline="auto"
       fontFamily={SCORE_FONT}
       fontSize={fs * 0.75}
