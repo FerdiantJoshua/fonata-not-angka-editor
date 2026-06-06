@@ -47,6 +47,7 @@ export interface RowLayout {
   measures: MeasureLayout[]
   partTops: Record<string, number>      // partId → absolute SVG y (top of part's allocated space)
   partBaselines: Record<string, number> // partId → absolute SVG y of the numeral baseline
+  barlineTop: number     // absolute SVG y where barlines start (below bar-number-box padding, above first-part note content)
   contentX: number       // absolute SVG x where measures begin (after label + bar-number box)
   rowContentBottom: number  // absolute SVG y of the bottom of the last part's content (for barlines)
 }
@@ -383,6 +384,7 @@ export function computeLayout(
     // The tallest note in a part (across all measures) drives that part's allocated space.
     const maxAbove: Record<string, number> = {}
     const maxBelow: Record<string, number> = {}
+    let firstPartNaturalAbove = numeralCapH(displaySettings.fontSize) + NOTE_TOP_CLEARANCE
     for (const part of visibleParts) {
       let aboveH = numeralCapH(displaySettings.fontSize) + NOTE_TOP_CLEARANCE
       let belowH = (displaySettings.fontSize - numeralCapH(displaySettings.fontSize)) + NOTE_BOTTOM_CLEARANCE
@@ -393,6 +395,14 @@ export function computeLayout(
           aboveH = Math.max(aboveH, noteAboveBaselineH(note, displaySettings.fontSize))
           belowH = Math.max(belowH, noteBelowBaselineH(note, displaySettings.fontSize))
         }
+      }
+      // First part: reserve space so the bar number box sits above note visual content.
+      // Save the natural value first so barlineTop can exclude the extra padding.
+      if (part.id === partOrder[0]) {
+        firstPartNaturalAbove = aboveH
+        const barNumBoxBottom = displaySettings.fontSize + 4 + 2  // boxH + boxTopMargin
+        const minAboveForBox = barNumBoxBottom + numeralCapH(displaySettings.fontSize) + NOTE_TOP_CLEARANCE
+        aboveH = Math.max(aboveH, minAboveForBox)
       }
       maxAbove[part.id] = aboveH
       maxBelow[part.id] = belowH
@@ -408,6 +418,12 @@ export function computeLayout(
       partY += maxAbove[part.id] + maxBelow[part.id] + displaySettings.lineSpacing
     }
     const rowContentBottom = partY - displaySettings.lineSpacing  // drop the last inter-part gap
+
+    // Barlines start where the first part's note content begins, excluding bar-number-box padding.
+    const firstPartId = partOrder[0]
+    const barlineTop = firstPartId !== undefined
+      ? (partTops[firstPartId] ?? rowY) + ((maxAbove[firstPartId] ?? 0) - firstPartNaturalAbove)
+      : rowY
 
     const thisRowH = rowContentBottom - rowY + maxLyricLines * 14 + 8  // + lyrics + bottom pad
 
@@ -473,6 +489,7 @@ export function computeLayout(
       measures: measureLayouts,
       partTops,
       partBaselines,
+      barlineTop,
       contentX,
       rowContentBottom,
     })

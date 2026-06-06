@@ -2,9 +2,8 @@ import type { Score } from "@/src/model"
 import { BAR_NUMBER_BOX_WIDTH, SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, MeasureLayout, RowLayout } from "./layout"
 
-function rowTop(row: RowLayout, partOrder: string[]): number {
-  const firstPartId = partOrder[0]
-  return firstPartId !== undefined ? (row.partTops[firstPartId] ?? row.y) : row.y
+function rowTop(row: RowLayout): number {
+  return row.barlineTop
 }
 
 function rowBottom(row: RowLayout): number {
@@ -112,10 +111,9 @@ function drawBarNumberBox(
 export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactElement[] {
   const elements: React.ReactElement[] = []
   const ds = score.displaySettings
-  const partOrder = plan.partOrder
 
   for (const row of plan.rows) {
-    const y1 = rowTop(row, partOrder)
+    const y1 = rowTop(row)
     const y2 = rowBottom(row)
 
     // Bar number box at start of row
