@@ -141,8 +141,9 @@ function slotMinWidth(note: Note, fontSize: number): number {
 
 function estimateHeaderHeight(score: Score): number {
   const fs = score.displaySettings.fontSize
-  let h = fs * 2.2 + 12   // title
+  let h = fs * 2.2 + 12   // HEADER_INITIAL_Y_PAD + title text + gap
   if (score.subtitle) h += fs * 1.4 + 6
+  if (score.lyricist || score.composer || score.arranger) h += fs * 0.9  // attr line + gaps
   h += fs * 1.2 + 8        // key/time/tempo line
   h += 10                  // gap before first row
   return Math.ceil(h)
