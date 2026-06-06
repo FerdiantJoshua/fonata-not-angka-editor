@@ -91,12 +91,12 @@ components/theme-provider.tsx           — was only used by app/layout.tsx (del
 
 > **Rule for future sessions:** Before deleting orphaned files, confirm with the user. `app/page.tsx` in particular contains the old prototype rendering logic which may be useful as a reference during M2 panel migration.
 
-not-angka-editor-spec-v13.md             — product specification (source of truth)
+not-angka-editor-spec-v14.md             — product specification (source of truth)
 openspec/                                — OpenSpec change management directory
 
 ## Working Principles
 
-- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v13.md`.
+- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v14.md`.
 - **No implementation without spec.** If a feature isn't in the spec, add it as an open question first, discuss with user, then implement.
 - **Code beats archived specs on naming/shape gaps.** When the implementation and an archived capability spec disagree on a field name, field presence, or interface shape, treat the code as SSOT. Archived specs are not always kept in sync with implementation detail changes. Flag the gap in CLAUDE.md rather than silently propagating the stale spec name into new delta specs.
 - **Score canvas is a pure SVG renderer.** It takes props and renders SVG — no internal state for score data.

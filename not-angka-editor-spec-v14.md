@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.13  
+**Version:** 0.14  
 **Status:** Draft — under review  
-**Last updated:** 2026-06-01
+**Last updated:** 2026-06-06
 
 ---
 
@@ -200,11 +200,15 @@ When creating a new score, a setup panel collects:
 | Number of voices | 1–5. Voice names editable (defaults: S, A, T, B, Dsc.) |
 | Initial bar count | Number of measures to create. Freely adjustable after setup. |
 
+> **Measure pre-population:** Every newly created measure — whether at score setup or via Ctrl+Enter — is automatically pre-populated with rests to fill the time signature. The rests use the denominator of the time signature as the unit: a 4/4 measure starts as `[0q, 0q, 0q, 0q]`, a 3/4 measure as `[0q, 0q, 0q]`, a 6/8 measure as `[0e, 0e, 0e, 0e, 0e, 0e]`. General rule: `numerator` rests each of duration `1/denominator`. This ensures the cursor always lands on a real element and the measure always has a defined structure from the moment it is created.
+
 ### 3.2 Note Input — Philosophy
 
 Note input is keyboard-first. A **cursor** (highlighted cell) shows the active input position. **Duration mode is sticky** — once a duration is selected, all subsequent notes use that duration until changed. This matches the feel of handwriting: decide the rhythm mode, then write the pitches.
 
 > The currently active duration is **always visible** in the toolbar as a highlighted button. The user should never be unsure what duration they are entering.
+
+**Note entry is a replace operation.** Because measures are always pre-populated with rests (see §3.1), pressing a pitch key replaces the rest at the cursor with a note. If the typed duration is shorter than the existing rest, the remainder is automatically filled with rests (see §3.4.1). If the typed duration is longer than the existing rest, the editor consumes subsequent rests greedily (see §3.4.1). The cursor always advances to the next position after a successful entry.
 
 ### 3.3 Keyboard Shortcuts — Pitch
 
@@ -219,7 +223,7 @@ Note input is keyboard-first. A **cursor** (highlighted cell) shows the active i
 | `Shift+S` | Toggle sharp on selected note |
 | `Shift+F` | Toggle flat on selected note |
 | `N` | Toggle natural (remove accidental) |
-| `Delete` / `Backspace` | Delete note at cursor, replace with rest |
+| `Delete` / `Backspace` | Replace the note at cursor with a rest of the same duration. If the element is a `type:"dot"` note, it is replaced with a `type:"rest"` of the same duration. The cursor does not advance — it stays on the newly placed rest. |
 
 ### 3.4 Keyboard Shortcuts — Duration
 
@@ -237,6 +241,37 @@ Duration shortcuts use a **sequential layout**: `Shift+1` through `Shift+6` map 
 | `Shift+6` | 32nd | Inserts a single `note` with `duration: "thirtysecond"`. | Inserts a single `rest` with `duration: "thirtysecond"`. |
 | `.` (period) | (acts on the current duration mode) | Inserts a single `type: "dot"` Note with the currently-active duration *normalized to the data-model's allowed values for non-tuplet notes* (i.e., if the active mode is Whole or Half, the dot's `duration` is `quarter`). The dot is placed immediately after the current note. Invalid positions: at position 0 of a measure (no preceding note), or immediately after a rest. **Dot-after-dot is allowed** — required to represent double-dotted notes (e.g., a double-dotted quarter is `[note quarter, dot eighth, dot sixteenth]`) and to represent half/whole musical durations as quarter-with-quarter-dots runs (see §2.2). | (n/a — `.` after a rest is rejected) |
 | `-` (minus) | (acts on the selected note) | Toggle tie — creates curved arc to next note | (n/a) |
+
+#### 3.4.1 Note Entry Model — Replace with Remainder Fill
+
+Because every measure is pre-populated with rests (see §3.1), pressing a pitch or rest key always replaces an existing element at the cursor. The replacement rules depend on the relationship between the typed note's duration and the duration of the rest being replaced.
+
+**Case 1 — Typed duration equals rest duration:** Simple 1:1 replace. The rest becomes a note of the same duration. Cursor advances by one position.
+
+**Case 2 — Typed duration shorter than rest duration:** The rest is replaced by `[note_d, remainder_rests]`. The remainder is filled with rests using a greedy algorithm: at each step, insert the largest standard rest duration (whole→half→quarter→eighth→sixteenth→thirtysecond) that fits within the remaining ticks. Cursor advances to one past the newly inserted note (onto the first remainder rest).
+
+Example (4/4 measure, active duration = eighth):
+```
+Before:  [0q,  0q,  0q,  0q]     (cursor at index 0)
+Type 4:  [4e, 0e,  0q,  0q,  0q] (cursor at index 1)
+          ↑    ↑
+          new  remainder (1 eighth rest)
+```
+
+**Case 3 — Typed duration longer than rest at cursor:** The editor consumes subsequent consecutive rests greedily until it has accumulated enough ticks to fit the new note. Only rests may be consumed — the editor stops at the first non-rest note and does not overwrite it.
+- If the measure has enough consecutive rests after the cursor: replace that span with `[note_d, remainder_rests]` (remainder fills any leftover ticks).
+- If there are not enough rests in the current measure: continue consuming from subsequent measures. If the current measure is the last measure in the part, a new measure is automatically appended (pre-populated with rests as per §3.1) and consumption continues into it.
+- If even after the new measure there are still not enough ticks (because the note is wider than a full measure), the entry is rejected with a validation warning — the user must clear space manually.
+
+Example (4/4 measure, active duration = quarter, cursor at an eighth rest):
+```
+Before:  [4e, 0e,  0q, 0q]   (cursor at index 1, a 0e)
+Type 3:  [4e, 3q,  0e, 0q]   (3q consumes 0e and half of 0q; remainder 0e fills the gap)
+```
+
+**Case 4 — Whole/Half expansion (§3.4 table) and remainder fill:** When `Shift+1` (Whole) or `Shift+2` (Half) is active, the editor first computes the expanded sequence (`[note_q, dot_q, dot_q, dot_q]` for whole; `[note_q, dot_q]` for half) and then applies the greedy consume rule to fit that sequence starting from the cursor position. The expanded elements consume as many rest-slots as needed, following the same rules as Case 3.
+
+**Dot-note entry (`.`):** The `.` key inserts a `type:"dot"` Note immediately after the cursor note. The cursor must be on an existing non-rest note; pressing `.` when the cursor is on a rest is rejected. Dot entry does not use the replace/consume model — it is an insertion that pushes the remaining note sequence right, which may cause the measure to overflow (validation flag). See §3.4 for the dot key spec.
 
 **Tuplet input flow.** Per §3.5, tuplet creation is selection-first: the user enters notes at nominal duration, selects them, then applies the tuplet modifier with `Ctrl+2`–`Ctrl+7`. The expansion behavior described in the table above runs during the *initial entry* phase — i.e., expansion applies even when the user later intends to tuplet-ize. To enter a half-note triplet (3 half-notes in the time of 2):
 
@@ -296,17 +331,17 @@ To **remove** a slur: select any note within it and press `Ctrl+Shift+S` again (
 | `Shift+Tab` | Move cursor to first note of previous measure |
 | `Ctrl+Z` | Undo |
 | `Ctrl+Shift+Z` / `Ctrl+Y` | Redo |
-| `Ctrl+C` / `V` / `X` | Copy / paste / cut selected notes |
-| `Shift+←` / `→` | Extend selection left/right |
-| `Ctrl+A` | Select all notes in current voice |
-| `Ctrl+D` | Duplicate current measure |
+| `Ctrl+C` / `V` / `X` | Copy / paste / cut selected notes — **M7** |
+| `Shift+←` / `→` | Extend selection left/right — **M7** |
+| `Ctrl+A` | Select all notes in current voice — **M7** |
+| `Ctrl+D` | Duplicate current measure — **M7** |
 | `Ctrl+Enter` | Insert new measure after cursor |
 | `Ctrl+Backspace` | Delete current measure (confirmation if not empty) |
-| `Ctrl+Shift+Enter` | Force line break before current measure |
-| `Ctrl+L` | Enter lyrics input mode for current note |
+| `Ctrl+Shift+Enter` | Force line break before current measure — **M7** |
+| `Ctrl+L` | Enter lyrics input mode for current note — **M4** |
 | `Escape` | Exit note input mode → selection mode |
 | `Enter` / `I` | Enter note input mode from selection mode |
-| `Space` | Play / pause (when not in note input or lyrics mode) |
+| `Space` | Play / pause — v2; in v1 the key is consumed (prevents page scroll) but does nothing |
 | `?` | Show keyboard shortcut reference overlay |
 
 ### 3.9 Toolbar — Visual State
@@ -325,8 +360,8 @@ A row of **clickable square buttons** for each duration. The active duration is 
 | Eighth | `♪` or `8` |
 | Sixteenth | `𝅘𝅥𝅯` or `16` |
 | 32nd | `32` |
-| Dot modifier | `•` — toggles dotted |
-| Tie modifier | `⌢` — toggles tie |
+| Dot modifier | `•` — one-shot action: inserts a `type:"dot"` Note with the currently-active duration immediately after the cursor note. Equivalent to pressing `.`. Not a sticky toggle. |
+| Tie modifier | `⌢` — toggles `tied` on the note at cursor. Equivalent to pressing `-`. The button's active/highlighted state reflects the *current note's* `tied` property, not an editor-wide mode. Pressing it again on the same note turns the tie off. |
 
 #### Pitch modifier buttons
 
@@ -1145,12 +1180,12 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 | Milestone | Deliverable |
 |---|---|
 | **M1 — Data model + renderer** | TypeScript data model defined. Custom SVG renderer displaying a hardcoded score: numerals, octave dots, overlines with beam grouping, barlines, bar number boxes. Overline algorithm spec written and implemented. No interaction. |
-| **M2 — Keyboard input (single voice)** | Cursor, note input mode, all pitch and duration shortcuts, undo/redo, localStorage save/load. Can write a single-voice melody. |
+| **M2 — Keyboard input (single voice)** | Cursor, note input mode, pitch shortcuts (`1`–`7`, `0`), duration shortcuts (`Shift+1`–`Shift+6`, `.`, `-`), cursor navigation (`←→`, `Tab`/`Shift+Tab`, `↑↓`), octave/accidental/articulation modifiers, measure insert/delete (`Ctrl+Enter`, `Ctrl+Backspace`), undo/redo (`Ctrl+Z`/`Ctrl+Shift+Z`), localStorage auto-save. Can write a single-voice melody. |
 | **M3 — Slur, ties, articulation** | Tie arcs across barlines, slur input (selection + shortcut), slur arc renderer (Bézier). Accent, staccato, fermata. |
 | **M4 — Lyrics** | Lyrics input mode, syllable alignment, hyphen/extend connectors, multi-verse. Automatic measure width expansion for long lyrics. |
 | **M5 — Dynamics & annotations** | Dynamic marks, text annotations, key change inline labels, modulation cues. Annotation placement, drag-to-reposition, delete. |
 | **M6 — Multi-voice (SATB)** | Voice management (up to 5 voices), Mode A layout, voice-aware cursor navigation, shared lyrics (S shares with A, T shares with B), measure duration validation. |
-| **M7 — Layout control** | Manual line breaks (`Ctrl+Shift+Enter`), measures-per-row setting, multi-rest collapse/expand (manual opt-in), bar number rendering. |
+| **M7 — Layout control + editing conveniences** | Manual line breaks (`Ctrl+Shift+Enter`), measures-per-row setting, multi-rest collapse/expand (manual opt-in), bar number rendering. Also: copy/paste/cut (`Ctrl+C`/`V`/`X`), selection range (`Shift+←`/`→`), select-all (`Ctrl+A`), duplicate measure (`Ctrl+D`). |
 | **M8 — Import / Export** | MusicXML export (full, standard 4.0), MusicXML import (pitch → scale degree conversion), `.notangka` file format with versioning, PDF export via browser print. |
 | **M9 — Polish & release** | Keyboard shortcut overlay (`?`), error states, user feedback toasts, score setup dialog, print settings dialog. Deploy to Cloudflare Pages. |
 
@@ -1174,4 +1209,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.13 —*
+*— End of Specification v0.14 —*
