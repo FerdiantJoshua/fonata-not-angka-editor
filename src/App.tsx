@@ -6,46 +6,9 @@ import { PropertiesPanel } from "@/components/editor/properties-panel"
 import { ScoreCanvas } from "@/src/components/editor/ScoreCanvas"
 import { KeyboardShortcutsModal } from "@/components/editor/keyboard-shortcuts-modal"
 import { NewScoreDialog, NewScoreSettings } from "@/components/editor/new-score-dialog"
-import { DEMO_SCORE } from "@/src/model/demo-score"
-import { DEFAULT_DISPLAY_SETTINGS } from "@/src/model/constants"
-import type { Score, Part, Duration, Accidental, ArticulationMark } from "@/src/model"
-
-// Legacy shape kept for panels/toolbar that haven't been migrated to canonical model yet
-type LegacyVoice = {
-  id: string
-  name: string
-  measures: unknown[]
-  visible: boolean
-  color: string
-  lyrics?: string[]
-}
-
-type LegacyScoreSettings = {
-  title: string
-  subtitle: string
-  composer: string
-  composerLabel: string
-  arranger: string
-  lyricist: string
-  key: string
-  timeSignature: string
-  tempoBpm: number
-  tempoLabel: string
-  measuresPerRow: number
-  showBarNumbers: boolean
-  footerText: string
-  displaySettings: {
-    lineSpacing: number
-    voiceRowHeight: number
-    fontSize: number
-    zoom: number
-    marginLeft: number
-    marginRight: number
-    marginTop: number
-    marginBottom: number
-    voiceLabelWidth: number
-  }
-}
+import { useEditorStore } from "@/src/store/useEditorStore"
+import { nameToKeySignature } from "@/src/model/key-mapping"
+import type { Part, Measure, Score, ScoreDisplaySettings, ArticulationMark } from "@/src/model"
 
 const generateId = () => Math.random().toString(36).substring(2, 11)
 
@@ -56,212 +19,157 @@ const voiceColors: Record<string, string> = {
   B: "var(--voice-bass)",
 }
 
-const createEmptyMeasures = (count: number) =>
-  Array.from({ length: count }, (_, i) => ({
+function createEmptyMeasures(count: number): Measure[] {
+  return Array.from({ length: count }, (_, i) => ({
     index: i,
     notes: [],
     barlineEnd: i === count - 1 ? "final" : "normal",
+    timeSignatureChange: null,
+    keyChange: null,
+    collapsed: false,
+    collapseGroupSize: null,
   }))
-
-const createDefaultLegacyVoices = (count: number): LegacyVoice[] => {
-  const names = ["S", "A", "T", "B", "Dsc"]
-  return Array.from({ length: count }, (_, i) => ({
-    id: generateId(),
-    name: names[i] || `V${i + 1}`,
-    measures: createEmptyMeasures(8),
-    visible: true,
-    color: voiceColors[names[i]] || "var(--primary)",
-  }))
-}
-
-function demoScoreToLegacyVoices(score: Score): LegacyVoice[] {
-  return score.parts.map((part) => ({
-    id: part.id,
-    name: part.name,
-    measures: part.measures as unknown[],
-    visible: part.visible,
-    color: part.color,
-  }))
-}
-
-function scoreToLegacySettings(score: Score): LegacyScoreSettings {
-  const { displaySettings } = score
-  return {
-    title: score.title,
-    subtitle: score.subtitle ?? "",
-    composer: score.composer ?? "",
-    composerLabel: score.composerLabel ?? "",
-    arranger: score.arranger ?? "",
-    lyricist: score.lyricist ?? "",
-    key: "C",
-    timeSignature: `${score.timeSignature.numerator}/${score.timeSignature.denominator}`,
-    tempoBpm: score.tempo.bpm,
-    tempoLabel: score.tempo.label ?? "",
-    measuresPerRow: score.measuresPerRow,
-    showBarNumbers: true,
-    footerText: score.footerText ?? "",
-    displaySettings: {
-      lineSpacing: displaySettings.lineSpacing,
-      voiceRowHeight: displaySettings.voiceRowHeight,
-      fontSize: displaySettings.fontSize,
-      zoom: 1,
-      marginLeft: displaySettings.margins.left,
-      marginRight: displaySettings.margins.right,
-      marginTop: displaySettings.margins.top,
-      marginBottom: displaySettings.margins.bottom,
-      voiceLabelWidth: displaySettings.voiceLabelWidth,
-    },
-  }
 }
 
 export default function NotAngkaEditor() {
-  const [score, setScore] = useState<Score>(DEMO_SCORE)
-  const [zoom, setZoom] = useState(1.0)
+  const { score, editorState, uiState, setScore, setEditorState, setUiState } = useEditorStore()
 
-  // Legacy state for panels/toolbar (not yet migrated to canonical model)
-  const [voices, setVoices] = useState<LegacyVoice[]>([])
-  const [activeVoiceId, setActiveVoiceId] = useState<string>("")
-  const [scoreSettings, setScoreSettings] = useState<LegacyScoreSettings>(scoreToLegacySettings(DEMO_SCORE))
-
-  const [activeDuration, setActiveDuration] = useState<Duration>("quarter")
-  const [isDotted, setIsDotted] = useState(false)
-  const [isTied, setIsTied] = useState(false)
-  const [activeAccidental, setActiveAccidental] = useState<Accidental | null>(null)
-  const [octaveShift, setOctaveShift] = useState(0)
-  const [activeArticulations, setActiveArticulations] = useState<ArticulationMark[]>([])
+  // isSlurActive is a local UI flag for the toolbar slur button only — it tracks whether the
+  // user has pressed the slur toggle, but does not mutate the score. Real slur creation is M4.
   const [isSlurActive, setIsSlurActive] = useState(false)
 
-  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
-  const [cursorPosition, setCursorPosition] = useState<{
-    partId: string; measureIndex: number; noteIndex: number
-  } | null>(null)
+  const selectedNoteId = editorState.selection?.[0] ?? null
 
-  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false)
-  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false)
-  const [panelMode, setPanelMode] = useState<"score" | "note" | "slur" | "annotation">("score")
-
-  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false)
-  const [newScoreDialogOpen, setNewScoreDialogOpen] = useState(false)
-
-  const [canUndo] = useState(false)
-  const [canRedo] = useState(false)
-
-  useEffect(() => {
-    const legacyVoices = demoScoreToLegacyVoices(DEMO_SCORE)
-    setVoices(legacyVoices)
-    setActiveVoiceId(legacyVoices[0]?.id ?? "")
-  }, [])
-
-  const handleDurationChange = (duration: Duration) => setActiveDuration(duration)
+  const handleDurationChange = (duration: typeof editorState.activeDuration) =>
+    setEditorState({ activeDuration: duration })
 
   const handleArticulationToggle = (mark: ArticulationMark) => {
-    setActiveArticulations((prev) =>
-      prev.includes(mark) ? prev.filter((m) => m !== mark) : [...prev, mark]
-    )
-  }
-
-  const handleNoteClick = (partId: string, measureIndex: number, noteId: string) => {
-    setSelectedNoteId(noteId)
-    setActiveVoiceId(partId)
-    setPanelMode("note")
-    const part = score.parts.find((p) => p.id === partId)
-    const measure = part?.measures[measureIndex]
-    const noteIndex = measure?.notes.findIndex((n) => n.id === noteId) ?? -1
-    if (noteIndex >= 0) setCursorPosition({ partId, measureIndex, noteIndex })
-  }
-
-  const handleCanvasClick = () => {
-    setSelectedNoteId(null)
-    setPanelMode("score")
-  }
-
-  const handleVoiceSelect = (id: string) => setActiveVoiceId(id)
-
-  const handleVoiceToggleVisibility = (id: string) => {
-    setScore((prev) => ({
-      ...prev,
-      parts: prev.parts.map((p) => p.id === id ? { ...p, visible: !p.visible } : p),
-    }))
-    setVoices((prev) => prev.map((v) => v.id === id ? { ...v, visible: !v.visible } : v))
-  }
-
-  const handleVoiceAdd = () => {
-    const newLegacy: LegacyVoice = {
-      id: generateId(),
-      name: `V${voices.length + 1}`,
-      measures: createEmptyMeasures(score.parts[0]?.measures.length || 8),
-      visible: true,
-      color: "var(--primary)",
-    }
-    setVoices((prev) => [...prev, newLegacy])
-  }
-
-  const handleVoiceRemove = (id: string) => {
-    if (voices.length <= 1) return
-    setVoices((prev) => prev.filter((v) => v.id !== id))
-    if (activeVoiceId === id) setActiveVoiceId(voices[0].id)
-  }
-
-  const handleVoiceRename = (id: string, name: string) => {
-    setVoices((prev) => prev.map((v) => v.id === id ? { ...v, name } : v))
-    setScore((prev) => ({
-      ...prev,
-      parts: prev.parts.map((p) => p.id === id ? { ...p, name } : p),
-    }))
-  }
-
-  const handleVoiceReorder = (fromIndex: number, toIndex: number) => {
-    setVoices((prev) => {
-      const next = [...prev]
-      const [removed] = next.splice(fromIndex, 1)
-      next.splice(toIndex, 0, removed)
-      return next
+    const current = editorState.activeArticulations
+    setEditorState({
+      activeArticulations: current.includes(mark)
+        ? current.filter((m) => m !== mark)
+        : [...current, mark],
     })
   }
 
-  const handleScoreSettingsChange = (settings: Partial<LegacyScoreSettings>) => {
-    setScoreSettings((prev) => ({ ...prev, ...settings }))
+  const handleNoteClick = (partId: string, measureIndex: number, noteId: string) => {
+    const part = score.parts.find((p) => p.id === partId)
+    const measure = part?.measures[measureIndex]
+    const noteIndex = measure?.notes.findIndex((n) => n.id === noteId) ?? -1
+    setEditorState({
+      selection: [noteId],
+      activePart: partId,
+      cursorPosition: noteIndex >= 0 ? { partId, measureIndex, noteIndex } : null,
+    })
+    setUiState({ panelMode: "note" })
   }
 
-  const handleDisplaySettingsChange = (settings: Partial<LegacyScoreSettings["displaySettings"]>) => {
-    setScoreSettings((prev) => ({
-      ...prev,
-      displaySettings: { ...prev.displaySettings, ...settings },
-    }))
-    if (settings.zoom !== undefined) setZoom(settings.zoom)
+  const handleCanvasClick = () => {
+    setEditorState({ selection: null })
+    setUiState({ panelMode: "score" })
   }
+
+  const handleVoiceSelect = (id: string) => setEditorState({ activePart: id })
+
+  const handleVoiceToggleVisibility = (id: string) => {
+    setScore({
+      ...score,
+      parts: score.parts.map((p) => p.id === id ? { ...p, visible: !p.visible } : p),
+    })
+  }
+
+  const handleVoiceAdd = () => {
+    const measureCount = score.parts[0]?.measures.length || 8
+    const newPart: Part = {
+      id: generateId(),
+      name: `V${score.parts.length + 1}`,
+      color: "var(--primary)",
+      visible: true,
+      measures: createEmptyMeasures(measureCount),
+      lyricLines: [],
+      sharedLyricsWith: null,
+    }
+    setScore({ ...score, parts: [...score.parts, newPart] })
+  }
+
+  const handleVoiceRemove = (id: string) => {
+    if (score.parts.length <= 1) return
+    const nextParts = score.parts.filter((p) => p.id !== id)
+    setScore({ ...score, parts: nextParts })
+    if (editorState.activePart === id) {
+      setEditorState({ activePart: nextParts[0]?.id ?? null })
+    }
+  }
+
+  const handleVoiceRename = (id: string, name: string) => {
+    setScore({
+      ...score,
+      parts: score.parts.map((p) => p.id === id ? { ...p, name } : p),
+    })
+  }
+
+  const handleVoiceReorder = (fromIndex: number, toIndex: number) => {
+    const nextParts = [...score.parts]
+    const [removed] = nextParts.splice(fromIndex, 1)
+    nextParts.splice(toIndex, 0, removed)
+    setScore({ ...score, parts: nextParts })
+  }
+
+  const handleScoreChange = (patch: Partial<Score>) => {
+    setScore({ ...score, ...patch })
+  }
+
+  const handleDisplaySettingsChange = (patch: Partial<ScoreDisplaySettings>) => {
+    setScore({ ...score, displaySettings: { ...score.displaySettings, ...patch } })
+  }
+
+  const handleZoomChange = (zoom: number) => setUiState({ zoom })
 
   const handleNotePropertyChange = (_property: string, _value: unknown) => {
-    // M2+: implement note mutations through canonical model
+    // M2b+: implement note mutations through canonical model
   }
 
   const handleCreateScore = (settings: NewScoreSettings) => {
-    const newVoices = createDefaultLegacyVoices(settings.voiceCount)
-    setVoices(newVoices)
-    setActiveVoiceId(newVoices[0].id)
-    setScoreSettings((prev) => ({
-      ...prev,
+    const measureCount = 8
+    const partNames = ["S", "A", "T", "B", "Dsc"]
+    const [numerator, denominator] = settings.timeSignature.split("/").map(Number)
+    const parts: Part[] = Array.from({ length: settings.voiceCount }, (_, i) => {
+      const name = partNames[i] || `V${i + 1}`
+      return {
+        id: generateId(),
+        name,
+        color: voiceColors[name] || "var(--primary)",
+        visible: true,
+        measures: createEmptyMeasures(measureCount),
+        lyricLines: [],
+        sharedLyricsWith: null,
+      }
+    })
+    setScore({
+      ...score,
       title: settings.title,
       composer: settings.composer,
-      key: settings.key,
-      timeSignature: settings.timeSignature,
-      tempoBpm: settings.tempoBpm,
-    }))
-    setNewScoreDialogOpen(false)
+      keySignature: nameToKeySignature(settings.key),
+      timeSignature: { numerator, denominator },
+      tempo: { ...score.tempo, bpm: settings.tempoBpm },
+      parts,
+      updatedAt: new Date().toISOString(),
+    })
+    setEditorState({ activePart: parts[0]?.id ?? null })
+    setUiState({ newScoreDialogOpen: false })
   }
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "?" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        setShortcutsModalOpen(true)
+        setUiState({ shortcutsModalOpen: true })
       }
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [])
+  }, [setUiState])
 
-  // Build the note properties shape expected by PropertiesPanel
   const noteProperties = useCallback(() => {
     if (!selectedNoteId) return null
     for (const part of score.parts) {
@@ -271,12 +179,10 @@ export default function NotAngkaEditor() {
           return {
             degree: note.degree,
             duration: note.duration,
-            dotted: false,
             octave: note.octave,
             accidental: note.accidental,
             articulations: note.articulations,
             tied: note.tied,
-            inSlur: false,
             textAbove: undefined as string | undefined,
             dynamic: undefined as string | undefined,
           }
@@ -289,8 +195,8 @@ export default function NotAngkaEditor() {
   return (
     <div className="flex h-screen flex-col bg-background">
       <TopBar
-        filename={scoreSettings.title || "Untitled Score"}
-        onNewFile={() => setNewScoreDialogOpen(true)}
+        filename={score.title || "Untitled Score"}
+        onNewFile={() => setUiState({ newScoreDialogOpen: true })}
         onOpenFile={() => {}}
         onSaveFile={() => {}}
         onExportPdf={() => window.print()}
@@ -298,25 +204,24 @@ export default function NotAngkaEditor() {
         onImportMusicXml={() => {}}
         onUndo={() => {}}
         onRedo={() => {}}
-        canUndo={canUndo}
-        canRedo={canRedo}
-        onShowShortcuts={() => setShortcutsModalOpen(true)}
+        canUndo={false}
+        canRedo={false}
+        onShowShortcuts={() => setUiState({ shortcutsModalOpen: true })}
         onOpenSettings={() => {}}
       />
 
       <Toolbar
-        activeDuration={activeDuration}
+        activeDuration={editorState.activeDuration}
         onDurationChange={handleDurationChange}
-        isDotted={isDotted}
-        onDottedToggle={() => setIsDotted((prev) => !prev)}
-        isTied={isTied}
-        onTiedToggle={() => setIsTied((prev) => !prev)}
-        activeAccidental={activeAccidental}
-        onAccidentalChange={setActiveAccidental}
-        octaveShift={octaveShift}
-        onOctaveUp={() => setOctaveShift((prev) => Math.min(prev + 1, 2))}
-        onOctaveDown={() => setOctaveShift((prev) => Math.max(prev - 1, -2))}
-        activeArticulations={activeArticulations}
+        onDot={() => {}}
+        onTie={() => {}}
+        tieActive={false}
+        activeAccidental={editorState.activeAccidental}
+        onAccidentalChange={(accidental) => setEditorState({ activeAccidental: accidental })}
+        octaveShift={editorState.activeOctaveShift}
+        onOctaveUp={() => setEditorState({ activeOctaveShift: Math.min(editorState.activeOctaveShift + 1, 2) })}
+        onOctaveDown={() => setEditorState({ activeOctaveShift: Math.max(editorState.activeOctaveShift - 1, -2) })}
+        activeArticulations={editorState.activeArticulations}
         onArticulationToggle={handleArticulationToggle}
         onSlurToggle={() => setIsSlurActive((prev) => !prev)}
         isSlurActive={isSlurActive}
@@ -324,43 +229,48 @@ export default function NotAngkaEditor() {
 
       <div className="flex flex-1 overflow-hidden">
         <VoicePanel
-          voices={voices as Parameters<typeof VoicePanel>[0]["voices"]}
-          activeVoiceId={activeVoiceId}
+          parts={score.parts}
+          activePartId={editorState.activePart ?? ""}
           onVoiceSelect={handleVoiceSelect}
           onVoiceToggleVisibility={handleVoiceToggleVisibility}
           onVoiceAdd={handleVoiceAdd}
           onVoiceRemove={handleVoiceRemove}
           onVoiceRename={handleVoiceRename}
           onVoiceReorder={handleVoiceReorder}
-          isCollapsed={leftPanelCollapsed}
-          onToggleCollapse={() => setLeftPanelCollapsed((prev) => !prev)}
+          isCollapsed={uiState.leftPanelCollapsed}
+          onToggleCollapse={() => setUiState({ leftPanelCollapsed: !uiState.leftPanelCollapsed })}
         />
 
         <ScoreCanvas
           score={score}
           displaySettings={score.displaySettings}
-          zoom={zoom}
+          zoom={uiState.zoom}
           selectedNoteId={selectedNoteId}
-          cursorPosition={cursorPosition}
+          cursorPosition={editorState.cursorPosition}
           onNoteClick={handleNoteClick}
         />
 
         <PropertiesPanel
-          mode={panelMode}
-          scoreSettings={scoreSettings as Parameters<typeof PropertiesPanel>[0]["scoreSettings"]}
+          mode={uiState.panelMode}
+          score={score}
+          zoom={uiState.zoom}
           noteProperties={noteProperties || undefined}
-          onScoreSettingsChange={handleScoreSettingsChange as Parameters<typeof PropertiesPanel>[0]["onScoreSettingsChange"]}
-          onDisplaySettingsChange={handleDisplaySettingsChange as Parameters<typeof PropertiesPanel>[0]["onDisplaySettingsChange"]}
+          onScoreChange={handleScoreChange}
+          onDisplaySettingsChange={handleDisplaySettingsChange}
+          onZoomChange={handleZoomChange}
           onNotePropertyChange={handleNotePropertyChange}
-          isCollapsed={rightPanelCollapsed}
-          onToggleCollapse={() => setRightPanelCollapsed((prev) => !prev)}
+          isCollapsed={uiState.rightPanelCollapsed}
+          onToggleCollapse={() => setUiState({ rightPanelCollapsed: !uiState.rightPanelCollapsed })}
         />
       </div>
 
-      <KeyboardShortcutsModal open={shortcutsModalOpen} onOpenChange={setShortcutsModalOpen} />
+      <KeyboardShortcutsModal
+        open={uiState.shortcutsModalOpen}
+        onOpenChange={(open) => setUiState({ shortcutsModalOpen: open })}
+      />
       <NewScoreDialog
-        open={newScoreDialogOpen}
-        onOpenChange={setNewScoreDialogOpen}
+        open={uiState.newScoreDialogOpen}
+        onOpenChange={(open) => setUiState({ newScoreDialogOpen: open })}
         onCreateScore={handleCreateScore}
       />
     </div>

@@ -19,17 +19,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-
-interface Voice {
-  id: string
-  name: string
-  visible: boolean
-  color: string
-}
+import type { Part } from "@/src/model"
 
 interface VoicePanelProps {
-  voices: Voice[]
-  activeVoiceId: string
+  parts: Part[]
+  activePartId: string
   onVoiceSelect: (id: string) => void
   onVoiceToggleVisibility: (id: string) => void
   onVoiceAdd: () => void
@@ -48,8 +42,8 @@ const voiceColorMap: Record<string, string> = {
 }
 
 export function VoicePanel({
-  voices,
-  activeVoiceId,
+  parts,
+  activePartId,
   onVoiceSelect,
   onVoiceToggleVisibility,
   onVoiceAdd,
@@ -58,19 +52,19 @@ export function VoicePanel({
   isCollapsed,
   onToggleCollapse,
 }: VoicePanelProps) {
-  const [editingVoiceId, setEditingVoiceId] = useState<string | null>(null)
+  const [editingPartId, setEditingPartId] = useState<string | null>(null)
   const [editValue, setEditValue] = useState("")
 
-  const handleStartEdit = (voice: Voice) => {
-    setEditingVoiceId(voice.id)
-    setEditValue(voice.name)
+  const handleStartEdit = (part: Part) => {
+    setEditingPartId(part.id)
+    setEditValue(part.name)
   }
 
   const handleFinishEdit = () => {
-    if (editingVoiceId && editValue.trim()) {
-      onVoiceRename(editingVoiceId, editValue.trim())
+    if (editingPartId && editValue.trim()) {
+      onVoiceRename(editingPartId, editValue.trim())
     }
-    setEditingVoiceId(null)
+    setEditingPartId(null)
     setEditValue("")
   }
 
@@ -88,21 +82,21 @@ export function VoicePanel({
           </svg>
         </Button>
         <div className="mt-4 flex flex-col gap-2">
-          {voices.map((voice) => (
+          {parts.map((part) => (
             <button
-              key={voice.id}
-              onClick={() => onVoiceSelect(voice.id)}
+              key={part.id}
+              onClick={() => onVoiceSelect(part.id)}
               className={cn(
                 "flex h-8 w-8 items-center justify-center rounded-md text-xs font-semibold transition-colors",
-                activeVoiceId === voice.id
+                activePartId === part.id
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:bg-secondary"
               )}
               style={{
-                borderLeft: activeVoiceId === voice.id ? `3px solid ${voiceColorMap[voice.name] || "var(--primary)"}` : undefined,
+                borderLeft: activePartId === part.id ? `3px solid ${voiceColorMap[part.name] || "var(--primary)"}` : undefined,
               }}
             >
-              {voice.name.charAt(0)}
+              {part.name.charAt(0)}
             </button>
           ))}
         </div>
@@ -129,27 +123,27 @@ export function VoicePanel({
         </Button>
       </div>
 
-      {/* Voice List */}
+      {/* Part List */}
       <div className="flex-1 overflow-y-auto p-2">
         <div className="flex flex-col gap-1">
-          {voices.map((voice, index) => (
+          {parts.map((part, index) => (
             <div
-              key={voice.id}
+              key={part.id}
               className={cn(
                 "group flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors",
-                activeVoiceId === voice.id
+                activePartId === part.id
                   ? "bg-sidebar-accent"
                   : "hover:bg-sidebar-accent/50"
               )}
               style={{
-                borderLeft: `3px solid ${voiceColorMap[voice.name] || "var(--primary)"}`,
+                borderLeft: `3px solid ${voiceColorMap[part.name] || "var(--primary)"}`,
               }}
             >
               {/* Drag Handle */}
               <GripVertical className="h-3.5 w-3.5 cursor-grab text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
 
-              {/* Voice Name */}
-              {editingVoiceId === voice.id ? (
+              {/* Part Name */}
+              {editingPartId === part.id ? (
                 <input
                   type="text"
                   value={editValue}
@@ -161,20 +155,20 @@ export function VoicePanel({
                 />
               ) : (
                 <button
-                  onClick={() => onVoiceSelect(voice.id)}
-                  onDoubleClick={() => handleStartEdit(voice)}
+                  onClick={() => onVoiceSelect(part.id)}
+                  onDoubleClick={() => handleStartEdit(part)}
                   className="flex-1 text-left text-sm font-medium"
                 >
-                  {voice.name}
+                  {part.name}
                 </button>
               )}
 
               {/* Visibility Toggle */}
               <button
-                onClick={() => onVoiceToggleVisibility(voice.id)}
+                onClick={() => onVoiceToggleVisibility(part.id)}
                 className="p-0.5 text-muted-foreground transition-colors hover:text-foreground"
               >
-                {voice.visible ? (
+                {part.visible ? (
                   <Eye className="h-3.5 w-3.5" />
                 ) : (
                   <EyeOff className="h-3.5 w-3.5 opacity-50" />
@@ -189,13 +183,13 @@ export function VoicePanel({
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-40">
-                  <DropdownMenuItem onClick={() => handleStartEdit(voice)}>
+                  <DropdownMenuItem onClick={() => handleStartEdit(part)}>
                     <Settings2 className="mr-2 h-4 w-4" />
                     Rename
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
-                    onClick={() => onVoiceRemove(voice.id)}
+                    onClick={() => onVoiceRemove(part.id)}
                     className="text-destructive focus:text-destructive"
                   >
                     <Trash2 className="mr-2 h-4 w-4" />
@@ -208,7 +202,7 @@ export function VoicePanel({
         </div>
       </div>
 
-      {/* Add Voice Button */}
+      {/* Add Part Button */}
       <div className="border-t border-sidebar-border p-2">
         <Button
           variant="ghost"

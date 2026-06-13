@@ -12,7 +12,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
-import { Switch } from "@/components/ui/switch"
 import { Slider } from "@/components/ui/slider"
 import { ChevronRight, Music2, FileText, Settings2, Type } from "lucide-react"
 import {
@@ -21,58 +20,31 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion"
+import { keySignatureToName, nameToKeySignature } from "@/src/model/key-mapping"
+import type { Score, ScoreDisplaySettings, Duration, Accidental, ArticulationMark } from "@/src/model"
 
 type PanelMode = "score" | "note" | "slur" | "annotation"
 
-interface DisplaySettings {
-  lineSpacing: number
-  voiceRowHeight: number
-  fontSize: number
-  zoom: number
-  marginLeft: number
-  marginRight: number
-  marginTop: number
-  marginBottom: number
-  voiceLabelWidth: number
-}
-
-interface ScoreSettings {
-  title: string
-  subtitle: string
-  composer: string
-  composerLabel: string
-  arranger: string
-  lyricist: string
-  key: string
-  timeSignature: string
-  tempoBpm: number
-  tempoLabel: string
-  measuresPerRow: number
-  showBarNumbers: boolean
-  footerText: string
-  displaySettings: DisplaySettings
-}
-
 interface NoteProperties {
   degree: number | null
-  duration: string
-  dotted: boolean
+  duration: Duration
   octave: number
-  accidental: string | null
-  articulations: string[]
+  accidental: Accidental | null
+  articulations: ArticulationMark[]
   tied: boolean
-  inSlur: boolean
   textAbove?: string
   dynamic?: string
 }
 
 interface PropertiesPanelProps {
   mode: PanelMode
-  scoreSettings: ScoreSettings
+  score: Score
+  zoom: number
   noteProperties?: NoteProperties
-  onScoreSettingsChange: (settings: Partial<ScoreSettings>) => void
-  onDisplaySettingsChange: (settings: Partial<DisplaySettings>) => void
-  onNotePropertyChange: (property: string, value: any) => void
+  onScoreChange: (patch: Partial<Score>) => void
+  onDisplaySettingsChange: (patch: Partial<ScoreDisplaySettings>) => void
+  onZoomChange: (zoom: number) => void
+  onNotePropertyChange: (property: string, value: unknown) => void
   onRemoveSlur?: () => void
   isCollapsed: boolean
   onToggleCollapse: () => void
@@ -98,10 +70,12 @@ const dynamics = [
 
 export function PropertiesPanel({
   mode,
-  scoreSettings,
+  score,
+  zoom,
   noteProperties,
-  onScoreSettingsChange,
+  onScoreChange,
   onDisplaySettingsChange,
+  onZoomChange,
   onNotePropertyChange,
   onRemoveSlur,
   isCollapsed,
@@ -152,9 +126,11 @@ export function PropertiesPanel({
       <div className="flex-1 overflow-y-auto">
         {mode === "score" && (
           <ScoreSettingsForm
-            settings={scoreSettings}
-            onChange={onScoreSettingsChange}
+            score={score}
+            zoom={zoom}
+            onChange={onScoreChange}
             onDisplayChange={onDisplaySettingsChange}
+            onZoomChange={onZoomChange}
           />
         )}
         {mode === "note" && noteProperties && (
@@ -169,29 +145,24 @@ export function PropertiesPanel({
   )
 }
 
-const defaultDisplaySettings: DisplaySettings = {
-  lineSpacing: 8,
-  voiceRowHeight: 36,
-  fontSize: 18,
-  zoom: 1,
-  marginLeft: 30,
-  marginRight: 30,
-  marginTop: 30,
-  marginBottom: 30,
-  voiceLabelWidth: 32,
-}
-
 function ScoreSettingsForm({
-  settings,
+  score,
+  zoom,
   onChange,
   onDisplayChange,
+  onZoomChange,
 }: {
-  settings: ScoreSettings
-  onChange: (settings: Partial<ScoreSettings>) => void
-  onDisplayChange: (settings: Partial<DisplaySettings>) => void
+  score: Score
+  zoom: number
+  onChange: (patch: Partial<Score>) => void
+  onDisplayChange: (patch: Partial<ScoreDisplaySettings>) => void
+  onZoomChange: (zoom: number) => void
 }) {
-  const ds = settings.displaySettings || defaultDisplaySettings
-  
+  const displaySettings = score.displaySettings
+  const margins = displaySettings.margins
+  const currentKey = keySignatureToName(score.keySignature)
+  const currentTimeSignature = `${score.timeSignature.numerator}/${score.timeSignature.denominator}`
+
   return (
     <Accordion type="multiple" defaultValue={["metadata", "musical", "display"]} className="w-full">
       {/* Metadata Section */}
@@ -208,7 +179,7 @@ function ScoreSettingsForm({
               <Label htmlFor="title" className="text-xs text-muted-foreground">Title</Label>
               <Input
                 id="title"
-                value={settings.title}
+                value={score.title}
                 onChange={(e) => onChange({ title: e.target.value })}
                 placeholder="Untitled Score"
                 className="h-8"
@@ -218,7 +189,7 @@ function ScoreSettingsForm({
               <Label htmlFor="subtitle" className="text-xs text-muted-foreground">Subtitle</Label>
               <Input
                 id="subtitle"
-                value={settings.subtitle}
+                value={score.subtitle ?? ""}
                 onChange={(e) => onChange({ subtitle: e.target.value })}
                 placeholder="(versi 2024)"
                 className="h-8"
@@ -228,7 +199,7 @@ function ScoreSettingsForm({
               <Label htmlFor="lyricist" className="text-xs text-muted-foreground">Lyricist (left)</Label>
               <Input
                 id="lyricist"
-                value={settings.lyricist}
+                value={score.lyricist ?? ""}
                 onChange={(e) => onChange({ lyricist: e.target.value })}
                 placeholder="Words by..."
                 className="h-8"
@@ -238,7 +209,7 @@ function ScoreSettingsForm({
               <Label htmlFor="composerLabel" className="text-xs text-muted-foreground">Composer Label (right)</Label>
               <Input
                 id="composerLabel"
-                value={settings.composerLabel}
+                value={score.composerLabel ?? ""}
                 onChange={(e) => onChange({ composerLabel: e.target.value })}
                 placeholder="Composed by NAME or free text"
                 className="h-8"
@@ -248,7 +219,7 @@ function ScoreSettingsForm({
               <Label htmlFor="arranger" className="text-xs text-muted-foreground">Arranger (right, below)</Label>
               <Input
                 id="arranger"
-                value={settings.arranger}
+                value={score.arranger ?? ""}
                 onChange={(e) => onChange({ arranger: e.target.value })}
                 placeholder="SATB & Piano by..."
                 className="h-8"
@@ -258,7 +229,7 @@ function ScoreSettingsForm({
               <Label htmlFor="footer" className="text-xs text-muted-foreground">Footer Text</Label>
               <Input
                 id="footer"
-                value={settings.footerText}
+                value={score.footerText ?? ""}
                 onChange={(e) => onChange({ footerText: e.target.value })}
                 placeholder="PS Efrata 1, GKI Kebonjati"
                 className="h-8"
@@ -281,7 +252,10 @@ function ScoreSettingsForm({
             <div className="flex gap-2">
               <div className="flex flex-1 flex-col gap-1">
                 <Label className="text-xs text-muted-foreground">Key (Do =)</Label>
-                <Select value={settings.key} onValueChange={(v) => onChange({ key: v })}>
+                <Select
+                  value={currentKey}
+                  onValueChange={(v) => onChange({ keySignature: nameToKeySignature(v) })}
+                >
                   <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {keys.map((k) => <SelectItem key={k} value={k}>{k}</SelectItem>)}
@@ -290,7 +264,13 @@ function ScoreSettingsForm({
               </div>
               <div className="flex flex-1 flex-col gap-1">
                 <Label className="text-xs text-muted-foreground">Time Sig.</Label>
-                <Select value={settings.timeSignature} onValueChange={(v) => onChange({ timeSignature: v })}>
+                <Select
+                  value={currentTimeSignature}
+                  onValueChange={(v) => {
+                    const [numerator, denominator] = v.split("/").map(Number)
+                    onChange({ timeSignature: { numerator, denominator } })
+                  }}
+                >
                   <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {timeSignatures.map((ts) => <SelectItem key={ts} value={ts}>{ts}</SelectItem>)}
@@ -304,8 +284,8 @@ function ScoreSettingsForm({
                 <Input
                   id="tempo"
                   type="number"
-                  value={settings.tempoBpm}
-                  onChange={(e) => onChange({ tempoBpm: parseInt(e.target.value) || 120 })}
+                  value={score.tempo.bpm}
+                  onChange={(e) => onChange({ tempo: { ...score.tempo, bpm: parseInt(e.target.value) || 120 } })}
                   className="h-8"
                   min={20}
                   max={300}
@@ -315,8 +295,8 @@ function ScoreSettingsForm({
                 <Label htmlFor="tempoLabel" className="text-xs text-muted-foreground">Label</Label>
                 <Input
                   id="tempoLabel"
-                  value={settings.tempoLabel}
-                  onChange={(e) => onChange({ tempoLabel: e.target.value })}
+                  value={score.tempo.label ?? ""}
+                  onChange={(e) => onChange({ tempo: { ...score.tempo, label: e.target.value } })}
                   placeholder="Tenderly"
                   className="h-8"
                 />
@@ -327,19 +307,11 @@ function ScoreSettingsForm({
               <Input
                 id="measuresPerRow"
                 type="number"
-                value={settings.measuresPerRow}
+                value={score.measuresPerRow}
                 onChange={(e) => onChange({ measuresPerRow: parseInt(e.target.value) || 4 })}
                 className="h-8"
                 min={2}
                 max={8}
-              />
-            </div>
-            <div className="flex items-center justify-between">
-              <Label htmlFor="barNumbers" className="text-xs text-muted-foreground">Show bar numbers</Label>
-              <Switch
-                id="barNumbers"
-                checked={settings.showBarNumbers}
-                onCheckedChange={(c) => onChange({ showBarNumbers: c })}
               />
             </div>
           </div>
@@ -360,26 +332,26 @@ function ScoreSettingsForm({
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <Label className="text-xs text-muted-foreground">Zoom</Label>
-                <span className="text-xs text-muted-foreground">{Math.round(ds.zoom * 100)}%</span>
+                <span className="text-xs text-muted-foreground">{Math.round(zoom * 100)}%</span>
               </div>
               <Slider
-                value={[ds.zoom]}
-                onValueChange={([v]) => onDisplayChange({ zoom: v })}
+                value={[zoom]}
+                onValueChange={([v]) => onZoomChange(v)}
                 min={0.5}
                 max={2}
                 step={0.1}
                 className="w-full"
               />
             </div>
-            
+
             {/* Font Size */}
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <Label className="text-xs text-muted-foreground">Font Size</Label>
-                <span className="text-xs text-muted-foreground">{ds.fontSize}px</span>
+                <span className="text-xs text-muted-foreground">{displaySettings.fontSize}px</span>
               </div>
               <Slider
-                value={[ds.fontSize]}
+                value={[displaySettings.fontSize]}
                 onValueChange={([v]) => onDisplayChange({ fontSize: v })}
                 min={12}
                 max={28}
@@ -387,15 +359,15 @@ function ScoreSettingsForm({
                 className="w-full"
               />
             </div>
-            
+
             {/* Line Spacing */}
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <Label className="text-xs text-muted-foreground">Line Spacing</Label>
-                <span className="text-xs text-muted-foreground">{ds.lineSpacing}px</span>
+                <span className="text-xs text-muted-foreground">{displaySettings.lineSpacing}px</span>
               </div>
               <Slider
-                value={[ds.lineSpacing]}
+                value={[displaySettings.lineSpacing]}
                 onValueChange={([v]) => onDisplayChange({ lineSpacing: v })}
                 min={0}
                 max={30}
@@ -403,15 +375,15 @@ function ScoreSettingsForm({
                 className="w-full"
               />
             </div>
-            
+
             {/* Voice Row Height */}
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <Label className="text-xs text-muted-foreground">Voice Row Height</Label>
-                <span className="text-xs text-muted-foreground">{ds.voiceRowHeight}px</span>
+                <span className="text-xs text-muted-foreground">{displaySettings.voiceRowHeight}px</span>
               </div>
               <Slider
-                value={[ds.voiceRowHeight]}
+                value={[displaySettings.voiceRowHeight]}
                 onValueChange={([v]) => onDisplayChange({ voiceRowHeight: v })}
                 min={24}
                 max={60}
@@ -419,17 +391,17 @@ function ScoreSettingsForm({
                 className="w-full"
               />
             </div>
-            
+
             <Separator />
-            
+
             {/* Margins */}
             <div className="grid grid-cols-2 gap-2">
               <div className="flex flex-col gap-1">
                 <Label className="text-xs text-muted-foreground">Margin L</Label>
                 <Input
                   type="number"
-                  value={ds.marginLeft}
-                  onChange={(e) => onDisplayChange({ marginLeft: parseInt(e.target.value) || 30 })}
+                  value={margins.left}
+                  onChange={(e) => onDisplayChange({ margins: { ...margins, left: parseInt(e.target.value) || 15 } })}
                   className="h-7 text-xs"
                   min={10}
                   max={100}
@@ -439,8 +411,8 @@ function ScoreSettingsForm({
                 <Label className="text-xs text-muted-foreground">Margin R</Label>
                 <Input
                   type="number"
-                  value={ds.marginRight}
-                  onChange={(e) => onDisplayChange({ marginRight: parseInt(e.target.value) || 30 })}
+                  value={margins.right}
+                  onChange={(e) => onDisplayChange({ margins: { ...margins, right: parseInt(e.target.value) || 15 } })}
                   className="h-7 text-xs"
                   min={10}
                   max={100}
@@ -450,8 +422,8 @@ function ScoreSettingsForm({
                 <Label className="text-xs text-muted-foreground">Margin T</Label>
                 <Input
                   type="number"
-                  value={ds.marginTop}
-                  onChange={(e) => onDisplayChange({ marginTop: parseInt(e.target.value) || 30 })}
+                  value={margins.top}
+                  onChange={(e) => onDisplayChange({ margins: { ...margins, top: parseInt(e.target.value) || 15 } })}
                   className="h-7 text-xs"
                   min={10}
                   max={100}
@@ -461,22 +433,22 @@ function ScoreSettingsForm({
                 <Label className="text-xs text-muted-foreground">Margin B</Label>
                 <Input
                   type="number"
-                  value={ds.marginBottom}
-                  onChange={(e) => onDisplayChange({ marginBottom: parseInt(e.target.value) || 30 })}
+                  value={margins.bottom}
+                  onChange={(e) => onDisplayChange({ margins: { ...margins, bottom: parseInt(e.target.value) || 15 } })}
                   className="h-7 text-xs"
                   min={10}
                   max={100}
                 />
               </div>
             </div>
-            
+
             {/* Voice Label Width */}
             <div className="flex flex-col gap-1">
               <Label className="text-xs text-muted-foreground">Voice Label Width</Label>
               <Input
                 type="number"
-                value={ds.voiceLabelWidth}
-                onChange={(e) => onDisplayChange({ voiceLabelWidth: parseInt(e.target.value) || 32 })}
+                value={displaySettings.voiceLabelWidth}
+                onChange={(e) => onDisplayChange({ voiceLabelWidth: parseInt(e.target.value) || 28 })}
                 className="h-7 text-xs"
                 min={20}
                 max={60}
@@ -495,7 +467,7 @@ function NotePropertiesForm({
   onRemoveSlur,
 }: {
   properties: NoteProperties
-  onChange: (property: string, value: any) => void
+  onChange: (property: string, value: unknown) => void
   onRemoveSlur?: () => void
 }) {
   const degreeNames = ["", "Do", "Re", "Mi", "Fa", "Sol", "La", "Si"]
@@ -530,7 +502,7 @@ function NotePropertiesForm({
               {properties.degree ? degreeNames[properties.degree] : "Rest"}
             </div>
             <div className="text-xs text-muted-foreground">
-              {durationLabels[properties.duration]}{properties.dotted ? ", dotted" : ""}
+              {durationLabels[properties.duration]}
             </div>
           </div>
         </div>
@@ -540,7 +512,7 @@ function NotePropertiesForm({
       <div className="flex flex-col gap-1.5">
         <Label className="text-xs text-muted-foreground">Duration</Label>
         <div className="grid grid-cols-6 gap-1">
-          {["whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond"].map((dur) => (
+          {(["whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond"] as Duration[]).map((dur) => (
             <button
               key={dur}
               onClick={() => onChange("duration", dur)}
@@ -559,12 +531,6 @@ function NotePropertiesForm({
             </button>
           ))}
         </div>
-        <button
-          onClick={() => onChange("dotted", !properties.dotted)}
-          className={cn("toolbar-btn h-7 text-xs", properties.dotted && "active")}
-        >
-          • Dotted
-        </button>
       </div>
 
       <Separator />
@@ -586,9 +552,9 @@ function NotePropertiesForm({
         <Label className="text-xs text-muted-foreground">Accidental</Label>
         <div className="flex gap-1">
           {[
-            { value: "sharp", label: "#" },
-            { value: "flat", label: "b" },
-            { value: "natural", label: "♮" },
+            { value: "sharp" as Accidental, label: "#" },
+            { value: "flat" as Accidental, label: "b" },
+            { value: "natural" as Accidental, label: "♮" },
           ].map(({ value, label }) => (
             <button
               key={value}
@@ -608,9 +574,9 @@ function NotePropertiesForm({
         <Label className="text-xs text-muted-foreground">Articulation</Label>
         <div className="flex gap-1">
           {[
-            { value: "accent", label: ">" },
-            { value: "staccato", label: "·" },
-            { value: "fermata", label: "𝄐" },
+            { value: "accent" as ArticulationMark, label: ">" },
+            { value: "staccato" as ArticulationMark, label: "·" },
+            { value: "fermata" as ArticulationMark, label: "𝄐" },
           ].map(({ value, label }) => (
             <button
               key={value}
@@ -654,20 +620,18 @@ function NotePropertiesForm({
 
       <Separator />
 
-      {/* Tie & Slur */}
+      {/* Tie */}
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <Label htmlFor="tied" className="text-xs text-muted-foreground">Tied to next</Label>
-          <Switch id="tied" checked={properties.tied} onCheckedChange={(c) => onChange("tied", c)} />
+          <button
+            id="tied"
+            onClick={() => onChange("tied", !properties.tied)}
+            className={cn("toolbar-btn h-6 px-2 text-xs", properties.tied && "active")}
+          >
+            {properties.tied ? "On" : "Off"}
+          </button>
         </div>
-        {properties.inSlur && (
-          <div className="flex items-center justify-between rounded-md bg-secondary/50 p-2">
-            <span className="text-xs text-muted-foreground">Part of slur</span>
-            <Button variant="ghost" size="sm" className="h-6 text-xs text-destructive" onClick={onRemoveSlur}>
-              Remove
-            </Button>
-          </div>
-        )}
       </div>
     </div>
   )

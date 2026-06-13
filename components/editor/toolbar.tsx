@@ -8,20 +8,16 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { Separator } from "@/components/ui/separator"
-
-type Duration = "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond"
-type Accidental = "sharp" | "flat" | "natural" | null
-type ArticulationMark = "accent" | "staccato" | "fermata"
+import type { Duration, Accidental, ArticulationMark } from "@/src/model"
 
 interface ToolbarProps {
   activeDuration: Duration
   onDurationChange: (duration: Duration) => void
-  isDotted: boolean
-  onDottedToggle: () => void
-  isTied: boolean
-  onTiedToggle: () => void
-  activeAccidental: Accidental
-  onAccidentalChange: (accidental: Accidental) => void
+  onDot: () => void
+  onTie: () => void
+  tieActive: boolean
+  activeAccidental: Accidental | null
+  onAccidentalChange: (accidental: Accidental | null) => void
   octaveShift: number
   onOctaveUp: () => void
   onOctaveDown: () => void
@@ -75,10 +71,9 @@ function ToolbarButton({
 export function Toolbar({
   activeDuration,
   onDurationChange,
-  isDotted,
-  onDottedToggle,
-  isTied,
-  onTiedToggle,
+  onDot,
+  onTie,
+  tieActive,
   activeAccidental,
   onAccidentalChange,
   octaveShift,
@@ -90,12 +85,12 @@ export function Toolbar({
   isSlurActive,
 }: ToolbarProps) {
   const durations: { value: Duration; label: string; tooltip: string; shortcut: string }[] = [
-    { value: "whole", label: "𝅝", tooltip: "Whole note (1)", shortcut: "1" },
-    { value: "half", label: "𝅗𝅥", tooltip: "Half note (1/2)", shortcut: "2" },
-    { value: "quarter", label: "♩", tooltip: "Quarter note (1/4)", shortcut: "4" },
-    { value: "eighth", label: "♪", tooltip: "Eighth note (1/8)", shortcut: "8" },
-    { value: "sixteenth", label: "♬", tooltip: "Sixteenth note (1/16)", shortcut: "6" },
-    { value: "thirtysecond", label: "𝅘𝅥𝅰", tooltip: "32nd note (1/32)", shortcut: "3" },
+    { value: "whole",        label: "𝅝",    tooltip: "Whole note (1)",       shortcut: "Shift+1" },
+    { value: "half",         label: "𝅗𝅥",   tooltip: "Half note (1/2)",      shortcut: "Shift+2" },
+    { value: "quarter",      label: "♩",    tooltip: "Quarter note (1/4)",   shortcut: "Shift+3" },
+    { value: "eighth",       label: "♪",    tooltip: "Eighth note (1/8)",    shortcut: "Shift+4" },
+    { value: "sixteenth",    label: "♬",    tooltip: "Sixteenth note (1/16)", shortcut: "Shift+5" },
+    { value: "thirtysecond", label: "𝅘𝅥𝅰",  tooltip: "32nd note (1/32)",     shortcut: "Shift+6" },
   ]
 
   return (
@@ -118,16 +113,15 @@ export function Toolbar({
       {/* Dot & Tie */}
       <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
-          active={isDotted}
-          onClick={onDottedToggle}
+          onClick={onDot}
           tooltip="Dotted"
           shortcut="."
         >
           •
         </ToolbarButton>
         <ToolbarButton
-          active={isTied}
-          onClick={onTiedToggle}
+          active={tieActive}
+          onClick={onTie}
           tooltip="Tie"
           shortcut="-"
         >
