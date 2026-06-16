@@ -1,0 +1,762 @@
+import type {
+  Score, Note, Duration, Accidental, ArticulationMark,
+} from "./types"
+import { DEFAULT_DIVISION } from "./constants"
+import { createMeasure } from "./factory"
+import type { CursorPosition } from "../store/useEditorStore"
+
+// ── ID generation ────────────────────────────────────────────────────────────
+
+let _counter = 0
+function makeId(): string {
+  return `m${Date.now().toString(36)}${(++_counter).toString(36)}`
+}
+
+// ── Duration ↔ ticks ─────────────────────────────────────────────────────────
+
+const DURATION_DENOMINATOR: Record<Duration, number> = {
+  whole: 1, half: 2, quarter: 4, eighth: 8, sixteenth: 16, thirtysecond: 32,
+}
+
+function durationTicks(duration: Duration): number {
+  return (4 * DEFAULT_DIVISION) / DURATION_DENOMINATOR[duration]
+}
+
+// Quarter plus dot normalized durations (non-tuplet model invariant).
+// These are the only two durations that can represent "whole" and "half" lengths.
+const WHOLE_TICKS = durationTicks("quarter") * 4
+const HALF_TICKS  = durationTicks("quarter") * 2
+
+// ── Greedy rest decomposition ─────────────────────────────────────────────────
+// Produces a sequence of rest Notes that fill exactly `ticks` ticks.
+// Uses whole→half→quarter→eighth→sixteenth→thirtysecond ordering.
+// Note: "whole"/"half" are NOT valid non-tuplet durations per model invariant, so
+// we decompose into quarter rests instead for those tick values.
+
+const REST_DURATIONS: Duration[] = ["quarter", "eighth", "sixteenth", "thirtysecond"]
+
+function greedyRestFill(ticks: number): Note[] {
+  const notes: Note[] = []
+  let remaining = ticks
+
+  // Handle whole-note-sized chunks as 4 quarter rests
+  while (remaining >= WHOLE_TICKS) {
+    for (let i = 0; i < 4; i++) {
+      notes.push(makeRest("quarter"))
+    }
+    remaining -= WHOLE_TICKS
+  }
+  // Handle half-note-sized chunks as 2 quarter rests
+  while (remaining >= HALF_TICKS) {
+    for (let i = 0; i < 2; i++) {
+      notes.push(makeRest("quarter"))
+    }
+    remaining -= HALF_TICKS
+  }
+  // Remaining: quarter or smaller
+  for (const dur of REST_DURATIONS) {
+    const t = durationTicks(dur)
+    while (remaining >= t) {
+      notes.push(makeRest(dur))
+      remaining -= t
+    }
+  }
+
+  return notes
+}
+
+function makeRest(duration: Duration): Note {
+  return {
+    id: makeId(),
+    type: "rest",
+    degree: null,
+    octave: 0,
+    accidental: null,
+    duration,
+    voice: 1,
+    tuplet: null,
+    tied: false,
+    articulations: [],
+  }
+}
+
+// ── Greedy dot fill ───────────────────────────────────────────────────────────
+// Like greedyRestFill but produces dot notes (sustain markers) instead of rests.
+// Used when a note overflows a beat/bar boundary — the overflow becomes dots.
+
+function greedyDotFill(ticks: number): Note[] {
+  const notes: Note[] = []
+  let remaining = ticks
+  for (const dur of REST_DURATIONS) {
+    const t = durationTicks(dur)
+    while (remaining >= t) {
+      notes.push({
+        id: makeId(),
+        type: "dot",
+        degree: null,
+        octave: 0,
+        accidental: null,
+        duration: dur,
+        voice: 1,
+        tuplet: null,
+        tied: false,
+        articulations: [],
+      })
+      remaining -= t
+    }
+  }
+  return notes
+}
+
+// Decompose `ticks` into: first note = pitchNote with adjusted duration,
+// subsequent = dot notes. Fills the current-beat portion of a beat-crossing insert.
+function buildPitchAndDots(ticks: number, pitchNote: Note): Note[] {
+  const notes: Note[] = []
+  let remaining = ticks
+  let isFirst = true
+  for (const dur of REST_DURATIONS) {
+    const t = durationTicks(dur)
+    while (remaining >= t) {
+      if (isFirst) {
+        notes.push({ ...pitchNote, id: makeId(), duration: dur })
+        isFirst = false
+      } else {
+        notes.push({
+          id: makeId(),
+          type: "dot",
+          degree: null,
+          octave: 0,
+          accidental: null,
+          duration: dur,
+          voice: pitchNote.voice,
+          tuplet: null,
+          tied: false,
+          articulations: [],
+        })
+      }
+      remaining -= t
+    }
+  }
+  return notes
+}
+
+// When an insertion crosses a beat boundary, split insertSeq so that:
+//   • The portion fitting in the current beat becomes pitch-note(s) + dot(s).
+//   • The overflow into the next beat(s)/bar(s) becomes dot note(s).
+// This keeps notes beat-aligned per not angka notation conventions.
+//
+// TODO (cross-bar tie improvement): when the crossing is a bar boundary (not merely a
+// beat boundary), set tied=true on the last note of the current bar and render the
+// overflow bar's first note with the same pitch explicitly (rather than a plain dot),
+// so the score shows a proper tie arc across the barline.
+function handleBeatCrossing(score: Score, cursor: CursorPosition, insertSeq: Note[]): Note[] {
+  const { partId, measureIndex, noteIndex } = cursor
+  const part = score.parts.find((p) => p.id === partId)
+  if (!part) return insertSeq
+  const measure = part.measures[measureIndex]
+  if (!measure) return insertSeq
+
+  const cursorOffset = measure.notes.slice(0, noteIndex).reduce((s, n) => s + noteTicks(n), 0)
+  const beatSize = (4 * DEFAULT_DIVISION) / score.timeSignature.denominator
+  const ticksWithinBeat = cursorOffset % beatSize
+  const remainingInBeat = ticksWithinBeat === 0 ? beatSize : beatSize - ticksWithinBeat
+
+  const insertTicks = insertSeq.reduce((s, n) => s + noteTicks(n), 0)
+  if (insertTicks <= remainingInBeat) return insertSeq
+
+  const pitchNote = insertSeq.find((n) => n.type === "note") ?? insertSeq[0]
+  return [
+    ...buildPitchAndDots(remainingInBeat, pitchNote),
+    ...greedyDotFill(insertTicks - remainingInBeat),
+  ]
+}
+
+// ── Measure tick total ────────────────────────────────────────────────────────
+
+function measureTotalTicks(timeSignature: { numerator: number; denominator: number }): number {
+  const unitTicks = (4 * DEFAULT_DIVISION) / timeSignature.denominator
+  return unitTicks * timeSignature.numerator
+}
+
+// ── Note ticks (non-tuplet only; mutations only deal with non-tuplet notes) ──
+
+function noteTicks(note: Note): number {
+  return durationTicks(note.duration)
+}
+
+// ── insertNoteAtCursor ───────────────────────────────────────────────────────
+// §3.4.1 Cases 1, 2, 3 + cross-measure (task 2.2, 2.3)
+
+export interface InsertNoteOptions {
+  degree: 1 | 2 | 3 | 4 | 5 | 6 | 7
+  duration: Duration
+  octave: number
+  accidental: Accidental | null
+  articulations: ArticulationMark[]
+}
+
+export interface MutationResult {
+  score: Score
+  newCursor: CursorPosition
+}
+
+export interface ValidationWarning {
+  type: "over-wide"
+  message: string
+}
+
+export interface InsertResult {
+  score: Score
+  newCursor: CursorPosition
+  warning?: ValidationWarning
+}
+
+// Expand Whole/Half pitch into [note q, dot q, ...] sequence
+function expandPitch(opts: InsertNoteOptions): Note[] {
+  const { degree, octave, accidental, articulations } = opts
+  const baseNote: Note = {
+    id: makeId(),
+    type: "note",
+    degree,
+    octave,
+    accidental,
+    duration: "quarter",
+    voice: 1,
+    tuplet: null,
+    tied: false,
+    articulations,
+  }
+  const dotNote: Note = {
+    id: makeId(),
+    type: "dot",
+    degree: null,
+    octave: 0,
+    accidental: null,
+    duration: "quarter",
+    voice: 1,
+    tuplet: null,
+    tied: false,
+    articulations: [],
+  }
+
+  if (opts.duration === "whole") {
+    // [note q, dot q, dot q, dot q]
+    return [baseNote, { ...dotNote, id: makeId() }, { ...dotNote, id: makeId() }, { ...dotNote, id: makeId() }]
+  } else {
+    // half: [note q, dot q]
+    return [baseNote, { ...dotNote, id: makeId() }]
+  }
+}
+
+// Expand Whole/Half rest into quarter rests
+function expandRest(duration: "whole" | "half"): Note[] {
+  const count = duration === "whole" ? 4 : 2
+  return Array.from({ length: count }, () => makeRest("quarter"))
+}
+
+export function insertNoteAtCursor(
+  score: Score,
+  cursor: CursorPosition,
+  opts: InsertNoteOptions,
+): InsertResult {
+  const { duration } = opts
+  const isWhole = duration === "whole"
+  const isHalf = duration === "half"
+
+  // Build the sequence to insert
+  let insertSeq: Note[]
+  if (isWhole || isHalf) {
+    insertSeq = expandPitch(opts)
+  } else {
+    insertSeq = [{
+      id: makeId(),
+      type: "note",
+      degree: opts.degree,
+      octave: opts.octave,
+      accidental: opts.accidental,
+      duration,
+      voice: 1,
+      tuplet: null,
+      tied: false,
+      articulations: opts.articulations,
+    }]
+  }
+
+  return placeSequence(score, cursor, handleBeatCrossing(score, cursor, insertSeq))
+}
+
+export function insertRestAtCursor(
+  score: Score,
+  cursor: CursorPosition,
+  duration: Duration,
+): InsertResult {
+  const isWhole = duration === "whole"
+  const isHalf = duration === "half"
+
+  let insertSeq: Note[]
+  if (isWhole || isHalf) {
+    insertSeq = expandRest(duration)
+  } else {
+    insertSeq = [makeRest(duration)]
+  }
+
+  return placeSequence(score, cursor, insertSeq)
+}
+
+// Core placement engine — handles the §3.4.1 Replace-with-Remainder-Fill model.
+// insertSeq must use only quarter-or-shorter durations (whole/half already expanded).
+// Any note type at cursor position and beyond is consumable (not just rests).
+// insertSeq is distributed across measures when the sequence overflows the current measure.
+function placeSequence(
+  score: Score,
+  cursor: CursorPosition,
+  insertSeq: Note[],
+): InsertResult {
+  const insertTicks = insertSeq.reduce((sum, n) => sum + noteTicks(n), 0)
+  const totalMeasureTicks = measureTotalTicks(score.timeSignature)
+
+  if (insertTicks > totalMeasureTicks) {
+    return {
+      score,
+      newCursor: cursor,
+      warning: { type: "over-wide", message: "Entry is wider than one measure and was rejected." },
+    }
+  }
+
+  const newParts = score.parts.map((p) => ({ ...p, measures: p.measures.map((m) => ({ ...m, notes: [...m.notes] })) }))
+
+  const { partId, measureIndex, noteIndex } = cursor
+  const partIdx = newParts.findIndex((p) => p.id === partId)
+  if (partIdx < 0) return { score, newCursor: cursor }
+
+  let availTicks = 0
+  const consumeChain: Array<{ partIdx: number; measureIdx: number; noteIdx: number; ticks: number }> = []
+
+  const firstPart = newParts[partIdx]
+  let mIdx = measureIndex
+  let nIdx = noteIndex
+
+  outer: while (true) {
+    if (mIdx >= firstPart.measures.length) {
+      // Auto-append a new measure to all parts
+      const prevLast = firstPart.measures.length - 1
+      if (prevLast >= 0) {
+        const prevBarline = firstPart.measures[prevLast].barlineEnd
+        firstPart.measures[prevLast] = { ...firstPart.measures[prevLast], barlineEnd: prevBarline === "final" ? "normal" : prevBarline }
+      }
+      for (const part of newParts) {
+        const partNewM = createMeasure(part.measures.length, score.timeSignature, "final")
+        part.measures.push({ ...partNewM, notes: [...partNewM.notes] })
+      }
+      if (availTicks + totalMeasureTicks < insertTicks) {
+        return {
+          score,
+          newCursor: cursor,
+          warning: { type: "over-wide", message: "Entry is wider than one measure and was rejected." },
+        }
+      }
+      nIdx = 0
+    }
+
+    const measure = firstPart.measures[mIdx]
+    if (!measure) break
+
+    while (nIdx < measure.notes.length) {
+      const t = noteTicks(measure.notes[nIdx])
+      consumeChain.push({ partIdx, measureIdx: mIdx, noteIdx: nIdx, ticks: t })
+      availTicks += t
+      if (availTicks >= insertTicks) break outer
+      nIdx++
+    }
+
+    mIdx++
+    nIdx = 0
+  }
+
+  if (availTicks < insertTicks) {
+    return {
+      score,
+      newCursor: cursor,
+      warning: { type: "over-wide", message: "Not enough space to place entry." },
+    }
+  }
+
+  // Trim chain to exactly insertTicks consumed
+  let consumed = 0
+  let consumeEnd = 0
+  for (let i = 0; i < consumeChain.length; i++) {
+    consumed += consumeChain[i].ticks
+    consumeEnd = i + 1
+    if (consumed >= insertTicks) break
+  }
+
+  // Group consumed entries by measure (indices are already sorted ascending)
+  const byMeasure = new Map<number, number[]>()
+  for (let i = 0; i < consumeEnd; i++) {
+    const { measureIdx, noteIdx } = consumeChain[i]
+    if (!byMeasure.has(measureIdx)) byMeasure.set(measureIdx, [])
+    byMeasure.get(measureIdx)!.push(noteIdx)
+  }
+
+  const sortedMeasureIdxs = Array.from(byMeasure.keys()).sort((a, b) => a - b)
+  const lastMi = sortedMeasureIdxs[sortedMeasureIdxs.length - 1]
+
+  // Distribute insertSeq notes across consumed measures.
+  // Each measure gets the insertSeq notes whose ticks fit within that measure's consumed budget,
+  // plus a remainder-rest fill for any leftover ticks in that measure.
+  // Because insertSeq notes are quarter-or-shorter and measures are quarter-aligned,
+  // note boundaries always align with measure boundaries.
+  let seqCursor = 0
+  let seqTicksPlaced = 0
+  let newCursorMeasureIdx = measureIndex
+  let newCursorNoteIdx = noteIndex
+
+  for (const mi of sortedMeasureIdxs) {
+    const noteIndices = byMeasure.get(mi)!
+    const part = newParts[partIdx]
+    const origNotes = part.measures[mi].notes
+
+    const measConsumedTicks = noteIndices.reduce((sum, ni) => sum + noteTicks(origNotes[ni]), 0)
+    const budget = Math.min(measConsumedTicks, insertTicks - seqTicksPlaced)
+
+    const seqNotesForMeasure: Note[] = []
+    let seqTicksThisMeasure = 0
+    while (seqCursor < insertSeq.length && seqTicksThisMeasure < budget) {
+      const n = insertSeq[seqCursor]
+      seqNotesForMeasure.push(n)
+      seqTicksThisMeasure += noteTicks(n)
+      seqCursor++
+    }
+    seqTicksPlaced += seqTicksThisMeasure
+
+    const remainderForMeasure = greedyRestFill(measConsumedTicks - seqTicksThisMeasure)
+
+    const measNotes = [...origNotes]
+    const firstIdx = mi === measureIndex ? noteIndices[0] : 0
+    measNotes.splice(firstIdx, noteIndices.length, ...seqNotesForMeasure, ...remainderForMeasure)
+    part.measures[mi] = { ...part.measures[mi], notes: measNotes }
+
+    if (mi === lastMi) {
+      const nextIdx = firstIdx + seqNotesForMeasure.length
+      if (nextIdx < measNotes.length) {
+        newCursorMeasureIdx = mi
+        newCursorNoteIdx = nextIdx
+      } else if (mi + 1 < part.measures.length) {
+        newCursorMeasureIdx = mi + 1
+        newCursorNoteIdx = 0
+      } else {
+        newCursorMeasureIdx = mi
+        newCursorNoteIdx = Math.max(0, measNotes.length - 1)
+      }
+    }
+  }
+
+  for (const part of newParts) {
+    part.measures = part.measures.map((m, i) => ({ ...m, index: i }))
+  }
+
+  return {
+    score: { ...score, parts: newParts },
+    newCursor: { partId, measureIndex: newCursorMeasureIdx, noteIndex: newCursorNoteIdx },
+  }
+}
+
+// ── insertDotAtCursor ─────────────────────────────────────────────────────────
+// Replaces the note at cursor with a dot note of activeDuration (normalized to
+// quarter-or-shorter). Uses placeSequence so it consumes ticks like a regular
+// note insertion (Cases 1/2/3) rather than pushing subsequent notes right.
+
+export function insertDotAtCursor(
+  score: Score,
+  cursor: CursorPosition,
+  activeDuration: Duration,
+): InsertResult {
+  const { partId, measureIndex, noteIndex } = cursor
+  const part = score.parts.find((p) => p.id === partId)
+  if (!part) return { score, newCursor: cursor }
+  const measure = part.measures[measureIndex]
+  if (!measure) return { score, newCursor: cursor }
+  if (!measure.notes[noteIndex]) return { score, newCursor: cursor }
+
+  const dotDuration: Duration =
+    activeDuration === "whole" || activeDuration === "half" ? "quarter" : activeDuration
+
+  const dotNote: Note = {
+    id: makeId(),
+    type: "dot",
+    degree: null,
+    octave: 0,
+    accidental: null,
+    duration: dotDuration,
+    voice: 1,
+    tuplet: null,
+    tied: false,
+    articulations: [],
+  }
+
+  return placeSequence(score, cursor, handleBeatCrossing(score, cursor, [dotNote]))
+}
+
+// ── deleteAtCursor ────────────────────────────────────────────────────────────
+
+export function deleteAtCursor(score: Score, cursor: CursorPosition): MutationResult {
+  const { partId, measureIndex, noteIndex } = cursor
+  const newParts = score.parts.map((p) => {
+    if (p.id !== partId) return p
+    return {
+      ...p,
+      measures: p.measures.map((m, i) => {
+        if (i !== measureIndex) return m
+        const newNotes = m.notes.map((n, ni) => {
+          if (ni !== noteIndex) return n
+          return { ...n, id: makeId(), type: "rest" as const, degree: null, octave: 0, accidental: null, articulations: [], tied: false }
+        })
+        return { ...m, notes: newNotes }
+      }),
+    }
+  })
+  return { score: { ...score, parts: newParts }, newCursor: cursor }
+}
+
+// ── moveCursor ───────────────────────────────────────────────────────────────
+
+export function moveCursor(
+  score: Score,
+  cursor: CursorPosition,
+  direction: "left" | "right" | "up" | "down",
+): CursorPosition {
+  const { partId, measureIndex, noteIndex } = cursor
+
+  if (direction === "right" || direction === "left") {
+    const part = score.parts.find((p) => p.id === partId)
+    if (!part) return cursor
+    const delta = direction === "right" ? 1 : -1
+    const measure = part.measures[measureIndex]
+    const nextNoteIdx = noteIndex + delta
+
+    if (direction === "right") {
+      if (nextNoteIdx < (measure?.notes.length ?? 0)) {
+        return { partId, measureIndex, noteIndex: nextNoteIdx }
+      }
+      // Cross measure
+      if (measureIndex + 1 < part.measures.length) {
+        return { partId, measureIndex: measureIndex + 1, noteIndex: 0 }
+      }
+      return cursor  // clamp at end
+    } else {
+      if (nextNoteIdx >= 0) {
+        return { partId, measureIndex, noteIndex: nextNoteIdx }
+      }
+      // Cross measure
+      if (measureIndex > 0) {
+        const prevMeasure = part.measures[measureIndex - 1]
+        return { partId, measureIndex: measureIndex - 1, noteIndex: Math.max(0, prevMeasure.notes.length - 1) }
+      }
+      return cursor  // clamp at start
+    }
+  }
+
+  if (direction === "up" || direction === "down") {
+    const visibleParts = score.parts.filter((p) => p.visible)
+    const currentIdx = visibleParts.findIndex((p) => p.id === partId)
+    if (currentIdx < 0) return cursor
+    const targetIdx = direction === "up" ? currentIdx - 1 : currentIdx + 1
+    if (targetIdx < 0 || targetIdx >= visibleParts.length) return cursor
+    const targetPart = visibleParts[targetIdx]
+    const targetMeasure = targetPart.measures[measureIndex]
+    if (!targetMeasure) return cursor
+    const clampedNoteIdx = Math.min(noteIndex, targetMeasure.notes.length - 1)
+    return { partId: targetPart.id, measureIndex, noteIndex: Math.max(0, clampedNoteIdx) }
+  }
+
+  return cursor
+}
+
+export function moveToNextMeasure(score: Score, cursor: CursorPosition): CursorPosition {
+  const { partId, measureIndex } = cursor
+  const part = score.parts.find((p) => p.id === partId)
+  if (!part) return cursor
+  const nextMeasureIdx = measureIndex + 1
+  if (nextMeasureIdx >= part.measures.length) return cursor
+  return { partId, measureIndex: nextMeasureIdx, noteIndex: 0 }
+}
+
+export function moveToPrevMeasure(score: Score, cursor: CursorPosition): CursorPosition {
+  const { partId, measureIndex } = cursor
+  if (measureIndex <= 0) return cursor
+  return { partId, measureIndex: measureIndex - 1, noteIndex: 0 }
+}
+
+// ── insertMeasureAfterCursor ─────────────────────────────────────────────────
+
+export function insertMeasureAfterCursor(score: Score, cursor: CursorPosition): MutationResult {
+  const { partId, measureIndex } = cursor
+  const insertAt = measureIndex + 1
+  const totalAfter = (score.parts[0]?.measures.length ?? 0)
+
+  const newParts = score.parts.map((p) => {
+    const newMeasures = [...p.measures]
+    const barlineEnd = insertAt >= totalAfter ? "final" : "normal"
+    const newM = createMeasure(insertAt, score.timeSignature, barlineEnd)
+
+    // Fix barline of the measure before insert point
+    if (insertAt > 0 && insertAt <= newMeasures.length) {
+      const prev = newMeasures[insertAt - 1]
+      if (prev.barlineEnd === "final") {
+        newMeasures[insertAt - 1] = { ...prev, barlineEnd: "normal" }
+      }
+    }
+
+    newMeasures.splice(insertAt, 0, newM)
+    // Re-index
+    return { ...p, measures: newMeasures.map((m, i) => ({ ...m, index: i })) }
+  })
+
+  const newCursor: CursorPosition = { partId, measureIndex: insertAt, noteIndex: 0 }
+  return { score: { ...score, parts: newParts }, newCursor }
+}
+
+// ── deleteMeasureAtCursor ────────────────────────────────────────────────────
+
+export function deleteMeasureAtCursor(score: Score, cursor: CursorPosition): MutationResult {
+  const { partId, measureIndex } = cursor
+  const totalMeasures = score.parts[0]?.measures.length ?? 0
+  if (totalMeasures <= 1) return { score, newCursor: cursor }  // can't delete last measure
+
+  const newParts = score.parts.map((p) => {
+    const newMeasures = p.measures.filter((_, i) => i !== measureIndex)
+    // Ensure last measure has final barline
+    if (newMeasures.length > 0) {
+      const last = newMeasures[newMeasures.length - 1]
+      if (last.barlineEnd !== "final") {
+        newMeasures[newMeasures.length - 1] = { ...last, barlineEnd: "final" }
+      }
+    }
+    return { ...p, measures: newMeasures.map((m, i) => ({ ...m, index: i })) }
+  })
+
+  const newMeasureCount = newParts[0]?.measures.length ?? 0
+  const newMeasureIdx = Math.min(measureIndex, newMeasureCount - 1)
+  const part = newParts.find((p) => p.id === partId)
+  const measure = part?.measures[newMeasureIdx]
+  const noteIndex = Math.min(cursor.noteIndex, (measure?.notes.length ?? 1) - 1)
+
+  const newCursor: CursorPosition = { partId, measureIndex: newMeasureIdx, noteIndex: Math.max(0, noteIndex) }
+  return { score: { ...score, parts: newParts }, newCursor }
+}
+
+// ── measureHasNonRest ─────────────────────────────────────────────────────────
+
+export function measureHasNonRest(score: Score, partId: string, measureIndex: number): boolean {
+  const part = score.parts.find((p) => p.id === partId)
+  if (!part) return false
+  const measure = part.measures[measureIndex]
+  if (!measure) return false
+  return measure.notes.some((n) => n.type === "note" || n.type === "dot")
+}
+
+// ── toggleAccidental ─────────────────────────────────────────────────────────
+
+export function toggleAccidentalOnNote(
+  score: Score,
+  cursor: CursorPosition,
+  accidental: Accidental,
+): Score {
+  const { partId, measureIndex, noteIndex } = cursor
+  return {
+    ...score,
+    parts: score.parts.map((p) =>
+      p.id !== partId ? p : {
+        ...p,
+        measures: p.measures.map((m, i) =>
+          i !== measureIndex ? m : {
+            ...m,
+            notes: m.notes.map((n, ni) =>
+              ni !== noteIndex ? n : {
+                ...n,
+                accidental: n.accidental === accidental ? null : accidental,
+              }
+            ),
+          }
+        ),
+      }
+    ),
+  }
+}
+
+// ── toggleArticulation ────────────────────────────────────────────────────────
+
+export function toggleArticulationOnNote(
+  score: Score,
+  cursor: CursorPosition,
+  mark: ArticulationMark,
+): Score {
+  const { partId, measureIndex, noteIndex } = cursor
+  return {
+    ...score,
+    parts: score.parts.map((p) =>
+      p.id !== partId ? p : {
+        ...p,
+        measures: p.measures.map((m, i) =>
+          i !== measureIndex ? m : {
+            ...m,
+            notes: m.notes.map((n, ni) => {
+              if (ni !== noteIndex) return n
+              const has = n.articulations.includes(mark)
+              return {
+                ...n,
+                articulations: has
+                  ? n.articulations.filter((a) => a !== mark)
+                  : [...n.articulations, mark],
+              }
+            }),
+          }
+        ),
+      }
+    ),
+  }
+}
+
+// ── toggleTied ────────────────────────────────────────────────────────────────
+
+export function toggleTiedOnNote(score: Score, cursor: CursorPosition): Score {
+  const { partId, measureIndex, noteIndex } = cursor
+  return {
+    ...score,
+    parts: score.parts.map((p) =>
+      p.id !== partId ? p : {
+        ...p,
+        measures: p.measures.map((m, i) =>
+          i !== measureIndex ? m : {
+            ...m,
+            notes: m.notes.map((n, ni) =>
+              ni !== noteIndex ? n : { ...n, tied: !n.tied }
+            ),
+          }
+        ),
+      }
+    ),
+  }
+}
+
+// ── shiftOctave ───────────────────────────────────────────────────────────────
+
+export function shiftOctaveOnNote(score: Score, cursor: CursorPosition, delta: 1 | -1): Score {
+  const { partId, measureIndex, noteIndex } = cursor
+  return {
+    ...score,
+    parts: score.parts.map((p) =>
+      p.id !== partId ? p : {
+        ...p,
+        measures: p.measures.map((m, i) =>
+          i !== measureIndex ? m : {
+            ...m,
+            notes: m.notes.map((n, ni) =>
+              ni !== noteIndex ? n : { ...n, octave: n.octave + delta }
+            ),
+          }
+        ),
+      }
+    ),
+  }
+}

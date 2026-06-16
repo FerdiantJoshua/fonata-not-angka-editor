@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react"
+import { useState, useCallback } from "react"
 import { TopBar } from "@/components/editor/top-bar"
 import { Toolbar } from "@/components/editor/toolbar"
 import { VoicePanel } from "@/components/editor/voice-panel"
@@ -6,9 +6,11 @@ import { PropertiesPanel } from "@/components/editor/properties-panel"
 import { ScoreCanvas } from "@/src/components/editor/ScoreCanvas"
 import { KeyboardShortcutsModal } from "@/components/editor/keyboard-shortcuts-modal"
 import { NewScoreDialog, NewScoreSettings } from "@/components/editor/new-score-dialog"
-import { useEditorStore } from "@/src/store/useEditorStore"
+import { useEditorStore, useTemporalStore } from "@/src/store/useEditorStore"
+import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
 import { nameToKeySignature } from "@/src/model/key-mapping"
-import type { Part, Measure, Score, ScoreDisplaySettings, ArticulationMark } from "@/src/model"
+import type { Part, Score, ScoreDisplaySettings, ArticulationMark } from "@/src/model"
+import { createMeasure } from "@/src/model"
 
 const generateId = () => Math.random().toString(36).substring(2, 11)
 
@@ -19,20 +21,20 @@ const voiceColors: Record<string, string> = {
   B: "var(--voice-bass)",
 }
 
-function createEmptyMeasures(count: number): Measure[] {
-  return Array.from({ length: count }, (_, i) => ({
-    index: i,
-    notes: [],
-    barlineEnd: i === count - 1 ? "final" : "normal",
-    timeSignatureChange: null,
-    keyChange: null,
-    collapsed: false,
-    collapseGroupSize: null,
-  }))
+function createEmptyMeasures(
+  count: number,
+  timeSignature: { numerator: number; denominator: number } = { numerator: 4, denominator: 4 },
+): ReturnType<typeof createMeasure>[] {
+  return Array.from({ length: count }, (_, i) =>
+    createMeasure(i, timeSignature, i === count - 1 ? "final" : "normal")
+  )
 }
 
 export default function NotAngkaEditor() {
   const { score, editorState, uiState, setScore, setEditorState, setUiState } = useEditorStore()
+  const { undo, redo, canUndo, canRedo } = useTemporalStore()
+
+  useKeyboardHandler({ score, editorState, setScore, setEditorState, setUiState, undo, redo })
 
   // isSlurActive is a local UI flag for the toolbar slur button only — it tracks whether the
   // user has pressed the slur toggle, but does not mutate the score. Real slur creation is M4.
@@ -85,7 +87,7 @@ export default function NotAngkaEditor() {
       name: `V${score.parts.length + 1}`,
       color: "var(--primary)",
       visible: true,
-      measures: createEmptyMeasures(measureCount),
+      measures: createEmptyMeasures(measureCount, score.timeSignature),
       lyricLines: [],
       sharedLyricsWith: null,
     }
@@ -140,7 +142,7 @@ export default function NotAngkaEditor() {
         name,
         color: voiceColors[name] || "var(--primary)",
         visible: true,
-        measures: createEmptyMeasures(measureCount),
+        measures: createEmptyMeasures(measureCount, { numerator, denominator }),
         lyricLines: [],
         sharedLyricsWith: null,
       }
@@ -155,20 +157,9 @@ export default function NotAngkaEditor() {
       parts,
       updatedAt: new Date().toISOString(),
     })
-    setEditorState({ activePart: parts[0]?.id ?? null })
+    setEditorState({ activePart: parts[0]?.id ?? null, cursorPosition: null, selection: null, mode: "select" })
     setUiState({ newScoreDialogOpen: false })
   }
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "?" && !e.ctrlKey && !e.metaKey) {
-        e.preventDefault()
-        setUiState({ shortcutsModalOpen: true })
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [setUiState])
 
   const noteProperties = useCallback(() => {
     if (!selectedNoteId) return null
@@ -202,10 +193,10 @@ export default function NotAngkaEditor() {
         onExportPdf={() => window.print()}
         onExportMusicXml={() => {}}
         onImportMusicXml={() => {}}
-        onUndo={() => {}}
-        onRedo={() => {}}
-        canUndo={false}
-        canRedo={false}
+        onUndo={undo}
+        onRedo={redo}
+        canUndo={canUndo}
+        canRedo={canRedo}
         onShowShortcuts={() => setUiState({ shortcutsModalOpen: true })}
         onOpenSettings={() => {}}
       />
@@ -246,7 +237,7 @@ export default function NotAngkaEditor() {
           displaySettings={score.displaySettings}
           zoom={uiState.zoom}
           selectedNoteId={selectedNoteId}
-          cursorPosition={editorState.cursorPosition}
+          editorState={editorState}
           onNoteClick={handleNoteClick}
         />
 

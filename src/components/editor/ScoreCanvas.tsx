@@ -6,13 +6,15 @@ import { renderOverlines } from "@/src/renderer/overline-renderer"
 import { renderArticulations } from "@/src/renderer/articulation-renderer"
 import { renderBarlines } from "@/src/renderer/barline-renderer"
 import { renderHeader, renderFooter, renderKeyChangeLabels, renderPartLabels } from "@/src/renderer/header-renderer"
+import { renderCursor } from "@/src/renderer/cursor-renderer"
+import type { EditorState } from "@/src/store/useEditorStore"
 
 export interface ScoreCanvasProps {
   score: Score
   displaySettings: ScoreDisplaySettings
   zoom: number
   selectedNoteId: string | null
-  cursorPosition: { partId: string; measureIndex: number; noteIndex: number } | null
+  editorState: Pick<EditorState, "mode" | "cursorPosition">
   onNoteClick: (partId: string, measureIndex: number, noteId: string) => void
 }
 
@@ -21,6 +23,7 @@ const A4_WIDTH = 794  // A4 width in px at 96dpi
 export function ScoreCanvas({
   score,
   zoom,
+  editorState,
   onNoteClick,
 }: ScoreCanvasProps) {
   // Can use this if we want to enable responsive width
@@ -90,6 +93,11 @@ export function ScoreCanvas({
     [plan, score],
   )
 
+  const cursorElements = useMemo(
+    () => renderCursor(plan, score, editorState),
+    [plan, score, editorState],
+  )
+
   // Dev-mode tick alignment smoke test
   useEffect(() => {
     if (import.meta.env.DEV) {
@@ -126,6 +134,7 @@ export function ScoreCanvas({
         <g id="overlines">{overlineElements}</g>
         <g id="articulations">{articulationElements}</g>
         <g id="footer">{footerElements}</g>
+        <g id="cursor">{cursorElements}</g>
       </svg>
     </div>
   )

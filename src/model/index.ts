@@ -52,3 +52,5 @@ export {
 } from "./validation"
 
 export { DEMO_SCORE } from "./demo-score"
+
+export { createMeasure } from "./factory"

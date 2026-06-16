@@ -1,7 +1,31 @@
-import { create } from "zustand"
+import { create, useStore } from "zustand"
 import { temporal } from "zundo"
 import { DEMO_SCORE } from "@/src/model/demo-score"
 import type { Score, Duration, Accidental, ArticulationMark } from "@/src/model"
+
+const LOCALSTORAGE_KEY = "not-angka-score-v1"
+
+function loadScore(): Score | null {
+  try {
+    const raw = localStorage.getItem(LOCALSTORAGE_KEY)
+    if (!raw) return null
+    return JSON.parse(raw) as Score
+  } catch {
+    return null
+  }
+}
+
+let _debounceTimer: ReturnType<typeof setTimeout> | null = null
+function debouncedSaveScore(score: Score) {
+  if (_debounceTimer) clearTimeout(_debounceTimer)
+  _debounceTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify(score))
+    } catch {
+      // localStorage may be unavailable (private mode quota)
+    }
+  }, 2000)
+}
 
 export interface CursorPosition {
   partId: string
@@ -41,7 +65,7 @@ export interface EditorStore {
 export const useEditorStore = create<EditorStore>()(
   temporal(
     (set) => ({
-      score: DEMO_SCORE,
+      score: loadScore() ?? DEMO_SCORE,
       editorState: {
         mode: "select",
         cursorPosition: null,
@@ -68,7 +92,30 @@ export const useEditorStore = create<EditorStore>()(
     }),
     {
       partialize: (state) => ({ score: state.score }),
+      // Reference equality: setEditorState/setUiState calls don't change score's object
+      // reference, so they won't create spurious history entries.
+      equality: (a, b) => a.score === b.score,
       limit: 100,
     }
   )
 )
+
+// Persist score changes to localStorage with 2s debounce.
+// Subscribes outside React render cycle so it fires on every setScore.
+useEditorStore.subscribe((state) => {
+  debouncedSaveScore(state.score)
+})
+
+// Hook to access zundo's temporal store for undo/redo.
+export function useTemporalStore() {
+  const { undo, redo, pastStates, futureStates } = useStore(
+    useEditorStore.temporal,
+    (state) => state,
+  )
+  return {
+    undo,
+    redo,
+    canUndo: pastStates.length > 0,
+    canRedo: futureStates.length > 0,
+  }
+}
