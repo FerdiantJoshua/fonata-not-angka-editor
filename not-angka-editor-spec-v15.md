@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.14  
+**Version:** 0.15  
 **Status:** Draft — under review  
-**Last updated:** 2026-06-06
+**Last updated:** 2026-06-16
 
 ---
 
@@ -222,6 +222,8 @@ Note input is keyboard-first. A **cursor** (highlighted cell) shows the active i
 | `Shift+↓` | Lower octave (add dot below) |
 | `Shift+S` | Toggle sharp on selected note |
 | `Shift+F` | Toggle flat on selected note |
+| `/` | Toggle sharp on selected note (quick alias for `Shift+S`; no-op on rest/dot) |
+| `\` | Toggle flat on selected note (quick alias for `Shift+F`; no-op on rest/dot) |
 | `N` | Toggle natural (remove accidental) |
 | `Delete` / `Backspace` | Replace the note at cursor with a rest of the same duration. If the element is a `type:"dot"` note, it is replaced with a `type:"rest"` of the same duration. The cursor does not advance — it stays on the newly placed rest. |
 
@@ -1209,4 +1211,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.14 —*
+*— End of Specification v0.15 —*

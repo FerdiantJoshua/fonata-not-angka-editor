@@ -15,7 +15,7 @@ The primary goal of v1 is a **print-ready, WYSIWYG score editor**. Audio playbac
 | Styling | Tailwind CSS v4 via `@tailwindcss/vite` plugin (NOT PostCSS) |
 | UI components | Radix UI (shadcn/ui convention) — see `components/ui/` |
 | Score rendering | Custom SVG renderer — `src/components/editor/ScoreCanvas.tsx` |
-| State | React `useState` for now (Zustand + zundo planned for M2+) |
+| State | **Zustand** (`useEditorStore`) + **zundo** middleware (undo/redo) — M2a complete |
 | Dev | `pnpm` — run `pnpm dev` to start |
 
 **The Next.js → Vite migration is complete.** `next.config.mjs`, `postcss.config.mjs`, `next-env.d.ts`, and `app/layout.tsx` have been deleted. The entry point is `index.html` → `src/main.tsx` → `src/App.tsx`.
@@ -50,7 +50,20 @@ src/
     header-renderer.tsx                       — Pass 6: renderHeader(), renderFooter(), renderKeyChangeLabels(), renderPartLabels(), formatKeyLabel()
 
   components/editor/
-    ScoreCanvas.tsx                           — assembles all 6 renderer passes; fixed A4 width (794px); useMemo for each pass
+    ScoreCanvas.tsx                           — assembles all 7 renderer passes; fixed A4 width (794px); useMemo for each pass
+
+  store/
+    useEditorStore.ts                         — Zustand store: score, editorState, uiState + setScore/setEditorState/setUiState; zundo temporal wrapper (partialize: score only, limit: 100); useTemporalStore() hook for undo/redo/canUndo/canRedo; localStorage auto-save (2s debounce) + hydration on load
+
+  model/
+    factory.ts                                — createMeasure(index, timeSignature, barlineEnd): pre-populates notes with rests per §3.1
+    mutations.ts                              — pure (score, …) → { score, newCursor } functions: insertNoteAtCursor, insertRestAtCursor, insertDotAtCursor, deleteAtCursor, moveCursor, moveToNextMeasure/Prev, insertMeasureAfterCursor, deleteMeasureAtCursor, toggleAccidentalOnNote, toggleArticulationOnNote, toggleTiedOnNote, shiftOctaveOnNote
+
+  hooks/
+    useKeyboardHandler.ts                     — global keydown handler for all M2 shortcuts (§3.3, §3.4, §3.6, §3.8); ignores editable targets; dispatches to mutations + store
+
+  renderer/
+    cursor-renderer.tsx                       — Pass 7: renderCursor() → cursor rect over the active note (filled in input mode, outline in select mode)
 
 vite.config.ts                                — @vitejs/plugin-react + @tailwindcss/vite; @ alias → project root
 tsconfig.json                                 — Vite-compatible; "types": ["vite/client"]; paths: @/* → ./*
@@ -62,10 +75,10 @@ These files live under `components/` (root level) and are imported directly by `
 
 ```
 components/editor/
-  toolbar.tsx                   — active; imported by src/App.tsx; uses legacy LegacyVoice/LegacyScoreSettings adapter types
+  toolbar.tsx                   — active; imported by src/App.tsx; migrated to canonical Duration (M2a)
   top-bar.tsx                   — active; imported by src/App.tsx
-  voice-panel.tsx               — active; imported by src/App.tsx
-  properties-panel.tsx          — active; imported by src/App.tsx; known crash: Select.Item with empty value on note click
+  voice-panel.tsx               — active; imported by src/App.tsx; migrated to canonical Part[] (M2a)
+  properties-panel.tsx          — active; imported by src/App.tsx; migrated to canonical Score (M2a)
   keyboard-shortcuts-modal.tsx  — active; imported by src/App.tsx
   new-score-dialog.tsx          — active; imported by src/App.tsx
 
@@ -75,7 +88,7 @@ hooks/
   use-toast.ts                  — active; imported by components/ui/toaster.tsx
 ```
 
-These panel components still use a legacy data shape (`LegacyVoice`, `LegacyScoreSettings`) via adapter types defined in `src/App.tsx`. They are **not yet migrated** to the canonical `Score`/`Part` model. That migration is planned for M2+.
+These panel components were migrated to the canonical `Score`/`Part` model in M2a. `LegacyVoice` and `LegacyScoreSettings` no longer exist anywhere in the codebase.
 
 ### Old files — orphaned (safe to delete, not yet done)
 
@@ -91,12 +104,12 @@ components/theme-provider.tsx           — was only used by app/layout.tsx (del
 
 > **Rule for future sessions:** Before deleting orphaned files, confirm with the user. `app/page.tsx` in particular contains the old prototype rendering logic which may be useful as a reference during M2 panel migration.
 
-not-angka-editor-spec-v14.md             — product specification (source of truth)
+not-angka-editor-spec-v15.md             — product specification (source of truth)
 openspec/                                — OpenSpec change management directory
 
 ## Working Principles
 
-- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v14.md`.
+- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v15.md`.
 - **No implementation without spec.** If a feature isn't in the spec, add it as an open question first, discuss with user, then implement.
 - **Code beats archived specs on naming/shape gaps.** When the implementation and an archived capability spec disagree on a field name, field presence, or interface shape, treat the code as SSOT. Archived specs are not always kept in sync with implementation detail changes. Flag the gap in CLAUDE.md rather than silently propagating the stale spec name into new delta specs.
 - **Score canvas is a pure SVG renderer.** It takes props and renders SVG — no internal state for score data.
@@ -104,9 +117,33 @@ openspec/                                — OpenSpec change management director
 - **Model import rule.** All imports of score data types come from `@/src/model` (the index). Never import from individual files like `@/src/model/types`.
 - **Variable naming — use full names in code and specs.** The user has renamed short variables to full names for readability: `noteLayout` (not `nl`), `fontSize` (not `fs`), `displaySettings` (not `ds`). Use full names in all new code and spec text. Exceptions: `r` for radius, `i`/`j`/`k` for loop indices, and other universally obvious abbreviations.
 
+## M2 Implementation Status (M2a: Zustand migration + M2b: Keyboard input)
+
+**Both M2a and M2b are complete and archived.**
+
+### What was built (M2a — Zustand migration)
+
+- **`src/store/useEditorStore.ts`**: Zustand store with `score`, `editorState`, `uiState` slices. zundo temporal wrapper partializes on `score` only (limit: 100). `setScore`/`setEditorState`/`setUiState` are the only mutation paths. `useTemporalStore()` exposes `undo`/`redo`/`canUndo`/`canRedo`.
+- **Panel migration**: `toolbar.tsx` → canonical `Duration`; `voice-panel.tsx` → `Part[]`; `properties-panel.tsx` → `Score`. `LegacyVoice` and `LegacyScoreSettings` are gone.
+- **`src/App.tsx`** replaced all `useState` score/ui fields with store reads; removed all legacy adapters.
+
+### What was built (M2b — Keyboard input)
+
+- **`src/model/factory.ts`**: `createMeasure()` — pre-populates with `numerator` rests of the denominator unit (§3.1). All measure creation paths route through it.
+- **`src/model/mutations.ts`**: Pure tick-based entry engine implementing §3.4.1 Cases 1–4. Greedy remainder fill and greedy rest consume with cross-measure/auto-append; whole/half expansion to quarter-plus-dot runs; dot insertion; delete-to-rest; navigation; measure insert/delete; accidental/articulation/tie/octave toggles.
+- **`src/renderer/cursor-renderer.tsx`** (Pass 7): cursor rect over the active `NoteLayout` bounding box. Filled highlight in input mode; outline in select mode.
+- **`src/hooks/useKeyboardHandler.ts`**: Global keydown handler — pitch entry (`1–7`, `0`), duration shortcuts (`Shift+1–6`; accepts both US symbol keys `!@#$%^` and digit+shift for cross-layout compatibility), octave (`Shift+↑/↓`), accidentals (`Shift+S`/`Shift+F`/`N` plus `/` and `\` quick aliases), articulations (`Shift+A/D/E`), dot/tie (`.`/`-`), navigation, measure ops, undo/redo, M7 no-ops, Space consumed, `?` opens modal.
+- **`useEditorStore.ts`** (M2b additions): localStorage auto-save (2s debounce, key `not-angka-score-v1`); hydration from localStorage on store creation (loaded score is baseline, not an undo step); undo/redo wired via `useTemporalStore`.
+
+### Known limitations carried from M1 (still applies)
+
+Items 1–9 from the M1 known limitations list remain open. M2 did not address them.
+
+---
+
 ## M1 Implementation Status (m1-data-model-renderer)
 
-**All 44 code tasks are complete. Task 8.5 (visual spot-check) is the only remaining task.**
+**All tasks complete and archived.**
 
 ### What was built
 - **Vite migration**: `package.json`, `vite.config.ts`, `tsconfig.json`, `index.html`, `src/main.tsx`, `src/index.css`, `src/App.tsx`. The `@` alias maps to the project root (not `src/`), which keeps all existing `@/components/editor/...` imports working without changes.

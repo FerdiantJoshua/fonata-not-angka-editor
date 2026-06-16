@@ -35,9 +35,9 @@ In M1, `selectedNoteId` and `cursorPosition` are always `null` and `onNoteClick`
 
 ---
 
-### Requirement: Rendering pipeline — five passes in order, with explicit data contracts
+### Requirement: Rendering pipeline — passes in order, with explicit data contracts
 
-The renderer SHALL execute six passes in order. Each pass's input and output types are the contract between passes.
+The renderer SHALL execute its passes in order. Each pass's input and output types are the contract between passes. With the cursor overlay added in M2, the pipeline runs Layout → Note draw → Overline → Articulation → Barline → Header → **Cursor**, the cursor pass rendered last so it sits above every other layer.
 
 ```
 Score + canvasWidth
@@ -63,6 +63,11 @@ Score + LayoutPlan
   │
   ▼ Pass 5: Header
 React.ReactElement[] (SVG)
+
+LayoutPlan + editorState
+  │
+  ▼ Pass 7: Cursor
+React.ReactElement[] (SVG)   ← rendered last, on top of all layers
 ```
 
 **Pass-to-pass contracts:**
@@ -75,6 +80,7 @@ React.ReactElement[] (SVG)
 | 3b — Articulation | `renderArticulations(plan, score, articulationAnchors): ReactElement[]` | `ReactElement[]` |
 | 4 — Barline | `renderBarlines(score, plan): ReactElement[]` | `ReactElement[]` |
 | 5 — Header | `renderHeader(score, plan): ReactElement[]` | `ReactElement[]` |
+| 7 — Cursor | `renderCursor(plan, score, editorState): ReactElement[]` | `ReactElement[]` |
 
 **How Pass 2 uses LayoutPlan:**
 For each note in `score.parts[p].measures[m].notes`:
@@ -92,6 +98,9 @@ For each note with `articulations.length > 0`, look up `articulationAnchors.get(
 **How Pass 4 uses LayoutPlan:**
 For each measure boundary: barline x = `measureLayout.x + measureLayout.width`. Barline spans from `rowLayout.partTops[firstVisiblePartId]` to `rowLayout.partTops[lastVisiblePartId] + voiceRowHeight`.
 
+**How Pass 7 uses LayoutPlan and editorState:**
+Detailed in the dedicated cursor-pass requirement below.
+
 #### Scenario: Overlines always appear above note numerals visually
 - **WHEN** the SVG is rendered
 - **THEN** the overline `<g>` element appears after the note `<g>` in the SVG DOM
@@ -99,6 +108,10 @@ For each measure boundary: barline x = `measureLayout.x + measureLayout.width`. 
 #### Scenario: Articulations always appear above overlines visually
 - **WHEN** the SVG is rendered
 - **THEN** the articulation `<g>` element appears after the overline `<g>` in the SVG DOM
+
+#### Scenario: Cursor overlay is rendered above all other layers
+- **WHEN** the SVG is rendered with a non-null `cursorPosition`
+- **THEN** the cursor `<g>` element appears after every other layer group in the SVG DOM
 
 ---
 
@@ -596,4 +609,39 @@ renderArticulations(
 #### Scenario: Articulation anchor falls back to topY for unbeamed notes
 - **WHEN** a quarter note (overlineCount=0, no tuplet) has `articulations: ["fermata"]`
 - **THEN** the fermata is positioned above the note's topY (numeral top, adjusted for octave dots) with a 2px clearance gap
+
+---
+
+### Requirement: Cursor overlay pass
+
+A new `renderCursor(plan, score, editorState)` pass (`src/renderer/cursor-renderer.tsx`) SHALL draw a highlight around the `NoteLayout` bounding box at `editorState.cursorPosition`. It SHALL be the final pass in SVG DOM order. When `cursorPosition` is `null`, it SHALL render nothing.
+
+The lookup path SHALL be:
+
+```
+cursorPosition { partId, measureIndex, noteIndex }
+  → score.parts[partId].measures[measureIndex].notes[noteIndex]
+  → note.id
+  → the matching NoteLayout in plan (via row → measure → note)
+  → NoteLayout { x, slotX, slotWidth, topY, ... }
+  → rect from (slotX, topY) to (slotX + slotWidth, baseline + descender)
+```
+
+The cursor SHALL render differently by mode:
+- **Input mode (`mode: "input"`):** a solid, filled highlight rectangle (e.g. blue tint).
+- **Select mode (`mode: "select"`):** an outline-only rectangle (border, no fill).
+
+Because measures are pre-populated with rests, every cursor position resolves to a real `NoteLayout`; there is no empty-cell special case.
+
+#### Scenario: Input-mode cursor is a solid highlight
+- **WHEN** `mode` is `input` and `cursorPosition` points at a note
+- **THEN** a filled highlight rectangle is drawn around that note's layout box
+
+#### Scenario: Select-mode cursor is an outline
+- **WHEN** `mode` is `select` and `cursorPosition` points at a note
+- **THEN** an outline-only rectangle is drawn around that note's layout box
+
+#### Scenario: No cursor when position is null
+- **WHEN** `cursorPosition` is `null`
+- **THEN** the cursor pass renders no elements
 

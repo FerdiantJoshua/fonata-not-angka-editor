@@ -61,7 +61,7 @@ In input mode, keys `1`–`7` SHALL enter a note of the corresponding scale degr
 The handler SHALL support, per spec §3.3, §3.4, §3.6:
 
 - `Shift+↑` / `Shift+↓` — raise / lower the active octave shift (applied to the next entered note).
-- `Shift+S` / `Shift+F` — toggle sharp / flat on the selected note; `N` — toggle natural (remove accidental).
+- `Shift+S` / `Shift+F` — toggle sharp / flat on the selected note; `N` — toggle natural (remove accidental). `/` and `\` are quick aliases for sharp and flat respectively (no-op on rest/dot).
 - `Shift+A` / `Shift+D` / `Shift+E` — toggle accent / staccato / fermata on the selected note.
 - `.` — insert a one-shot `type: "dot"` note after the cursor note (`insertDotAtCursor`).
 - `-` — toggle `Note.tied` on the selected note.
