@@ -37,7 +37,7 @@ In M1, `selectedNoteId` and `cursorPosition` are always `null` and `onNoteClick`
 
 ### Requirement: Rendering pipeline — passes in order, with explicit data contracts
 
-The renderer SHALL execute its passes in order. Each pass's input and output types are the contract between passes. With the cursor overlay added in M2, the pipeline runs Layout → Note draw → Overline → Articulation → Barline → Header → **Cursor**, the cursor pass rendered last so it sits above every other layer.
+The renderer SHALL execute its passes in order. Each pass's input and output types are the contract between passes. With Pass 8 added in M3, the pipeline runs Layout → Note draw → Overline → Articulation → Barline → Header → Cursor → **Slur**, the slur pass rendered last so arcs sit above every other layer.
 
 ```
 Score + canvasWidth
@@ -66,8 +66,13 @@ React.ReactElement[] (SVG)
 
 LayoutPlan + editorState
   │
-  ▼ Pass 7: Cursor
-React.ReactElement[] (SVG)   ← rendered last, on top of all layers
+  ▼ Pass 7: Cursor + Selection Highlight
+React.ReactElement[] (SVG)   ← renders cursor rect and multi-note selection highlight
+
+LayoutPlan + Score
+  │
+  ▼ Pass 8: Slur
+React.ReactElement[] (SVG)   ← rendered last, above all other layers
 ```
 
 **Pass-to-pass contracts:**
@@ -81,6 +86,7 @@ React.ReactElement[] (SVG)   ← rendered last, on top of all layers
 | 4 — Barline | `renderBarlines(score, plan): ReactElement[]` | `ReactElement[]` |
 | 5 — Header | `renderHeader(score, plan): ReactElement[]` | `ReactElement[]` |
 | 7 — Cursor | `renderCursor(plan, score, editorState): ReactElement[]` | `ReactElement[]` |
+| 8 — Slur | `renderSlurs(plan, score): ReactElement[]` | `ReactElement[]` |
 
 **How Pass 2 uses LayoutPlan:**
 For each note in `score.parts[p].measures[m].notes`:
@@ -99,21 +105,30 @@ For each note with `articulations.length > 0`, look up `articulationAnchors.get(
 For each measure boundary: barline x = `measureLayout.x + measureLayout.width`. Barline spans from `rowLayout.partTops[firstVisiblePartId]` to `rowLayout.partTops[lastVisiblePartId] + voiceRowHeight`.
 
 **How Pass 7 uses LayoutPlan and editorState:**
-Detailed in the dedicated cursor-pass requirement below.
+Detailed in the cursor and selection highlight requirement below.
+
+**How Pass 8 uses LayoutPlan and Score:**
+For each `Slur` in `score.slurs`, resolve endpoint note layouts, determine row membership from `plan.rows`, and render single or split Bézier arc segments above `rowLayout.slurBandTop`. See slur-renderer for full geometry specification.
 
 #### Scenario: Overlines always appear above note numerals visually
+
 - **WHEN** the SVG is rendered
 - **THEN** the overline `<g>` element appears after the note `<g>` in the SVG DOM
 
 #### Scenario: Articulations always appear above overlines visually
+
 - **WHEN** the SVG is rendered
 - **THEN** the articulation `<g>` element appears after the overline `<g>` in the SVG DOM
 
-#### Scenario: Cursor overlay is rendered above all other layers
-- **WHEN** the SVG is rendered with a non-null `cursorPosition`
-- **THEN** the cursor `<g>` element appears after every other layer group in the SVG DOM
+#### Scenario: Cursor overlay is rendered above all other layers except slurs
 
----
+- **WHEN** the SVG is rendered with a non-null `cursorPosition`
+- **THEN** the cursor `<g>` element appears after every other layer group except the slur group in the SVG DOM
+
+#### Scenario: Slur arcs are rendered above all other layers
+
+- **WHEN** the SVG is rendered with non-empty `score.slurs`
+- **THEN** the slur `<g>` element is the last child of the root SVG group
 
 ### Requirement: Layout engine — TickSlot grid with dynamic division and multi-part support
 
@@ -644,4 +659,26 @@ Because measures are pre-populated with rests, every cursor position resolves to
 #### Scenario: No cursor when position is null
 - **WHEN** `cursorPosition` is `null`
 - **THEN** the cursor pass renders no elements
+
+### Requirement: Cursor pass — multi-note selection highlight
+
+Pass 7 (`renderCursor` in `src/renderer/cursor-renderer.tsx`) SHALL render a selection highlight for every note in `editorState.selection`, in addition to the cursor rect over the current cursor note. The selection highlight is visually distinct from the cursor — lighter opacity or a different shade — so the cursor note stands out within the selection.
+
+- When `selection` is `null` → render only the cursor rect (existing behavior).
+- When `selection` is non-null → render a light background rect over each note in `selection`, then render the cursor rect over the cursor note on top.
+
+#### Scenario: Single cursor renders only the cursor rect
+
+- **WHEN** `editorState.selection` is `null`
+- **THEN** `renderCursor` produces exactly one rect element at the cursor note position
+
+#### Scenario: Multi-note selection renders highlight for each selected note
+
+- **WHEN** `editorState.selection` contains 4 note IDs
+- **THEN** `renderCursor` produces 4 light-background rects plus 1 cursor rect at the cursor note (5 elements total, or 4 if the cursor note's rect merges into the highlight)
+
+#### Scenario: Cursor note is visually distinct within the selection
+
+- **WHEN** the cursor is within a multi-note selection
+- **THEN** the cursor note's visual treatment (fill or border) differs from the other highlighted notes so it is identifiable as the current editing position
 

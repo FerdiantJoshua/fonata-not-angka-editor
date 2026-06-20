@@ -1,5 +1,8 @@
-## ADDED Requirements
+# keyboard-input Specification
 
+## Purpose
+Specifies all keyboard shortcuts and the global keydown handler for the not angka editor: input mode, pitch/rest/duration entry, navigation, measure ops, undo/redo, range selection, slur toggle, and deferred M7 keys. Added in M2b; extended with range selection and slur shortcut in M3.
+## Requirements
 ### Requirement: Global keyboard handler
 
 A `useKeyboardHandler` hook SHALL attach a single global `keydown` listener that dispatches M2 shortcuts to the appropriate mutation and store action. It SHALL ignore keystrokes when focus is in a text input (e.g. a dialog field), and it SHALL `preventDefault()` for keys it handles so the browser does not scroll or navigate.
@@ -60,7 +63,7 @@ In input mode, keys `1`–`7` SHALL enter a note of the corresponding scale degr
 
 The handler SHALL support, per spec §3.3, §3.4, §3.6:
 
-- `Shift+↑` / `Shift+↓` — raise / lower the active octave shift (applied to the next entered note).
+- `Ctrl+↑` / `Ctrl+↓` — raise / lower the active octave shift (applied to the next entered note). `Shift+↑` / `Shift+↓` were reassigned in M3 for range selection collapse + part navigation.
 - `Shift+S` / `Shift+F` — toggle sharp / flat on the selected note; `N` — toggle natural (remove accidental). `/` and `\` are quick aliases for sharp and flat respectively (no-op on rest/dot).
 - `Shift+A` / `Shift+D` / `Shift+E` — toggle accent / staccato / fermata on the selected note.
 - `.` — insert a one-shot `type: "dot"` note after the cursor note (`insertDotAtCursor`).
@@ -125,7 +128,7 @@ The handler SHALL support, per spec §3.3, §3.4, §3.6:
 
 ### Requirement: Deferred and inert keys
 
-The handler SHALL reserve but not implement the M7 shortcuts (`Ctrl+C`/`V`/`X`, `Shift+←`/`→`, `Ctrl+A`, `Ctrl+D`, `Ctrl+Shift+Enter`). `Space` SHALL be consumed (preventing page scroll) but perform no action in v1 (audio is v2). `?` SHALL open the keyboard shortcut reference overlay.
+The handler SHALL reserve but not implement the M7 shortcuts (`Ctrl+C`/`V`/`X`, `Ctrl+A`, `Ctrl+D`, `Ctrl+Shift+Enter`). `Space` SHALL be consumed (preventing page scroll) but perform no action in v1 (audio is v2). `?` SHALL open the keyboard shortcut reference overlay. `Shift+←` and `Shift+→` are **no longer** M7 no-ops — they are active in M3 for range selection (see Range selection keys requirement above).
 
 #### Scenario: Space is inert but consumed
 
@@ -136,3 +139,32 @@ The handler SHALL reserve but not implement the M7 shortcuts (`Ctrl+C`/`V`/`X`, 
 
 - **WHEN** the user presses `?`
 - **THEN** the keyboard shortcut reference modal opens
+
+### Requirement: Range selection keys
+
+`Shift+→` and `Shift+←` SHALL extend or contract the active selection range. On the first `Shift+arrow` press, the selection anchor is set to the current cursor position. Subsequent `Shift+arrow` presses move the cursor (extending or contracting the range) while the anchor stays fixed. `Shift+↑` and `Shift+↓` SHALL collapse the selection and move the cursor to the adjacent part (they do not extend the selection across parts). See slur-input for the full selection mechanics.
+
+#### Scenario: Shift+→ begins a selection
+
+- **WHEN** no selection is active and the user presses `Shift+→`
+- **THEN** a selection is started from the current note; the cursor advances and `selection` contains both the anchor note and the new cursor note
+
+#### Scenario: Shift+↑ collapses selection
+
+- **WHEN** a selection is active and the user presses `Shift+↑`
+- **THEN** the selection is collapsed and the cursor moves to the part row above
+
+### Requirement: Slur toggle shortcut
+
+`Ctrl+Shift+S` SHALL toggle a slur on or off over the current selection. See slur-input for the full toggle procedure (trim endpoints, remove-if-all-covered, else create). When no selection (or only a single-note cursor) is active, the shortcut is a no-op. This shortcut is active in both `"select"` and `"input"` mode.
+
+#### Scenario: Ctrl+Shift+S applies a slur
+
+- **WHEN** a multi-note selection is active and no existing slur covers all selected notes
+- **THEN** a new slur is created from the first note to the last note in the trimmed selection
+
+#### Scenario: Ctrl+Shift+S removes an existing slur
+
+- **WHEN** a multi-note selection is active and every selected note is covered by an existing slur
+- **THEN** that slur is removed from the score
+

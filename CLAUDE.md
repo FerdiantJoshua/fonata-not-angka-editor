@@ -50,20 +50,21 @@ src/
     header-renderer.tsx                       — Pass 6: renderHeader(), renderFooter(), renderKeyChangeLabels(), renderPartLabels(), formatKeyLabel()
 
   components/editor/
-    ScoreCanvas.tsx                           — assembles all 7 renderer passes; fixed A4 width (794px); useMemo for each pass
+    ScoreCanvas.tsx                           — assembles all 8 renderer passes; fixed A4 width (794px); useMemo for each pass
 
   store/
     useEditorStore.ts                         — Zustand store: score, editorState, uiState + setScore/setEditorState/setUiState; zundo temporal wrapper (partialize: score only, limit: 100); useTemporalStore() hook for undo/redo/canUndo/canRedo; localStorage auto-save (2s debounce) + hydration on load
 
   model/
     factory.ts                                — createMeasure(index, timeSignature, barlineEnd): pre-populates notes with rests per §3.1
-    mutations.ts                              — pure (score, …) → { score, newCursor } functions: insertNoteAtCursor, insertRestAtCursor, insertDotAtCursor, deleteAtCursor, moveCursor, moveToNextMeasure/Prev, insertMeasureAfterCursor, deleteMeasureAtCursor, toggleAccidentalOnNote, toggleArticulationOnNote, toggleTiedOnNote, shiftOctaveOnNote
+    mutations.ts                              — pure (score, …) → { score, newCursor } functions: M2b note entry + navigation; M3 additions: resolveNoteSequence, extendSelection, collapseSelection, toggleSlurOnSelection
 
   hooks/
-    useKeyboardHandler.ts                     — global keydown handler for all M2 shortcuts (§3.3, §3.4, §3.6, §3.8); ignores editable targets; dispatches to mutations + store
+    useKeyboardHandler.ts                     — global keydown handler for all M2/M3 shortcuts; M3 adds: Shift+←/→ (range selection), Shift+↑/↓ (collapse + part nav), Ctrl+Shift+S (slur toggle); collapse-on-note-entry for pitch keys and plain navigation
 
   renderer/
-    cursor-renderer.tsx                       — Pass 7: renderCursor() → cursor rect over the active note (filled in input mode, outline in select mode)
+    cursor-renderer.tsx                       — Pass 7: renderCursor() → cursor rect over the active note (filled in input mode, outline in select mode); M3: also renders light selection highlight rects for all notes in editorState.selection
+    slur-renderer.tsx                         — Pass 8: renderSlurs() → Bézier arc paths for all Score.slurs; same-row arcs above slurBandTop; row-split arcs clamped to row content edges
 
 vite.config.ts                                — @vitejs/plugin-react + @tailwindcss/vite; @ alias → project root
 tsconfig.json                                 — Vite-compatible; "types": ["vite/client"]; paths: @/* → ./*
@@ -117,6 +118,29 @@ openspec/                                — OpenSpec change management director
 - **Model import rule.** All imports of score data types come from `@/src/model` (the index). Never import from individual files like `@/src/model/types`.
 - **Variable naming — use full names in code and specs.** The user has renamed short variables to full names for readability: `noteLayout` (not `nl`), `fontSize` (not `fs`), `displaySettings` (not `ds`). Use full names in all new code and spec text. Exceptions: `r` for radius, `i`/`j`/`k` for loop indices, and other universally obvious abbreviations.
 
+## M3 Implementation Status (m3-slur-input-renderer)
+
+**All tasks complete. Archive pending.**
+
+### What was built (M3 — Slur input + renderer)
+
+- **`src/model/types.ts`**: Added `selectionAnchor: CursorPosition | null` to the `EditorState` interface.
+- **`src/model/mutations.ts`** (M3 additions): `resolveNoteSequence` (ordered note-ID list for a part+voice across all measures); `extendSelection` (moves cursor and recomputes `selection` array from anchor to new cursor); `collapseSelection` (clears anchor + selection to `null`); `toggleSlurOnSelection` (trim-endpoints, remove-if-all-covered, else append new `Slur` to `score.slurs`).
+- **`src/hooks/useKeyboardHandler.ts`** (M3 additions): `Shift+←`/`→` wired to `extendSelection`; plain navigation (`←`/`→`/`↑`/`↓`/`Tab`/`Shift+Tab`) collapses selection before moving; pitch entry (`1–7`, `0`) collapses selection before inserting; `Shift+↑`/`Shift+↓` collapse + move to adjacent part (octave shift **reassigned** from `Shift+↑/↓` to `Ctrl+↑/↓` to free up `Shift+arrow` for selection); `Ctrl+Shift+S` calls `toggleSlurOnSelection`.
+- **`src/renderer/cursor-renderer.tsx`** (M3 update): renders light selection highlight rects for all notes in `editorState.selection` before the cursor rect, so the cursor note stands out.
+- **`src/renderer/slur-renderer.tsx`** (Pass 8): `renderSlurs(plan, score) → ReactElement[]`; resolves start/end `NoteLayout`s and row membership; same-row slurs → single quadratic Bézier above `rowLayout.slurBandTop`; row-split slurs → two clamped arc segments; 3+ row spans → full-width shallow arc on interior rows.
+- **`src/renderer/layout.ts`** (M3 update): `slurBandTop` added to `RowLayout`; `computeLayout` iterates `score.slurs` per row, accumulates `aboveStack` for all notes under any slur, adds `SLUR_CLEARANCE_GAP + ARC_STROKE_THICKNESS` to `maxAbove` so `partTops` shift correctly.
+- **`src/renderer/note-renderer.tsx`** (M3 update): `renderTieArc` detects cross-row ties via `noteRowIndex(plan, measureIndex)` helper; renders start-row and end-row segments instead of a single diagonal Bézier when endpoints are in different rows.
+- **`src/components/editor/ScoreCanvas.tsx`**: Pass 8 (`renderSlurs`) added, wrapped in `useMemo` keyed on `score.slurs` and `plan`.
+- **`components/editor/toolbar.tsx`**: Slur button wired to `toggleSlurOnSelection`; active state derived from whether every note in `selection` is inside an existing slur on `activePart`; removed `isSlurActive` local state flag.
+- **`lib/utils.ts`**: `uuid()` helper added (used by `toggleSlurOnSelection` for `Slur.id` generation).
+
+### Known limitations carried from M2 (still applies)
+
+Items 1–2, 4–5, 7–9 from the M1 known limitations list remain open. M3 resolved items 3 and 6.
+
+---
+
 ## M2 Implementation Status (M2a: Zustand migration + M2b: Keyboard input)
 
 **Both M2a and M2b are complete and archived.**
@@ -132,7 +156,7 @@ openspec/                                — OpenSpec change management director
 - **`src/model/factory.ts`**: `createMeasure()` — pre-populates with `numerator` rests of the denominator unit (§3.1). All measure creation paths route through it.
 - **`src/model/mutations.ts`**: Pure tick-based entry engine implementing §3.4.1 Cases 1–4. Greedy remainder fill and greedy rest consume with cross-measure/auto-append; whole/half expansion to quarter-plus-dot runs; dot insertion; delete-to-rest; navigation; measure insert/delete; accidental/articulation/tie/octave toggles.
 - **`src/renderer/cursor-renderer.tsx`** (Pass 7): cursor rect over the active `NoteLayout` bounding box. Filled highlight in input mode; outline in select mode.
-- **`src/hooks/useKeyboardHandler.ts`**: Global keydown handler — pitch entry (`1–7`, `0`), duration shortcuts (`Shift+1–6`; accepts both US symbol keys `!@#$%^` and digit+shift for cross-layout compatibility), octave (`Shift+↑/↓`), accidentals (`Shift+S`/`Shift+F`/`N` plus `/` and `\` quick aliases), articulations (`Shift+A/D/E`), dot/tie (`.`/`-`), navigation, measure ops, undo/redo, M7 no-ops, Space consumed, `?` opens modal.
+- **`src/hooks/useKeyboardHandler.ts`**: Global keydown handler — pitch entry (`1–7`, `0`), duration shortcuts (`Shift+1–6`; accepts both US symbol keys `!@#$%^` and digit+shift for cross-layout compatibility), octave (`Ctrl+↑/↓`; `Shift+↑/↓` was reassigned in M3), accidentals (`Shift+S`/`Shift+F`/`N` plus `/` and `\` quick aliases), articulations (`Shift+A/D/E`), dot/tie (`.`/`-`), navigation, measure ops, undo/redo, M7 no-ops, Space consumed, `?` opens modal.
 - **`useEditorStore.ts`** (M2b additions): localStorage auto-save (2s debounce, key `not-angka-score-v1`); hydration from localStorage on store creation (loaded score is baseline, not an undo step); undo/redo wired via `useTemporalStore`.
 
 ### Known limitations carried from M1 (still applies)
@@ -166,13 +190,13 @@ These are **not bugs** — they are deliberate simplifications for M1 that M2+ s
 
 2. **Annotation rendering** is not implemented. Dynamics (p, mf, f), text annotations (unis., cresc., rit.), and modulation cues exist in `DEMO_SCORE.annotations` but are not rendered as SVG elements. This is M4 work.
 
-3. **Slur arcs** are not rendered. `DEMO_SCORE.slurs` has one slur, but the slur renderer does not exist yet. M4 work.
+3. **Slur arcs** — ✅ **Implemented in M3.** `src/renderer/slur-renderer.tsx` (Pass 8): same-row Bézier arcs above `slurBandTop`; row-split arcs clamped to content edges. Layout reserves `slurBandTop` per row. Archived in `openspec/changes/archive/2026-06-20-m3-slur-input-renderer/`.
 
 4. **Measure stretching / justification** is not implemented. Measures are left-aligned without stretching to fill row width. Notes in dense measures may look cramped on wide canvases.
 
 5. **Voice 2+ rendering**: The layout only creates TickSlots from voice-1 notes (per spec §M1). Voice 2+ notes piggyback on voice-1 slots. There is no visual separation of voices within a part row.
 
-6. **Selected-note highlight** was removed from ScoreCanvas for M1 (there was a TypeScript type error with `el.props` being `unknown` on `React.ReactElement`). Selection state is tracked in App.tsx but has no visual effect until M2+.
+6. **Selected-note highlight** — ✅ **Implemented in M3.** `renderCursor` (Pass 7) now renders light selection highlight rects over each note in `editorState.selection`, with the cursor note rendered on top in its distinct style.
 
 7. **`onNoteClick` is a no-op** in M1 per spec. Click events on the SVG do nothing meaningful.
 

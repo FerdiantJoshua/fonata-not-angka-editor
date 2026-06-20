@@ -218,8 +218,8 @@ Note input is keyboard-first. A **cursor** (highlighted cell) shows the active i
 | `0` | Enter rest |
 | `← →` | Move cursor left / right by one note |
 | `↑ ↓` | Move cursor to voice above / below (multi-voice mode) |
-| `Shift+↑` | Raise octave (add dot above) |
-| `Shift+↓` | Lower octave (add dot below) |
+| `Ctrl+↑` | Raise octave (add dot above) |
+| `Ctrl+↓` | Lower octave (add dot below) |
 | `Shift+S` | Toggle sharp on selected note |
 | `Shift+F` | Toggle flat on selected note |
 | `/` | Toggle sharp on selected note (quick alias for `Shift+S`; no-op on rest/dot) |
@@ -334,7 +334,7 @@ To **remove** a slur: select any note within it and press `Ctrl+Shift+S` again (
 | `Ctrl+Z` | Undo |
 | `Ctrl+Shift+Z` / `Ctrl+Y` | Redo |
 | `Ctrl+C` / `V` / `X` | Copy / paste / cut selected notes — **M7** |
-| `Shift+←` / `→` | Extend selection left/right — **M7** |
+| `Shift+←` / `→` | Extend selection left/right |
 | `Ctrl+A` | Select all notes in current voice — **M7** |
 | `Ctrl+D` | Duplicate current measure — **M7** |
 | `Ctrl+Enter` | Insert new measure after cursor |
@@ -871,7 +871,7 @@ The importer treats each `<note>` (or `<rest>`) according to its tuplet membersh
 
 ### 4.5 Rendering Architecture
 
-The M1 renderer is a **pure function component** (`ScoreCanvas`): `(Score, canvasWidth) → SVG`. It executes six passes in order with explicit data contracts:
+The renderer is a **pure function component** (`ScoreCanvas`): `(Score, canvasWidth) → SVG`. It executes eight passes in order with explicit data contracts:
 
 ```
 Score + canvasWidth
@@ -897,6 +897,16 @@ ReactElement[] (SVG)
 Score + LayoutPlan
   │
   ▼ Pass 6: renderHeader()
+ReactElement[] (SVG)
+
+LayoutPlan + editorState
+  │
+  ▼ Pass 7: renderCursor()
+ReactElement[] (SVG)
+
+LayoutPlan + Score
+  │
+  ▼ Pass 8: renderSlurs()
 ReactElement[] (SVG)
 ```
 
@@ -1041,13 +1051,19 @@ Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]`
 
 Renders title, subtitle, lyricist, composer+composerLabel, arranger, key+time+tempo line, part labels, inline key change annotations. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.).
 
-**Later passes (M3–M6):**
-- Tie / slur renderer — Bézier arcs for ties and slurs.
+**Pass 7 — Cursor + Selection Highlight**
+
+Renders the cursor rect over the active note and a selection highlight over each note in `editorState.selection`. In input mode the cursor rect is a filled highlight; in select mode it is an outline. Selection highlight is a lighter tint, with the cursor note rendered on top with its distinct appearance. When `selection` is `null`, only the cursor rect is rendered (single-note cursor behavior).
+
+**Pass 8 — Slur renderer**
+
+For each `Slur` in `score.slurs`, resolves start/end note layouts and row membership from `plan.rows`. Same-row slurs render as a single quadratic Bézier arc above `rowLayout.slurBandTop`. Row-split slurs render as two arc segments clamped to the row's left/right content edges; 3+ row spans add a full-width shallow arc on each interior row. Rendered last — above all other layers.
+
+**Later passes (M4–M6):**
 - Annotation renderer — dynamics, text, key change labels.
 - Lyric renderer — syllable text below notes.
-- Cursor overlay — selection cursor layer.
 
-These future passes will be inserted between or after the current six passes as needed.
+These future passes will be inserted after Pass 8 as needed.
 
 **Hit testing:** each rendered note element tracks its bounding box so mouse clicks can resolve to a specific note / part / measure position.
 
@@ -1189,9 +1205,9 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 | Milestone | Deliverable |
 |---|---|
-| **M1 — Data model + renderer** | TypeScript data model defined. Custom SVG renderer displaying a hardcoded score: numerals, octave dots, overlines with beam grouping, barlines, bar number boxes. Overline algorithm spec written and implemented. No interaction. |
-| **M2 — Keyboard input (single voice)** | Cursor, note input mode, pitch shortcuts (`1`–`7`, `0`), duration shortcuts (`Shift+1`–`Shift+6`, `.`, `-`), cursor navigation (`←→`, `Tab`/`Shift+Tab`, `↑↓`), octave/accidental/articulation modifiers, measure insert/delete (`Ctrl+Enter`, `Ctrl+Backspace`), undo/redo (`Ctrl+Z`/`Ctrl+Shift+Z`), localStorage auto-save. Can write a single-voice melody. |
-| **M3 — Slur, ties, articulation** | Tie arcs across barlines, slur input (selection + shortcut), slur arc renderer (Bézier). Accent, staccato, fermata. |
+| **M1 — Data model + renderer** ✅ | TypeScript data model defined. Custom SVG renderer displaying a hardcoded score: numerals, octave dots, overlines with beam grouping, barlines, bar number boxes. Overline algorithm spec written and implemented. No interaction. |
+| **M2 — Keyboard input (single voice)** ✅ | Cursor, note input mode, pitch shortcuts (`1`–`7`, `0`), duration shortcuts (`Shift+1`–`Shift+6`, `.`, `-`), cursor navigation (`←→`, `Tab`/`Shift+Tab`, `↑↓`), octave/accidental/articulation modifiers, measure insert/delete (`Ctrl+Enter`, `Ctrl+Backspace`), undo/redo (`Ctrl+Z`/`Ctrl+Shift+Z`), localStorage auto-save. Can write a single-voice melody. |
+| **M3 — Slur, ties, articulation** ✅ | Tie arcs across barlines, slur input (selection + shortcut), slur arc renderer (Bézier). Range selection (`Shift+←`/`→`). Accent, staccato, fermata. |
 | **M4 — Lyrics** | Lyrics input mode, syllable alignment, hyphen/extend connectors, multi-verse. Automatic measure width expansion for long lyrics. |
 | **M5 — Dynamics & annotations** | Dynamic marks, text annotations, key change inline labels, modulation cues. Annotation placement, drag-to-reposition, delete. |
 | **M6 — Multi-voice (SATB)** | Voice management (up to 5 voices), Mode A layout, voice-aware cursor navigation, shared lyrics (S shares with A, T shares with B), measure duration validation. |

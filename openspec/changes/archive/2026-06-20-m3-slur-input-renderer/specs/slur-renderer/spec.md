@@ -29,7 +29,7 @@ The pass outputs only `<path>` elements (no groups with internal state). `ScoreC
 
 ### Requirement: Single-row slur arc geometry
 
-When both the start and end notes are on the same row, the arc is a single quadratic or cubic Bézier `<path>`:
+When both the start and end notes are on the same row, the arc SHALL be a single quadratic or cubic Bézier `<path>`:
 
 - **Horizontal span:** from the horizontal center of the start note's slot (`NoteLayout.x`) to the horizontal center of the end note's slot.
 - **Direction:** `"above"` (M3 only) — arc bulges upward; the apex is above the note numerals.
@@ -49,7 +49,7 @@ When both the start and end notes are on the same row, the arc is a single quadr
 
 ### Requirement: Row-split arc geometry
 
-When a slur's start and end notes are on different rows, the arc is split into two or more per-row segments:
+When a slur's start and end notes are on different rows, the arc SHALL be split into two or more per-row segments:
 
 - **Start-row segment:** an arc from the start note center to the right content edge of the start row, curving upward toward the right end.
 - **End-row segment:** an arc from the left content edge of the end row to the end note center, curving upward toward the left end (a mirror shape).

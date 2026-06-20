@@ -8,7 +8,7 @@ context: |
     - Vite 6 + React 19 + TypeScript (Vite migration is complete; Next.js has been removed)
     - Tailwind CSS v4 via @tailwindcss/vite plugin (NOT PostCSS)
     - Radix UI (shadcn/ui convention) for UI components in components/ui/
-    - Custom SVG renderer — src/components/editor/ScoreCanvas.tsx (6-pass pipeline)
+    - Custom SVG renderer — src/components/editor/ScoreCanvas.tsx (8-pass pipeline)
     - pnpm for package management
 
   Architecture:
@@ -16,7 +16,7 @@ context: |
     - Canonical data model lives in src/model/ — Score, Part, Measure, Note, etc.
     - State managed via Zustand (useEditorStore) + zundo for undo/redo; M2a migration complete
     - Definitive model is in not-angka-editor-spec-v15.md
-    - Custom rendering pipeline: layout engine → note renderer → overline renderer → articulation renderer → barline renderer → header renderer → (future: slur/tie, annotation, lyric, cursor overlay)
+    - Custom rendering pipeline: layout engine → note renderer → overline renderer → articulation renderer → barline renderer → header renderer → cursor+selection overlay → slur renderer → (future: annotation, lyric)
 
   Domain knowledge:
     - Not angka uses numerals 1–7 for scale degrees, 0 for rest
