@@ -2,7 +2,7 @@ import type { Score } from "@/src/model"
 import { SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, RowLayout, NoteLayout } from "./layout"
 import { LYRIC_LINE_H } from "./layout"
-import { resolveSlotSequence } from "@/src/model/mutations"
+import { resolveNoteSequence } from "@/src/model/mutations"
 import type { EditorState } from "@/src/store/useEditorStore"
 
 // ── Tunable visual constants ───────────────────────────────────────────────────
@@ -75,7 +75,7 @@ export function renderLyrics(
   for (const part of score.parts) {
     if (!part.visible || part.lyricLines.length === 0) continue
 
-    const seq = resolveSlotSequence(score, part.id, 1)
+    const seq = resolveNoteSequence(score, part.id, 1)
     const entries: (SlotEntry | null)[] = seq.map((id) => {
       const e = layoutMap.get(id)
       return e ? { id, nl: e.nl, row: e.row } : null

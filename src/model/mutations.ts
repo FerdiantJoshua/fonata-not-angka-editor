@@ -744,6 +744,28 @@ export function toggleTiedOnNote(score: Score, cursor: CursorPosition): Score {
   }
 }
 
+// ── shiftOctave ───────────────────────────────────────────────────────────────
+
+export function shiftOctaveOnNote(score: Score, cursor: CursorPosition, delta: 1 | -1): Score {
+  const { partId, measureIndex, noteIndex } = cursor
+  return {
+    ...score,
+    parts: score.parts.map((p) =>
+      p.id !== partId ? p : {
+        ...p,
+        measures: p.measures.map((m, i) =>
+          i !== measureIndex ? m : {
+            ...m,
+            notes: m.notes.map((n, ni) =>
+              ni !== noteIndex ? n : { ...n, octave: clamp(n.octave + delta, -MAX_OCTAVE, MAX_OCTAVE) }
+            ),
+          }
+        ),
+      }
+    ),
+  }
+}
+
 // ── resolveNoteSequence ───────────────────────────────────────────────────────
 // Returns an ordered flat list of note IDs for the given part + voice across all measures.
 
@@ -770,6 +792,26 @@ function noteIdToCursorPosition(score: Score, partId: string, noteId: string): C
     }
   }
   return null
+}
+
+// Internal: advance one slot in a pre-built ID sequence, returning the new position and
+// its index in the sequence. Returns null if currentId is not in seq or already at boundary.
+function stepInSequence(
+  score: Score,
+  partId: string,
+  seq: string[],
+  currentId: string,
+  direction: "next" | "prev",
+): { pos: CursorPosition; newIdx: number } | null {
+  const idx = seq.indexOf(currentId)
+  if (idx < 0) return null
+  const newIdx = direction === "next"
+    ? Math.min(idx + 1, seq.length - 1)
+    : Math.max(idx - 1, 0)
+  if (newIdx === idx) return null
+  const pos = noteIdToCursorPosition(score, partId, seq[newIdx])
+  if (!pos) return null
+  return { pos, newIdx }
 }
 
 // ── extendSelection ────────────────────────────────────────────────────────────
@@ -800,24 +842,15 @@ export function extendSelection(
   if (cursorPosition.partId !== anchor.partId) return {}
   const cursorNote = anchorPart.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
   if (!cursorNote) return {}
-  const cursorIdx = seq.indexOf(cursorNote.id)
-  if (cursorIdx < 0) return {}
 
-  const newCursorIdx = direction === "right"
-    ? Math.min(cursorIdx + 1, seq.length - 1)
-    : Math.max(cursorIdx - 1, 0)
+  const step = stepInSequence(score, anchor.partId, seq, cursorNote.id, direction === "right" ? "next" : "prev")
+  if (!step) return {}
 
-  if (newCursorIdx === cursorIdx) return {}  // at boundary, no movement
-
-  const newCursorNoteId = seq[newCursorIdx]
-  const newCursorPos = noteIdToCursorPosition(score, anchor.partId, newCursorNoteId)
-  if (!newCursorPos) return {}
-
-  const fromIdx = Math.min(anchorIdx, newCursorIdx)
-  const toIdx = Math.max(anchorIdx, newCursorIdx)
+  const fromIdx = Math.min(anchorIdx, step.newIdx)
+  const toIdx = Math.max(anchorIdx, step.newIdx)
   const selection = seq.slice(fromIdx, toIdx + 1)
 
-  return { selectionAnchor: anchor, cursorPosition: newCursorPos, selection }
+  return { selectionAnchor: anchor, cursorPosition: step.pos, selection }
 }
 
 // ── collapseSelection ─────────────────────────────────────────────────────────
@@ -882,23 +915,8 @@ export function toggleSlurOnSelection(
 
 // ── Lyric helpers & mutations (M4) ─────────────────────────────────────────────
 
-// All-slots ordered sequence (notes, rests, AND dots) for a part + voice.
-// Distinct from resolveNoteSequence (used for slur selection) — lyrics advance over
-// every slot including rests, so this helper does not filter by note type.
-export function resolveSlotSequence(score: Score, partId: string, voice: number): string[] {
-  const part = score.parts.find((p) => p.id === partId)
-  if (!part) return []
-  const ids: string[] = []
-  for (const measure of part.measures) {
-    for (const note of measure.notes) {
-      if (note.voice === voice) ids.push(note.id)
-    }
-  }
-  return ids
-}
-
-// Move the lyric cursor one slot forward/back over resolveSlotSequence, stopping on
-// every slot (notes, rests, dots). Clamps at the part boundary (no wrap, no append).
+// Move the lyric cursor one slot forward/back, stopping on every slot (notes, rests, dots).
+// Clamps at the part boundary (no wrap, no append).
 export function lyricCursorStep(
   score: Score,
   cursor: CursorPosition,
@@ -907,16 +925,10 @@ export function lyricCursorStep(
   const part = score.parts.find((p) => p.id === cursor.partId)
   if (!part) return cursor
   const curNote = part.measures[cursor.measureIndex]?.notes[cursor.noteIndex]
-  const voice = curNote?.voice ?? 1
-  const seq = resolveSlotSequence(score, cursor.partId, voice)
   if (!curNote) return cursor
-  const idx = seq.indexOf(curNote.id)
-  if (idx < 0) return cursor
-  const nextIdx = direction === "next"
-    ? Math.min(idx + 1, seq.length - 1)
-    : Math.max(idx - 1, 0)
-  const pos = noteIdToCursorPosition(score, cursor.partId, seq[nextIdx])
-  return pos ?? cursor
+  const seq = resolveNoteSequence(score, cursor.partId, curNote.voice)
+  const step = stepInSequence(score, cursor.partId, seq, curNote.id, direction)
+  return step?.pos ?? cursor
 }
 
 // Internal: replace one part by id, leaving others untouched.
@@ -986,26 +998,4 @@ export function setSyllable(
     }),
   }))
   return { score: newScore }
-}
-
-// ── shiftOctave ───────────────────────────────────────────────────────────────
-
-export function shiftOctaveOnNote(score: Score, cursor: CursorPosition, delta: 1 | -1): Score {
-  const { partId, measureIndex, noteIndex } = cursor
-  return {
-    ...score,
-    parts: score.parts.map((p) =>
-      p.id !== partId ? p : {
-        ...p,
-        measures: p.measures.map((m, i) =>
-          i !== measureIndex ? m : {
-            ...m,
-            notes: m.notes.map((n, ni) =>
-              ni !== noteIndex ? n : { ...n, octave: clamp(n.octave + delta, -MAX_OCTAVE, MAX_OCTAVE) }
-            ),
-          }
-        ),
-      }
-    ),
-  }
 }
