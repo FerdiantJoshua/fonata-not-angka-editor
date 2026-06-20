@@ -945,6 +945,7 @@ interface RowLayout {
   measures: MeasureLayout[]
   contentX: number                 // absolute SVG x where measures begin (after label + bar-number box)
   rowContentBottom: number         // absolute SVG y of the bottom of the last part's content (used by barline renderer)
+  slurBandTop: number              // height (px) of slur band added to partTops for this row; 0 when no slurs. Arc endpoint y for part P = partTops[P] + slurBandTop.
 }
 interface MeasureLayout {
   measureIndex: number
@@ -1059,6 +1060,13 @@ These future passes will be inserted between or after the current six passes as 
 - All score mutations go through **typed action creators** — no direct state mutation.
 - **zundo** snapshots `score` before each action. Undo limit: 100 steps.
 - Score state persisted to localStorage on every change, debounced 2s.
+
+**`EditorState` fields (M3):**
+- `mode: "select" | "input"` — keystroke entry mode.
+- `cursorPosition: CursorPosition | null` — active cursor by `{ partId, measureIndex, noteIndex }`.
+- `selectionAnchor: CursorPosition | null` — fixed anchor for range selection; set on first `Shift+arrow`, cleared to `null` when selection collapses.
+- `selection: string[] | null` — all note IDs in `[anchor..cursor]`, inclusive; `null` when no range selection.
+- `activeDuration`, `activeAccidental`, `activeOctaveShift`, `activeArticulations`, `activePart` — sticky input state.
 
 ---
 

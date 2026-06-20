@@ -15,6 +15,9 @@ import {
   toggleArticulationOnNote,
   toggleTiedOnNote,
   shiftOctaveOnNote,
+  extendSelection,
+  collapseSelection,
+  toggleSlurOnSelection,
 } from "@/src/model/mutations"
 import type { EditorStore } from "@/src/store/useEditorStore"
 
@@ -78,8 +81,39 @@ export function useKeyboardHandler(store: StoreSlice) {
         e.preventDefault()
         return
       }
-      if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+
+      // ── Ctrl+Shift+S — toggle slur on selection (task 4.5) ────────────────
+      if (e.ctrlKey && e.shiftKey && e.key === "S") {
         e.preventDefault()
+        const { selection, selectionAnchor } = editorState
+        const partId = selectionAnchor?.partId ?? cursorPosition?.partId
+        if (selection && selection.length >= 2 && partId) {
+          const result = toggleSlurOnSelection(score, selection, partId)
+          setScore(result.score)
+        }
+        return
+      }
+
+      // ── Shift+←/→ — range selection (task 4.1) ────────────────────────────
+      if (e.shiftKey && !e.ctrlKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault()
+        if (cursorPosition) {
+          const direction = e.key === "ArrowRight" ? "right" : "left"
+          const patch = extendSelection(score, editorState, direction)
+          if (Object.keys(patch).length > 0) setEditorState(patch)
+        }
+        return
+      }
+
+      // ── Shift+↑/↓ — collapse selection + move to adjacent part (task 4.4) ─
+      if (e.shiftKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        e.preventDefault()
+        if (cursorPosition) {
+          const collapsed = collapseSelection(editorState)
+          const direction = e.key === "ArrowUp" ? "up" : "down"
+          const newPos = moveCursor(score, cursorPosition, direction)
+          setEditorState({ ...collapsed, cursorPosition: newPos })
+        }
         return
       }
 
@@ -166,55 +200,60 @@ export function useKeyboardHandler(store: StoreSlice) {
         return
       }
 
-      // ── Navigation (mode-independent) ─────────────────────────────────────
+      // ── Navigation (mode-independent) — collapses selection (task 4.2) ─────
       if (!e.ctrlKey && !e.shiftKey && e.key === "ArrowRight") {
         e.preventDefault()
         if (cursorPosition) {
-          setEditorState({ cursorPosition: moveCursor(score, cursorPosition, "right") })
+          const collapsed = collapseSelection(editorState)
+          setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "right") })
         }
         return
       }
       if (!e.ctrlKey && !e.shiftKey && e.key === "ArrowLeft") {
         e.preventDefault()
         if (cursorPosition) {
-          setEditorState({ cursorPosition: moveCursor(score, cursorPosition, "left") })
+          const collapsed = collapseSelection(editorState)
+          setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "left") })
         }
         return
       }
-      if (!e.shiftKey && e.key === "ArrowUp") {
+      if (!e.ctrlKey && !e.shiftKey && e.key === "ArrowUp") {
         e.preventDefault()
         if (cursorPosition) {
-          setEditorState({ cursorPosition: moveCursor(score, cursorPosition, "up") })
+          const collapsed = collapseSelection(editorState)
+          setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "up") })
         }
         return
       }
-      if (!e.shiftKey && e.key === "ArrowDown") {
+      if (!e.ctrlKey && !e.shiftKey && e.key === "ArrowDown") {
         e.preventDefault()
         if (cursorPosition) {
-          setEditorState({ cursorPosition: moveCursor(score, cursorPosition, "down") })
+          const collapsed = collapseSelection(editorState)
+          setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "down") })
         }
         return
       }
       if (e.key === "Tab") {
         e.preventDefault()
         if (cursorPosition) {
+          const collapsed = collapseSelection(editorState)
           const newPos = e.shiftKey
             ? moveToPrevMeasure(score, cursorPosition)
             : moveToNextMeasure(score, cursorPosition)
-          setEditorState({ cursorPosition: newPos })
+          setEditorState({ ...collapsed, cursorPosition: newPos })
         }
         return
       }
 
       // ── Modifier shortcuts (mode-independent, require cursor) ──────────────
       if (cursorPosition) {
-        // Octave shift: Shift+↑ / Shift+↓
-        if (e.shiftKey && e.key === "ArrowUp") {
+        // Octave ctrl: Ctrl+↑ / Ctrl+↓
+        if (e.ctrlKey && e.key === "ArrowUp") {
           e.preventDefault()
           setScore(shiftOctaveOnNote(score, cursorPosition, 1))
           return
         }
-        if (e.shiftKey && e.key === "ArrowDown") {
+        if (e.ctrlKey && e.key === "ArrowDown") {
           e.preventDefault()
           setScore(shiftOctaveOnNote(score, cursorPosition, -1))
           return
@@ -297,12 +336,13 @@ export function useKeyboardHandler(store: StoreSlice) {
         }
       }
 
-      // ── Input-mode note/rest entry ─────────────────────────────────────────
+      // ── Input-mode note/rest entry — collapses selection first (task 4.3) ──
       if (mode !== "input" || !cursorPosition) return
 
       const degree = !e.shiftKey && !e.ctrlKey ? DEGREE_KEYS[e.key] : undefined
       if (degree !== undefined) {
         e.preventDefault()
+        const collapsed = collapseSelection(editorState)
         const result = insertNoteAtCursor(score, cursorPosition, {
           degree,
           duration: activeDuration,
@@ -311,16 +351,17 @@ export function useKeyboardHandler(store: StoreSlice) {
           articulations: activeArticulations,
         })
         setScore(result.score)
-        setEditorState({ cursorPosition: result.newCursor })
+        setEditorState({ ...collapsed, cursorPosition: result.newCursor })
         if (result.warning) console.warn("[keyboard]", result.warning.message)
         return
       }
 
       if (e.key === "0" && !e.shiftKey && !e.ctrlKey) {
         e.preventDefault()
+        const collapsed = collapseSelection(editorState)
         const result = insertRestAtCursor(score, cursorPosition, activeDuration)
         setScore(result.score)
-        setEditorState({ cursorPosition: result.newCursor })
+        setEditorState({ ...collapsed, cursorPosition: result.newCursor })
         if (result.warning) console.warn("[keyboard]", result.warning.message)
         return
       }

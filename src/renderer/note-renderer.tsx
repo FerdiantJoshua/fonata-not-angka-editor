@@ -1,6 +1,6 @@
 import type { Score, Note, ScoreDisplaySettings } from "@/src/model"
 import { OVERLINE_COUNT, SCORE_FONT } from "@/src/model"
-import type { LayoutPlan, NoteLayout } from "./layout"
+import type { LayoutPlan, NoteLayout, RowLayout } from "./layout"
 import { numeralCapH } from "./layout"
 
 // ── Types exported for overline renderer ───────────────────────────────────
@@ -152,26 +152,69 @@ function renderDotNote(note: Note, noteLayout: NoteLayout): React.ReactElement {
   )
 }
 
+// Returns the RowLayout index that contains the given measure index, or -1 if not found.
+function noteRowIndex(plan: LayoutPlan, measureIndex: number): number {
+  for (const row of plan.rows) {
+    for (const ml of row.measures) {
+      if (ml.measureIndex === measureIndex) return row.rowIndex
+    }
+  }
+  return -1
+}
+
 function renderTieArc(
+  plan: LayoutPlan,
   fromNoteLayout: NoteLayout,
   toNoteLayout: NoteLayout,
   fontSize: number,
   key: string,
-): React.ReactElement {
+): React.ReactElement[] {
+  const fromRowIdx = noteRowIndex(plan, fromNoteLayout.measureIndex)
+  const toRowIdx   = noteRowIndex(plan, toNoteLayout.measureIndex)
+
   const x1 = fromNoteLayout.x + numeralHalfW(fontSize)
   const x2 = toNoteLayout.x - numeralHalfW(fontSize)
-  const y = fromNoteLayout.y + TIE_ARC_BULGE  // arc bulges downward
-  const midX = (x1 + x2) / 2
-  const d = `M ${x1} ${fromNoteLayout.y} C ${midX} ${y}, ${midX} ${y}, ${x2} ${toNoteLayout.y}`
-  return (
-    <path
-      key={key}
-      d={d}
-      fill="none"
-      stroke="#1a1a1a"
-      strokeWidth={1}
-    />
-  )
+  const y1 = fromNoteLayout.y
+  const y2 = toNoteLayout.y
+
+  if (fromRowIdx === toRowIdx || fromRowIdx < 0 || toRowIdx < 0) {
+    // Same row (or layout not found): single-arc path (original behaviour)
+    const cy = y1 + TIE_ARC_BULGE
+    const midX = (x1 + x2) / 2
+    const d = `M ${x1} ${y1} C ${midX} ${cy}, ${midX} ${cy}, ${x2} ${y2}`
+    return [<path key={key} d={d} fill="none" stroke="#1a1a1a" strokeWidth={1} />]
+  }
+
+  // Different rows: split into start-row and end-row segments
+  const startRow = plan.rows[fromRowIdx] as RowLayout | undefined
+  const endRow   = plan.rows[toRowIdx]   as RowLayout | undefined
+  if (!startRow || !endRow) {
+    // Fallback: single arc (won't look right but won't crash)
+    const cy = y1 + TIE_ARC_BULGE
+    const midX = (x1 + x2) / 2
+    const d = `M ${x1} ${y1} C ${midX} ${cy}, ${midX} ${cy}, ${x2} ${y2}`
+    return [<path key={key} d={d} fill="none" stroke="#1a1a1a" strokeWidth={1} />]
+  }
+
+  // Right edge of start row (last measure's x + width)
+  const lastStartMeasure = startRow.measures[startRow.measures.length - 1]
+  const rowRightEdge = lastStartMeasure ? lastStartMeasure.x + lastStartMeasure.width : x1
+
+  // Left edge of end row (contentX)
+  const rowLeftEdge = endRow.contentX
+
+  // Start-row segment: x1 → rowRightEdge (both at y1 baseline, bulge downward)
+  const startMidX = (x1 + rowRightEdge) / 2
+  const dStart = `M ${x1} ${y1} C ${startMidX} ${y1 + TIE_ARC_BULGE}, ${startMidX} ${y1 + TIE_ARC_BULGE}, ${rowRightEdge} ${y1}`
+
+  // End-row segment: rowLeftEdge → x2 (both at y2 baseline, bulge downward)
+  const endMidX = (rowLeftEdge + x2) / 2
+  const dEnd = `M ${rowLeftEdge} ${y2} C ${endMidX} ${y2 + TIE_ARC_BULGE}, ${endMidX} ${y2 + TIE_ARC_BULGE}, ${x2} ${y2}`
+
+  return [
+    <path key={`${key}-start`} d={dStart} fill="none" stroke="#1a1a1a" strokeWidth={1} />,
+    <path key={`${key}-end`}   d={dEnd}   fill="none" stroke="#1a1a1a" strokeWidth={1} />,
+  ]
 }
 
 // ── renderNotes ─────────────────────────────────────────────────────────────
@@ -261,7 +304,7 @@ export function renderNotes(
             if (nxtId) {
               const nxtNl = allNoteLayouts.get(nxtId)
               if (nxtNl) {
-                elements.push(renderTieArc(noteLayout, nxtNl, fontSize, `${note.id}-tie`))
+                elements.push(...renderTieArc(plan, noteLayout, nxtNl, fontSize, `${note.id}-tie`))
               }
             }
           }

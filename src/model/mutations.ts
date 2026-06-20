@@ -1,9 +1,14 @@
 import type {
-  Score, Note, Duration, Accidental, ArticulationMark,
+  Score, Note, Duration, Accidental, ArticulationMark, Slur,
 } from "./types"
 import { DEFAULT_DIVISION } from "./constants"
 import { createMeasure } from "./factory"
-import type { CursorPosition } from "../store/useEditorStore"
+import type { CursorPosition, EditorState } from "../store/useEditorStore"
+import { clamp } from "@/lib/utils";
+
+// ── Module constants  ────────────────────────────────────────────────────────────
+
+const MAX_OCTAVE = 4;
 
 // ── ID generation ────────────────────────────────────────────────────────────
 
@@ -739,6 +744,142 @@ export function toggleTiedOnNote(score: Score, cursor: CursorPosition): Score {
   }
 }
 
+// ── resolveNoteSequence ───────────────────────────────────────────────────────
+// Returns an ordered flat list of note IDs for the given part + voice across all measures.
+
+export function resolveNoteSequence(score: Score, partId: string, voice: number): string[] {
+  const part = score.parts.find((p) => p.id === partId)
+  if (!part) return []
+  const ids: string[] = []
+  for (const measure of part.measures) {
+    for (const note of measure.notes) {
+      if (note.voice === voice) ids.push(note.id)
+    }
+  }
+  return ids
+}
+
+// Internal: resolve a note ID to a CursorPosition within the given part.
+function noteIdToCursorPosition(score: Score, partId: string, noteId: string): CursorPosition | null {
+  const part = score.parts.find((p) => p.id === partId)
+  if (!part) return null
+  for (let mi = 0; mi < part.measures.length; mi++) {
+    const m = part.measures[mi]
+    for (let ni = 0; ni < m.notes.length; ni++) {
+      if (m.notes[ni].id === noteId) return { partId, measureIndex: mi, noteIndex: ni }
+    }
+  }
+  return null
+}
+
+// ── extendSelection ────────────────────────────────────────────────────────────
+// Moves the cursor one step left or right within the anchor's part+voice, extending
+// or contracting the selection range. Sets selectionAnchor on the first call.
+
+export function extendSelection(
+  score: Score,
+  editorState: EditorState,
+  direction: "left" | "right",
+): Partial<EditorState> {
+  const { cursorPosition, selectionAnchor } = editorState
+  if (!cursorPosition) return {}
+
+  const anchor = selectionAnchor ?? cursorPosition
+
+  const anchorPart = score.parts.find((p) => p.id === anchor.partId)
+  if (!anchorPart) return {}
+  const anchorNote = anchorPart.measures[anchor.measureIndex]?.notes[anchor.noteIndex]
+  if (!anchorNote) return {}
+  const anchorVoice = anchorNote.voice
+
+  const seq = resolveNoteSequence(score, anchor.partId, anchorVoice)
+  const anchorIdx = seq.indexOf(anchorNote.id)
+  if (anchorIdx < 0) return {}
+
+  // Cursor must be in the same part as anchor
+  if (cursorPosition.partId !== anchor.partId) return {}
+  const cursorNote = anchorPart.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
+  if (!cursorNote) return {}
+  const cursorIdx = seq.indexOf(cursorNote.id)
+  if (cursorIdx < 0) return {}
+
+  const newCursorIdx = direction === "right"
+    ? Math.min(cursorIdx + 1, seq.length - 1)
+    : Math.max(cursorIdx - 1, 0)
+
+  if (newCursorIdx === cursorIdx) return {}  // at boundary, no movement
+
+  const newCursorNoteId = seq[newCursorIdx]
+  const newCursorPos = noteIdToCursorPosition(score, anchor.partId, newCursorNoteId)
+  if (!newCursorPos) return {}
+
+  const fromIdx = Math.min(anchorIdx, newCursorIdx)
+  const toIdx = Math.max(anchorIdx, newCursorIdx)
+  const selection = seq.slice(fromIdx, toIdx + 1)
+
+  return { selectionAnchor: anchor, cursorPosition: newCursorPos, selection }
+}
+
+// ── collapseSelection ─────────────────────────────────────────────────────────
+// Clears the selection anchor and selection array. Returns {} if already collapsed.
+
+export function collapseSelection(editorState: EditorState): Partial<EditorState> {
+  if (editorState.selectionAnchor === null && editorState.selection === null) return {}
+  return { selectionAnchor: null, selection: null }
+}
+
+// ── toggleSlurOnSelection ─────────────────────────────────────────────────────
+// Applies or removes a slur over the selection. Trims endpoints to type:"note",
+// then applies the toggle-off rule (remove if all notes already covered by a slur
+// on this part) or creates a new Slur.
+
+export function toggleSlurOnSelection(
+  score: Score,
+  selection: string[],
+  partId: string,
+): { score: Score } {
+  // Build flat note map for quick lookup
+  const noteMap = new Map<string, Note>()
+  for (const part of score.parts) {
+    for (const measure of part.measures) {
+      for (const note of measure.notes) {
+        noteMap.set(note.id, note)
+      }
+    }
+  }
+
+  // Trim to type:"note" entries only
+  const noteEntries = selection
+    .map((id) => noteMap.get(id))
+    .filter((n): n is Note => n !== undefined && n.type === "note")
+
+  if (noteEntries.length < 2) return { score }
+
+  const startNoteId = noteEntries[0].id
+  const endNoteId = noteEntries[noteEntries.length - 1].id
+
+  // Toggle-off rule: remove only an exact-match slur (same start + end).
+  // A selection that is a subset of a larger slur creates a new slur, not a removal.
+  const coveringSlur = score.slurs.find((slur) =>
+    slur.partId === partId &&
+    slur.startNoteId === startNoteId &&
+    slur.endNoteId === endNoteId
+  )
+
+  if (coveringSlur) {
+    return { score: { ...score, slurs: score.slurs.filter((s) => s.id !== coveringSlur.id) } }
+  }
+
+  const newSlur: Slur = {
+    id: makeId(),
+    partId,
+    startNoteId,
+    endNoteId,
+    direction: "above",
+  }
+  return { score: { ...score, slurs: [...score.slurs, newSlur] } }
+}
+
 // ── shiftOctave ───────────────────────────────────────────────────────────────
 
 export function shiftOctaveOnNote(score: Score, cursor: CursorPosition, delta: 1 | -1): Score {
@@ -752,7 +893,7 @@ export function shiftOctaveOnNote(score: Score, cursor: CursorPosition, delta: 1
           i !== measureIndex ? m : {
             ...m,
             notes: m.notes.map((n, ni) =>
-              ni !== noteIndex ? n : { ...n, octave: n.octave + delta }
+              ni !== noteIndex ? n : { ...n, octave: clamp(n.octave + delta, -MAX_OCTAVE, MAX_OCTAVE) }
             ),
           }
         ),

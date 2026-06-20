@@ -7,6 +7,7 @@ import { renderArticulations } from "@/src/renderer/articulation-renderer"
 import { renderBarlines } from "@/src/renderer/barline-renderer"
 import { renderHeader, renderFooter, renderKeyChangeLabels, renderPartLabels } from "@/src/renderer/header-renderer"
 import { renderCursor } from "@/src/renderer/cursor-renderer"
+import { renderSlurs } from "@/src/renderer/slur-renderer"
 import type { EditorState } from "@/src/store/useEditorStore"
 
 export interface ScoreCanvasProps {
@@ -14,7 +15,7 @@ export interface ScoreCanvasProps {
   displaySettings: ScoreDisplaySettings
   zoom: number
   selectedNoteId: string | null
-  editorState: Pick<EditorState, "mode" | "cursorPosition">
+  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection">
   onNoteClick: (partId: string, measureIndex: number, noteId: string) => void
 }
 
@@ -98,6 +99,11 @@ export function ScoreCanvas({
     [plan, score, editorState],
   )
 
+  const slurElements = useMemo(
+    () => renderSlurs(plan, score),
+    [plan, score],
+  )
+
   // Dev-mode tick alignment smoke test
   useEffect(() => {
     if (import.meta.env.DEV) {
@@ -135,6 +141,7 @@ export function ScoreCanvas({
         <g id="articulations">{articulationElements}</g>
         <g id="footer">{footerElements}</g>
         <g id="cursor">{cursorElements}</g>
+        <g id="slurs">{slurElements}</g>
       </svg>
     </div>
   )

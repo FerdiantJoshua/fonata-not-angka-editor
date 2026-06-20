@@ -36,6 +36,7 @@ export interface CursorPosition {
 export interface EditorState {
   mode: "select" | "input"
   cursorPosition: CursorPosition | null
+  selectionAnchor: CursorPosition | null
   selection: string[] | null
   activeDuration: Duration
   activeAccidental: Accidental | null
@@ -69,6 +70,7 @@ export const useEditorStore = create<EditorStore>()(
       editorState: {
         mode: "select",
         cursorPosition: null,
+        selectionAnchor: null,
         selection: null,
         activeDuration: "quarter",
         activeAccidental: null,

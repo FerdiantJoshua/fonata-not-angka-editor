@@ -52,6 +52,7 @@ export interface RowLayout {
   barlineTop: number     // absolute SVG y where barlines start (below bar-number-box padding, above first-part note content)
   contentX: number       // absolute SVG x where measures begin (after label + bar-number box)
   rowContentBottom: number  // absolute SVG y of the bottom of the last part's content (for barlines)
+  // Amount added to maxAbove for parts with slurs in this row. 0 when no slurs are present.
 }
 
 export interface LayoutPlan {
@@ -150,6 +151,10 @@ function estimateHeaderHeight(score: Score): number {
 }
 
 // ── Note vertical geometry ────────────────────────────────────────────────────
+
+export const SLUR_CLEARANCE_GAP = 4     // px gap between note top content and slur arc endpoint
+export const ARC_STROKE_THICKNESS = 1  // px stroke width of slur/tie arcs
+export const SLUR_BAND_HEIGHT = 24     // total px reserved above note content for slur arcs per row
 
 const NOTE_TOP_CLEARANCE = 4      // px gap between numeral cap and the note's visual top boundary
 const NOTE_BOTTOM_CLEARANCE = 4   // px gap below numeral baseline for descenders and layout comfort

@@ -136,7 +136,7 @@ export function Toolbar({
         <ToolbarButton
           onClick={onOctaveUp}
           tooltip="Octave up"
-          shortcut="Shift+↑"
+          shortcut="Ctrl+↑"
           active={octaveShift > 0}
         >
           <span className="flex flex-col items-center leading-none">
@@ -147,7 +147,7 @@ export function Toolbar({
         <ToolbarButton
           onClick={onOctaveDown}
           tooltip="Octave down"
-          shortcut="Shift+↓"
+          shortcut="Ctrl+↓"
           active={octaveShift < 0}
         >
           <span className="flex flex-col items-center leading-none">

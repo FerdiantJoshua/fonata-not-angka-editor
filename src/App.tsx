@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react"
+import { useCallback, useMemo } from "react"
 import { TopBar } from "@/components/editor/top-bar"
 import { Toolbar } from "@/components/editor/toolbar"
 import { VoicePanel } from "@/components/editor/voice-panel"
@@ -11,6 +11,7 @@ import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
 import { nameToKeySignature } from "@/src/model/key-mapping"
 import type { Part, Score, ScoreDisplaySettings, ArticulationMark } from "@/src/model"
 import { createMeasure } from "@/src/model"
+import { toggleSlurOnSelection, resolveNoteSequence } from "@/src/model/mutations"
 
 const generateId = () => Math.random().toString(36).substring(2, 11)
 
@@ -36,11 +37,24 @@ export default function NotAngkaEditor() {
 
   useKeyboardHandler({ score, editorState, setScore, setEditorState, setUiState, undo, redo })
 
-  // isSlurActive is a local UI flag for the toolbar slur button only — it tracks whether the
-  // user has pressed the slur toggle, but does not mutate the score. Real slur creation is M4.
-  const [isSlurActive, setIsSlurActive] = useState(false)
-
   const selectedNoteId = editorState.selection?.[0] ?? null
+
+  // Slur button is active when all selected notes are inside an existing slur on activePart
+  const isSlurActive = useMemo(() => {
+    const { selection, activePart } = editorState
+    if (!selection || selection.length < 2 || !activePart) return false
+    return score.slurs.some((slur) => {
+      if (slur.partId !== activePart) return false
+      const seq = resolveNoteSequence(score, activePart, 1)
+      const startIdx = seq.indexOf(slur.startNoteId)
+      const endIdx = seq.indexOf(slur.endNoteId)
+      if (startIdx < 0 || endIdx < 0) return false
+      return selection.every((noteId) => {
+        const idx = seq.indexOf(noteId)
+        return idx >= startIdx && idx <= endIdx
+      })
+    })
+  }, [editorState.selection, editorState.activePart, score.slurs, score])
 
   const handleDurationChange = (duration: typeof editorState.activeDuration) =>
     setEditorState({ activeDuration: duration })
@@ -214,7 +228,13 @@ export default function NotAngkaEditor() {
         onOctaveDown={() => setEditorState({ activeOctaveShift: Math.max(editorState.activeOctaveShift - 1, -2) })}
         activeArticulations={editorState.activeArticulations}
         onArticulationToggle={handleArticulationToggle}
-        onSlurToggle={() => setIsSlurActive((prev) => !prev)}
+        onSlurToggle={() => {
+          const { selection, activePart } = editorState
+          if (selection && selection.length >= 2 && activePart) {
+            const result = toggleSlurOnSelection(score, selection, activePart)
+            setScore(result.score)
+          }
+        }}
         isSlurActive={isSlurActive}
       />
 
