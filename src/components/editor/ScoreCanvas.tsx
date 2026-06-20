@@ -8,6 +8,7 @@ import { renderBarlines } from "@/src/renderer/barline-renderer"
 import { renderHeader, renderFooter, renderKeyChangeLabels, renderPartLabels } from "@/src/renderer/header-renderer"
 import { renderCursor } from "@/src/renderer/cursor-renderer"
 import { renderSlurs } from "@/src/renderer/slur-renderer"
+import { renderLyrics } from "@/src/renderer/lyric-renderer"
 import type { EditorState } from "@/src/store/useEditorStore"
 
 export interface ScoreCanvasProps {
@@ -15,7 +16,7 @@ export interface ScoreCanvasProps {
   displaySettings: ScoreDisplaySettings
   zoom: number
   selectedNoteId: string | null
-  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection">
+  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activeLyricLine" | "lyricDraft">
   onNoteClick: (partId: string, measureIndex: number, noteId: string) => void
 }
 
@@ -104,6 +105,11 @@ export function ScoreCanvas({
     [plan, score],
   )
 
+  const lyricElements = useMemo(
+    () => renderLyrics(plan, score, editorState),
+    [plan, score, editorState.mode, editorState.cursorPosition, editorState.activeLyricLine, editorState.lyricDraft],
+  )
+
   // Dev-mode tick alignment smoke test
   useEffect(() => {
     if (import.meta.env.DEV) {
@@ -140,6 +146,7 @@ export function ScoreCanvas({
         <g id="overlines">{overlineElements}</g>
         <g id="articulations">{articulationElements}</g>
         <g id="footer">{footerElements}</g>
+        <g id="lyrics">{lyricElements}</g>
         <g id="cursor">{cursorElements}</g>
         <g id="slurs">{slurElements}</g>
       </svg>

@@ -2,18 +2,18 @@
 
 ### Requirement: Lyrics mode activation
 
-The editor SHALL support a third editor mode `"lyrics"` alongside `"select"` and `"input"`. Pressing `Ctrl+L` SHALL enter lyrics mode by converting the current note cursor into a lyric cursor **at the same position** (the part, measure, and note currently under `cursorPosition`). Lyrics mode SHALL NOT reset the cursor to the start of the part.
+The editor SHALL support a third editor mode `"lyrics"` alongside `"select"` and `"input"`. Pressing `Ctrl+Shift+L` SHALL enter lyrics mode by converting the current note cursor into a lyric cursor **at the same position** (the part, measure, and note currently under `cursorPosition`). Lyrics mode SHALL NOT reset the cursor to the start of the part.
 
-If `Ctrl+L` is pressed while `cursorPosition` is `null`, the editor SHALL place the lyric cursor at the first slot (measure 0, slot 0) of the active part.
+If `Ctrl+Shift+L` is pressed while `cursorPosition` is `null`, the editor SHALL place the lyric cursor at the first slot (measure 0, slot 0) of the active part.
 
-#### Scenario: Ctrl+L enters lyrics mode at the current note
+#### Scenario: Ctrl+Shift+L enters lyrics mode at the current note
 
-- **WHEN** the editor is in `select` or `input` mode with `cursorPosition` on a note and the user presses `Ctrl+L`
+- **WHEN** the editor is in `select` or `input` mode with `cursorPosition` on a note and the user presses `Ctrl+Shift+L`
 - **THEN** `editorState.mode` becomes `"lyrics"` and the lyric cursor is positioned on that same note
 
-#### Scenario: Ctrl+L with no cursor starts at the first slot
+#### Scenario: Ctrl+Shift+L with no cursor starts at the first slot
 
-- **WHEN** the user presses `Ctrl+L` while `cursorPosition` is `null`
+- **WHEN** the user presses `Ctrl+Shift+L` while `cursorPosition` is `null`
 - **THEN** the lyric cursor is placed at the first slot of the active part
 
 ### Requirement: Lazy verse creation on entry
@@ -22,7 +22,7 @@ When lyrics mode is entered on a part whose `lyricLines` array is empty, the edi
 
 #### Scenario: Entering lyrics on a part with no verses creates verse 1
 
-- **WHEN** the user presses `Ctrl+L` on a part with `lyricLines: []`
+- **WHEN** the user presses `Ctrl+Shift+L` on a part with `lyricLines: []`
 - **THEN** the part gains a single `LyricLine` with `verseNumber: 1` and `syllables: {}`, and `activeLyricLine` is `0`
 
 ### Requirement: Canvas keystream syllable entry

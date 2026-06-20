@@ -48,7 +48,7 @@ Rendering needs the next *sung* syllable (next slot whose `Syllable.text` is non
 - **Alignment:** syllable text centered on the notehead. Composes with existing slot math — the note is drawn at slot center (`layout.ts:475`) and the slot is widened to the widest syllable (`:333-334`), so centered-on-note = centered-in-slot, no neighbor overlap.
 
 ### D6 — Lazy verse creation + `activeLyricLine` clamp
-`Ctrl+L` on a part with `lyricLines: []` (e.g. demo Alto, `demo-score.ts:447`) mints `LyricLine { verseNumber: 1, syllables: {} }` before editing. `activeLyricLine` indexes the active part's `lyricLines`; on `Tab`/`Shift+Tab` part switch it is clamped to that part's verse count (lazily creating verse 1 if empty).
+`Ctrl+Shift+L` on a part with `lyricLines: []` (e.g. demo Alto, `demo-score.ts:447`) mints `LyricLine { verseNumber: 1, syllables: {} }` before editing. `activeLyricLine` indexes the active part's `lyricLines`; on `Tab`/`Shift+Tab` part switch it is clamped to that part's verse count (lazily creating verse 1 if empty).
 
 ### D7 — Render pass placement
 A new `src/renderer/lyric-renderer.tsx` is composed in `ScoreCanvas` after the note pass. Lyric content sits below the baseline, so it does not contend with overlines/articulations/slurs (all above the baseline). Pipeline becomes: layout → notes → overlines → articulations → barlines → header → cursor → slurs → **lyrics**.

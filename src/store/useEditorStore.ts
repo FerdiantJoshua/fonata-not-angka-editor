@@ -34,7 +34,7 @@ export interface CursorPosition {
 }
 
 export interface EditorState {
-  mode: "select" | "input"
+  mode: "select" | "input" | "lyrics"
   cursorPosition: CursorPosition | null
   selectionAnchor: CursorPosition | null
   selection: string[] | null
@@ -43,6 +43,8 @@ export interface EditorState {
   activeOctaveShift: number
   activeArticulations: ArticulationMark[]
   activePart: string | null
+  activeLyricLine: number      // index into the active part's lyricLines (lyrics mode)
+  lyricDraft: string           // in-progress syllable text; lives outside `score` (no undo entries)
 }
 
 export interface UiState {
@@ -77,6 +79,8 @@ export const useEditorStore = create<EditorStore>()(
         activeOctaveShift: 0,
         activeArticulations: [],
         activePart: null,
+        activeLyricLine: 0,
+        lyricDraft: "",
       },
       uiState: {
         leftPanelCollapsed: false,

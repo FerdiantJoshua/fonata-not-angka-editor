@@ -1,5 +1,5 @@
 import type {
-  Score, Note, Duration, Accidental, ArticulationMark, Slur,
+  Score, Note, Duration, Accidental, ArticulationMark, Slur, Syllable,
 } from "./types"
 import { DEFAULT_DIVISION } from "./constants"
 import { createMeasure } from "./factory"
@@ -878,6 +878,114 @@ export function toggleSlurOnSelection(
     direction: "above",
   }
   return { score: { ...score, slurs: [...score.slurs, newSlur] } }
+}
+
+// ── Lyric helpers & mutations (M4) ─────────────────────────────────────────────
+
+// All-slots ordered sequence (notes, rests, AND dots) for a part + voice.
+// Distinct from resolveNoteSequence (used for slur selection) — lyrics advance over
+// every slot including rests, so this helper does not filter by note type.
+export function resolveSlotSequence(score: Score, partId: string, voice: number): string[] {
+  const part = score.parts.find((p) => p.id === partId)
+  if (!part) return []
+  const ids: string[] = []
+  for (const measure of part.measures) {
+    for (const note of measure.notes) {
+      if (note.voice === voice) ids.push(note.id)
+    }
+  }
+  return ids
+}
+
+// Move the lyric cursor one slot forward/back over resolveSlotSequence, stopping on
+// every slot (notes, rests, dots). Clamps at the part boundary (no wrap, no append).
+export function lyricCursorStep(
+  score: Score,
+  cursor: CursorPosition,
+  direction: "next" | "prev",
+): CursorPosition {
+  const part = score.parts.find((p) => p.id === cursor.partId)
+  if (!part) return cursor
+  const curNote = part.measures[cursor.measureIndex]?.notes[cursor.noteIndex]
+  const voice = curNote?.voice ?? 1
+  const seq = resolveSlotSequence(score, cursor.partId, voice)
+  if (!curNote) return cursor
+  const idx = seq.indexOf(curNote.id)
+  if (idx < 0) return cursor
+  const nextIdx = direction === "next"
+    ? Math.min(idx + 1, seq.length - 1)
+    : Math.max(idx - 1, 0)
+  const pos = noteIdToCursorPosition(score, cursor.partId, seq[nextIdx])
+  return pos ?? cursor
+}
+
+// Internal: replace one part by id, leaving others untouched.
+function mapPartById(score: Score, partId: string, fn: (part: Score["parts"][number]) => Score["parts"][number]): Score {
+  return { ...score, parts: score.parts.map((p) => (p.id === partId ? fn(p) : p)) }
+}
+
+// Create verse 1 if the part has no lyric lines. Returns the index of the first verse.
+export function ensureFirstVerse(score: Score, partId: string): { score: Score; verseIndex: number } {
+  const part = score.parts.find((p) => p.id === partId)
+  if (!part) return { score, verseIndex: 0 }
+  if (part.lyricLines.length > 0) return { score, verseIndex: 0 }
+  const newScore = mapPartById(score, partId, (p) => ({
+    ...p,
+    lyricLines: [{ verseNumber: 1, syllables: {} }],
+  }))
+  return { score: newScore, verseIndex: 0 }
+}
+
+// Append a new empty verse with the next verseNumber. Returns its index.
+export function addVerse(score: Score, partId: string): { score: Score; verseIndex: number } {
+  const part = score.parts.find((p) => p.id === partId)
+  if (!part) return { score, verseIndex: 0 }
+  const nextNumber = part.lyricLines.length + 1
+  const newScore = mapPartById(score, partId, (p) => ({
+    ...p,
+    lyricLines: [...p.lyricLines, { verseNumber: nextNumber, syllables: {} }],
+  }))
+  return { score: newScore, verseIndex: nextNumber - 1 }
+}
+
+// Remove the verse at verseIndex; renumber remaining verses contiguously from 1.
+export function removeVerse(score: Score, partId: string, verseIndex: number): { score: Score } {
+  const newScore = mapPartById(score, partId, (p) => ({
+    ...p,
+    lyricLines: p.lyricLines
+      .filter((_, i) => i !== verseIndex)
+      .map((line, i) => ({ ...line, verseNumber: i + 1 })),
+  }))
+  return { score: newScore }
+}
+
+// Single commit path: write (or clear) the syllable for noteId in the given verse.
+// Empty text + "none" removes the syllable; empty text + "extend" stores a melisma
+// continuation { text: "", connector: "extend" }.
+export function setSyllable(
+  score: Score,
+  partId: string,
+  verseIndex: number,
+  noteId: string,
+  text: string,
+  connector: Syllable["connector"],
+): { score: Score } {
+  const part = score.parts.find((p) => p.id === partId)
+  if (!part || verseIndex < 0 || verseIndex >= part.lyricLines.length) return { score }
+  const newScore = mapPartById(score, partId, (p) => ({
+    ...p,
+    lyricLines: p.lyricLines.map((line, i) => {
+      if (i !== verseIndex) return line
+      const syllables = { ...line.syllables }
+      if (text === "" && connector === "none") {
+        delete syllables[noteId]
+      } else {
+        syllables[noteId] = { text, connector }
+      }
+      return { ...line, syllables }
+    }),
+  }))
+  return { score: newScore }
 }
 
 // ── shiftOctave ───────────────────────────────────────────────────────────────

@@ -24,12 +24,16 @@ import type { Part } from "@/src/model"
 interface VoicePanelProps {
   parts: Part[]
   activePartId: string
+  activeLyricLine: number
   onVoiceSelect: (id: string) => void
   onVoiceToggleVisibility: (id: string) => void
   onVoiceAdd: () => void
   onVoiceRemove: (id: string) => void
   onVoiceRename: (id: string, name: string) => void
   onVoiceReorder: (fromIndex: number, toIndex: number) => void
+  onVerseAdd: (partId: string) => void
+  onVerseRemove: (partId: string, verseIndex: number) => void
+  onVerseSelect: (partId: string, verseIndex: number) => void
   isCollapsed: boolean
   onToggleCollapse: () => void
 }
@@ -44,11 +48,15 @@ const voiceColorMap: Record<string, string> = {
 export function VoicePanel({
   parts,
   activePartId,
+  activeLyricLine,
   onVoiceSelect,
   onVoiceToggleVisibility,
   onVoiceAdd,
   onVoiceRemove,
   onVoiceRename,
+  onVerseAdd,
+  onVerseRemove,
+  onVerseSelect,
   isCollapsed,
   onToggleCollapse,
 }: VoicePanelProps) {
@@ -127,8 +135,8 @@ export function VoicePanel({
       <div className="flex-1 overflow-y-auto p-2">
         <div className="flex flex-col gap-1">
           {parts.map((part, index) => (
+            <div key={part.id} className="flex flex-col">
             <div
-              key={part.id}
               className={cn(
                 "group flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors",
                 activePartId === part.id
@@ -197,6 +205,48 @@ export function VoicePanel({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+            </div>
+
+            {activePartId === part.id && (
+              <div className="ml-5 mt-1 flex flex-col gap-1 border-l border-sidebar-border pl-2">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Lyrics
+                </span>
+                {part.lyricLines.length === 0 ? (
+                  <span className="text-[11px] text-muted-foreground">No verses yet</span>
+                ) : (
+                  part.lyricLines.map((line, vi) => (
+                    <div key={line.verseNumber} className="group/verse flex items-center gap-1">
+                      <button
+                        onClick={() => onVerseSelect(part.id, vi)}
+                        className={cn(
+                          "flex-1 rounded px-1.5 py-0.5 text-left text-xs transition-colors",
+                          activeLyricLine === vi
+                            ? "bg-primary/15 font-medium text-foreground"
+                            : "text-muted-foreground hover:bg-sidebar-accent/50"
+                        )}
+                      >
+                        Verse {line.verseNumber}
+                      </button>
+                      <button
+                        onClick={() => onVerseRemove(part.id, vi)}
+                        className="p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/verse:opacity-100"
+                        title="Remove verse"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))
+                )}
+                <button
+                  onClick={() => onVerseAdd(part.id)}
+                  className="flex items-center gap-1 rounded px-1.5 py-0.5 text-left text-xs text-muted-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-foreground"
+                >
+                  <Plus className="h-3 w-3" />
+                  Add verse
+                </button>
+              </div>
+            )}
             </div>
           ))}
         </div>

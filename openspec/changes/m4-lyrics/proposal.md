@@ -4,10 +4,10 @@ Lyrics are the last core element of a printable choral score still missing. The 
 
 ## What Changes
 
-- **Lyrics input mode** — `Ctrl+L` converts the current note cursor into a lyric cursor (in place). Keyboard-first **canvas keystream** entry: printable keys build the active syllable; `Space` commits and advances to the **next slot including rests**; `-` commits with a hyphen connector; `_` commits with an extend (melisma) connector; `Backspace` edits (end-caret only); `←/→` move between slots; `↑/↓` switch verse; `Tab/Shift+Tab` move between parts; `Enter`/`Esc` exit to select mode.
+- **Lyrics input mode** — `Ctrl+Shift+L` converts the current note cursor into a lyric cursor (in place). Keyboard-first **canvas keystream** entry: printable keys build the active syllable; `Space` commits and advances to the **next slot including rests**; `-` commits with a hyphen connector; `_` commits with an extend (melisma) connector; `Backspace` edits (end-caret only); `←/→` move between slots; `↑/↓` switch verse; `Tab/Shift+Tab` move between parts; `Enter`/`Esc` exit to select mode.
 - **Per-part lyric bands** — lyric lines render directly **under each part's notes**, pushing the next part down (replacing the M1 row-bottom block). A `displaySettings` hook is reserved for a future "group all lyrics under the bottom-most part" mode (M6) but that mode is **not** implemented here.
 - **Lyric render pass** — a new SVG pass draws syllable text **centered on each notehead**, plus connectors: repeated/distributed **hyphens** across wide gaps, and **extend lines** running from the sung syllable to just before the next sung syllable's left edge.
-- **Multi-verse** — full add / remove / select-active-verse UI in the voice panel; verses stack vertically within a part's band. `Ctrl+L` on a part with no lyric lines lazily creates verse 1.
+- **Multi-verse** — full add / remove / select-active-verse UI in the voice panel; verses stack vertically within a part's band. `Ctrl+Shift+L` on a part with no lyric lines lazily creates verse 1.
 - **Out of scope (non-goals):** see below.
 
 ## Non-Goals
@@ -21,12 +21,12 @@ Lyrics are the last core element of a printable choral score still missing. The 
 
 ### New Capabilities
 
-- `lyric-input`: Keyboard-first lyrics mode — `Ctrl+L` entry at the current cursor, canvas-keystream syllable typing, `Space`/`-`/`_` commit-and-advance over every slot (incl. rests), verse/part navigation, lazy verse-1 creation, `Enter`/`Esc` exit.
+- `lyric-input`: Keyboard-first lyrics mode — `Ctrl+Shift+L` entry at the current cursor, canvas-keystream syllable typing, `Space`/`-`/`_` commit-and-advance over every slot (incl. rests), verse/part navigation, lazy verse-1 creation, `Enter`/`Esc` exit.
 - `lyric-renderer`: New SVG pass — syllable text centered on noteheads, distributed hyphen connectors for word-internal breaks, melisma extend lines to the next sung syllable, multi-verse stacking, draft + caret overlay for the active slot.
 
 ### Modified Capabilities
 
-- `keyboard-input`: Add `Ctrl+L` (enter lyrics mode) and the full lyrics-mode keymap; printable keys captured in lyrics mode without colliding with note-entry keys (`-`=tie, `.`=dot, digits=notes) since the handler branches on mode first.
+- `keyboard-input`: Add `Ctrl+Shift+L` (enter lyrics mode) and the full lyrics-mode keymap; printable keys captured in lyrics mode without colliding with note-entry keys (`-`=tie, `.`=dot, digits=notes) since the handler branches on mode first.
 - `editor-state-management`: Add `mode: "lyrics"`; add `activeLyricLine: number` (index into the active part's `lyricLines`, clamped on part switch); add `lyricDraft: string` (in-progress syllable, kept out of `score` so zundo records no per-keystroke undo entries).
 - `score-mutations`: Add lyric mutations (set syllable text, set connector, advance/move lyric cursor, add/remove verse, lazy verse creation); add an all-slots ordered sequence helper (extend `resolveNoteSequence` to include rests).
 - `score-renderer`: Replace the row-bottom lyric block with per-part lyric bands in the layout pass; expose per-part/per-verse lyric baselines on `RowLayout`; add the lyric render pass to the pipeline.

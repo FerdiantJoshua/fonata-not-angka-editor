@@ -49,6 +49,7 @@ export interface RowLayout {
   measures: MeasureLayout[]
   partTops: Record<string, number>      // partId → absolute SVG y (top of part's allocated space)
   partBaselines: Record<string, number> // partId → absolute SVG y of the numeral baseline
+  partLyricTops: Record<string, number> // partId → absolute SVG y baseline of that part's verse 0 (verse v = + v*LYRIC_LINE_H). Absent for parts with no lyric lines.
   barlineTop: number     // absolute SVG y where barlines start (below bar-number-box padding, above first-part note content)
   contentX: number       // absolute SVG x where measures begin (after label + bar-number box)
   rowContentBottom: number  // absolute SVG y of the bottom of the last part's content (for barlines)
@@ -165,8 +166,10 @@ const TUPLET_HEIGHT_ABOVE_OVERLINES = 8   // px — tuplet bracket budget when o
 const TUPLET_HEIGHT_NO_OVERLINES = 12     // px — tuplet bracket budget when no overlines
 const ARTICULATION_ABOVE_GAP = 2   // px — layout gap above overlines before first articulation
 const ARTICULATION_STEP_H = 8      // px — layout height reserved per articulation symbol
-const LYRIC_LINE_H = 14            // px — height per lyric text line below content
-const LYRIC_BOTTOM_PAD = 8         // px — padding below lyric lines at row bottom
+export const LYRIC_LINE_H = 14            // px — height per lyric text line (verse spacing)
+const LYRIC_FIRST_BASELINE_GAP = 12       // px — gap from a part's content bottom to verse-0 baseline
+const LYRIC_BAND_BOTTOM_PAD = 4           // px — descender pad below the last verse of a part
+const LYRIC_BOTTOM_PAD = 8                // px — inter-row padding at the bottom of each row
 
 export const OVERLINE_BOTTOM_GAP = 3   // px gap between note-y to the bottom-most overline
 export const OVERLINE_STROKE_WIDTH = 1
@@ -225,12 +228,6 @@ export function computeLayout(
     }
     return syllableWidthCache.get(text)!
   }
-
-  // Count max lyric lines across visible parts
-  const maxLyricLines = Math.max(
-    0,
-    ...visibleParts.map((p) => p.lyricLines.length),
-  )
 
   const headerH = estimateHeaderHeight(score)
 
@@ -427,14 +424,23 @@ export function computeLayout(
       maxBelow[part.id] = belowH
     }
 
-    // Position each part: partTop → baseline → bottom of part content
+    // Position each part: partTop → baseline → bottom of part content → per-part lyric band
     const partTops: Record<string, number> = {}
     const partBaselines: Record<string, number> = {}
+    const partLyricTops: Record<string, number> = {}
     let partY = rowY
     for (const part of visibleParts) {
       partTops[part.id] = partY
       partBaselines[part.id] = partY + maxAbove[part.id]
-      partY += maxAbove[part.id] + maxBelow[part.id] + displaySettings.lineSpacing
+      const contentBottom = partY + maxAbove[part.id] + maxBelow[part.id]
+      // Reserve a lyric band directly under this part's notes (M4 per-part bands).
+      const verseCount = part.lyricLines.length
+      let lyricBandH = 0
+      if (verseCount > 0) {
+        partLyricTops[part.id] = contentBottom + LYRIC_FIRST_BASELINE_GAP
+        lyricBandH = LYRIC_FIRST_BASELINE_GAP + (verseCount - 1) * LYRIC_LINE_H + LYRIC_BAND_BOTTOM_PAD
+      }
+      partY = contentBottom + lyricBandH + displaySettings.lineSpacing
     }
     const rowContentBottom = partY - displaySettings.lineSpacing  // drop the last inter-part gap
 
@@ -444,7 +450,8 @@ export function computeLayout(
       ? (partTops[firstPartId] ?? rowY) + ((maxAbove[firstPartId] ?? 0) - firstPartNaturalAbove)
       : rowY
 
-    const thisRowH = rowContentBottom - rowY + maxLyricLines * LYRIC_LINE_H + LYRIC_BOTTOM_PAD
+    // Per-part lyric bands are already folded into rowContentBottom above.
+    const thisRowH = rowContentBottom - rowY + LYRIC_BOTTOM_PAD
 
     // Build MeasureLayouts with absolute x and note positions
     const measureLayouts: MeasureLayout[] = []
@@ -508,6 +515,7 @@ export function computeLayout(
       measures: measureLayouts,
       partTops,
       partBaselines,
+      partLyricTops,
       barlineTop,
       contentX,
       rowContentBottom,

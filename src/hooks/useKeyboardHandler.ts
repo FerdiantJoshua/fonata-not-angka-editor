@@ -18,8 +18,12 @@ import {
   extendSelection,
   collapseSelection,
   toggleSlurOnSelection,
+  ensureFirstVerse,
+  setSyllable,
+  lyricCursorStep,
 } from "@/src/model/mutations"
-import type { EditorStore } from "@/src/store/useEditorStore"
+import type { EditorStore, CursorPosition } from "@/src/store/useEditorStore"
+import type { Score } from "@/src/model"
 
 type StoreSlice = Pick<EditorStore, "score" | "editorState" | "setScore" | "setEditorState" | "setUiState"> & {
   undo: () => void
@@ -69,6 +73,169 @@ export function useKeyboardHandler(store: StoreSlice) {
       if ((e.ctrlKey && e.shiftKey && e.key === "Z") || (e.ctrlKey && e.key === "y")) {
         e.preventDefault()
         redo()
+        return
+      }
+
+      // ── Lyrics mode (M4) — owns all keystrokes; branches before note entry ──
+      if (mode === "lyrics") {
+        if (!cursorPosition) return
+        const { activeLyricLine, lyricDraft } = editorState
+        const part = score.parts.find((p) => p.id === cursorPosition.partId)
+        const curNote = part?.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
+        const curNoteId = curNote?.id ?? null
+
+        // Commit the current draft to the current slot; return score unchanged when
+        // nothing actually changes (so pure navigation creates no undo entry).
+        const commit = (connector: "none" | "hyphen" | "extend" | "preserve"): Score => {
+          if (!curNoteId || !part) return score
+          const existing = part.lyricLines[activeLyricLine]?.syllables[curNoteId]
+          const conn = connector === "preserve" ? (existing?.connector ?? "none") : connector
+          // Clear when: draft is empty and connector is "none", OR when navigating away
+          // ("preserve") after the user explicitly deleted text that was previously there.
+          const willClear = lyricDraft === "" && (
+            conn === "none" ||
+            (connector === "preserve" && (existing?.text ?? "") !== "")
+          )
+          if (willClear) {
+            if (!existing) return score
+            return setSyllable(score, cursorPosition.partId, activeLyricLine, curNoteId, "", "none").score
+          } else if (existing && existing.text === lyricDraft && existing.connector === conn) {
+            return score
+          }
+          return setSyllable(score, cursorPosition.partId, activeLyricLine, curNoteId, lyricDraft, conn).score
+        }
+
+        // Read the committed syllable text at a position in a given verse (to seed the draft).
+        const draftAt = (s: Score, pos: CursorPosition, verse: number): string => {
+          const p = s.parts.find((pp) => pp.id === pos.partId)
+          const n = p?.measures[pos.measureIndex]?.notes[pos.noteIndex]
+          if (!n) return ""
+          return p?.lyricLines[verse]?.syllables[n.id]?.text ?? ""
+        }
+
+        // Exit lyrics mode (Enter / Escape) — commit then return to select.
+        if (e.key === "Enter" || e.key === "Escape") {
+          e.preventDefault()
+          const newScore = commit("preserve")
+          if (newScore !== score) setScore(newScore)
+          setEditorState({ mode: "select", lyricDraft: "" })
+          return
+        }
+
+        // Commit-and-advance keys (Space / - / _).
+        if (e.key === " " || (e.key === "-" && !e.ctrlKey) || e.key === "_") {
+          e.preventDefault()
+          const connector = e.key === "-" ? "hyphen" : e.key === "_" ? "extend" : "none"
+          const newScore = commit(connector)
+          if (newScore !== score) setScore(newScore)
+          const newPos = lyricCursorStep(newScore, cursorPosition, "next")
+          setEditorState({ cursorPosition: newPos, lyricDraft: draftAt(newScore, newPos, activeLyricLine) })
+          return
+        }
+
+        // Slot navigation (← / →) — commit, move without typing.
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault()
+          const newScore = commit("preserve")
+          if (newScore !== score) setScore(newScore)
+          const newPos = lyricCursorStep(newScore, cursorPosition, e.key === "ArrowRight" ? "next" : "prev")
+          setEditorState({ cursorPosition: newPos, lyricDraft: draftAt(newScore, newPos, activeLyricLine) })
+          return
+        }
+
+        // Verse switch (↑ / ↓) — commit, change active verse on the same part.
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault()
+          const newScore = commit("preserve")
+          if (newScore !== score) setScore(newScore)
+          const verseCount = newScore.parts.find((p) => p.id === cursorPosition.partId)?.lyricLines.length ?? 1
+          const delta = e.key === "ArrowDown" ? 1 : -1
+          const newVerse = Math.max(0, Math.min(activeLyricLine + delta, Math.max(0, verseCount - 1)))
+          setEditorState({ activeLyricLine: newVerse, lyricDraft: draftAt(newScore, cursorPosition, newVerse) })
+          return
+        }
+
+        // Part switch (Tab / Shift+Tab) — commit, move to next/prev part's lyrics.
+        if (e.key === "Tab") {
+          e.preventDefault()
+          let newScore = commit("preserve")
+          const visibleParts = newScore.parts.filter((p) => p.visible)
+          const curIdx = visibleParts.findIndex((p) => p.id === cursorPosition.partId)
+          const targetIdx = e.shiftKey ? curIdx - 1 : curIdx + 1
+          if (curIdx >= 0 && targetIdx >= 0 && targetIdx < visibleParts.length) {
+            const targetId = visibleParts[targetIdx].id
+            newScore = ensureFirstVerse(newScore, targetId).score
+            const tPart = newScore.parts.find((p) => p.id === targetId)!
+            const measureIndex = Math.min(cursorPosition.measureIndex, tPart.measures.length - 1)
+            const noteIndex = Math.max(0, Math.min(cursorPosition.noteIndex, (tPart.measures[measureIndex]?.notes.length ?? 1) - 1))
+            const newPos: CursorPosition = { partId: targetId, measureIndex, noteIndex }
+            const newVerse = Math.min(activeLyricLine, Math.max(0, tPart.lyricLines.length - 1))
+            if (newScore !== score) setScore(newScore)
+            setEditorState({
+              cursorPosition: newPos,
+              activePart: targetId,
+              activeLyricLine: newVerse,
+              lyricDraft: draftAt(newScore, newPos, newVerse),
+            })
+          } else if (newScore !== score) {
+            setScore(newScore)
+          }
+          return
+        }
+
+        // Backspace — delete last draft character; or delete the whole syllable when
+        // draft is already empty (allows removing extend/connector-only markers).
+        if (e.key === "Backspace") {
+          e.preventDefault()
+          if (lyricDraft === "") {
+            const newScore = commit("none")
+            if (newScore !== score) setScore(newScore)
+          } else {
+            setEditorState({ lyricDraft: lyricDraft.slice(0, -1) })
+          }
+          return
+        }
+
+        // Printable character — append to draft.
+        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault()
+          setEditorState({ lyricDraft: lyricDraft + e.key })
+          return
+        }
+
+        // Consume any other key in lyrics mode (never fall through to note entry).
+        return
+      }
+
+      // ── Ctrl+Shift+L — enter lyrics mode at the current cursor (M4) ────────
+      // Ctrl+L alone is a browser-reserved shortcut (focus the address bar) that
+      // web pages cannot intercept — preventDefault is ignored for it — so lyrics
+      // entry is bound to Ctrl+Shift+L, which is not browser-reserved.
+      if (e.ctrlKey && e.shiftKey && (e.key === "L" || e.key === "l")) {
+        e.preventDefault()
+        let pos = cursorPosition
+        if (!pos) {
+          const activePart =
+            score.parts.find((p) => p.id === editorState.activePart && p.visible) ??
+            score.parts.find((p) => p.visible) ??
+            score.parts[0]
+          if (!activePart) return
+          pos = { partId: activePart.id, measureIndex: 0, noteIndex: 0 }
+        }
+        const ensured = ensureFirstVerse(score, pos.partId)
+        if (ensured.score !== score) setScore(ensured.score)
+        const p = ensured.score.parts.find((pp) => pp.id === pos!.partId)
+        const n = p?.measures[pos.measureIndex]?.notes[pos.noteIndex]
+        const draft = (n && p?.lyricLines[ensured.verseIndex]?.syllables[n.id]?.text) || ""
+        setEditorState({
+          mode: "lyrics",
+          cursorPosition: pos,
+          activePart: pos.partId,
+          activeLyricLine: ensured.verseIndex,
+          lyricDraft: draft,
+          selection: null,
+          selectionAnchor: null,
+        })
         return
       }
 

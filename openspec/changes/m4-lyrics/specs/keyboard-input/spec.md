@@ -2,7 +2,7 @@
 
 ### Requirement: Input mode vs select mode
 
-The editor SHALL track `editorState.mode` as `"select" | "input" | "lyrics"`. In `input` mode, pitch/rest/duration keys enter notes; in `select` mode they do not; in `lyrics` mode, printable keystrokes build syllable text (see the lyrics-mode key bindings requirement). `Enter` or `I` SHALL switch from select to input mode; `Ctrl+L` SHALL switch into lyrics mode (see lyric-input); `Escape` SHALL switch from input or lyrics mode back to select mode. The active mode SHALL be reflected in the cursor's appearance (see score-renderer cursor pass; in lyrics mode the lyric pass renders the editing caret).
+The editor SHALL track `editorState.mode` as `"select" | "input" | "lyrics"`. In `input` mode, pitch/rest/duration keys enter notes; in `select` mode they do not; in `lyrics` mode, printable keystrokes build syllable text (see the lyrics-mode key bindings requirement). `Enter` or `I` SHALL switch from select to input mode; `Ctrl+Shift+L` SHALL switch into lyrics mode (see lyric-input); `Escape` SHALL switch from input or lyrics mode back to select mode. The active mode SHALL be reflected in the cursor's appearance (see score-renderer cursor pass; in lyrics mode the lyric pass renders the editing caret).
 
 #### Scenario: Enter switches to input mode
 
@@ -14,9 +14,9 @@ The editor SHALL track `editorState.mode` as `"select" | "input" | "lyrics"`. In
 - **WHEN** the editor is in input or lyrics mode and the user presses Escape
 - **THEN** the mode becomes `select`
 
-#### Scenario: Ctrl+L switches to lyrics mode
+#### Scenario: Ctrl+Shift+L switches to lyrics mode
 
-- **WHEN** the editor is in select or input mode and the user presses `Ctrl+L`
+- **WHEN** the editor is in select or input mode and the user presses `Ctrl+Shift+L`
 - **THEN** the mode becomes `lyrics` and printable keys build syllable text
 
 ## ADDED Requirements

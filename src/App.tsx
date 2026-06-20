@@ -11,7 +11,7 @@ import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
 import { nameToKeySignature } from "@/src/model/key-mapping"
 import type { Part, Score, ScoreDisplaySettings, ArticulationMark } from "@/src/model"
 import { createMeasure } from "@/src/model"
-import { toggleSlurOnSelection, resolveNoteSequence } from "@/src/model/mutations"
+import { toggleSlurOnSelection, resolveNoteSequence, addVerse, removeVerse } from "@/src/model/mutations"
 
 const generateId = () => Math.random().toString(36).substring(2, 11)
 
@@ -131,6 +131,23 @@ export default function NotAngkaEditor() {
     setScore({ ...score, parts: nextParts })
   }
 
+  const handleVerseAdd = (partId: string) => {
+    const result = addVerse(score, partId)
+    setScore(result.score)
+    setEditorState({ activePart: partId, activeLyricLine: result.verseIndex })
+  }
+
+  const handleVerseRemove = (partId: string, verseIndex: number) => {
+    const result = removeVerse(score, partId, verseIndex)
+    setScore(result.score)
+    const count = result.score.parts.find((p) => p.id === partId)?.lyricLines.length ?? 0
+    setEditorState({ activeLyricLine: Math.max(0, Math.min(editorState.activeLyricLine, count - 1)) })
+  }
+
+  const handleVerseSelect = (partId: string, verseIndex: number) => {
+    setEditorState({ activePart: partId, activeLyricLine: verseIndex })
+  }
+
   const handleScoreChange = (patch: Partial<Score>) => {
     setScore({ ...score, ...patch })
   }
@@ -242,12 +259,16 @@ export default function NotAngkaEditor() {
         <VoicePanel
           parts={score.parts}
           activePartId={editorState.activePart ?? ""}
+          activeLyricLine={editorState.activeLyricLine}
           onVoiceSelect={handleVoiceSelect}
           onVoiceToggleVisibility={handleVoiceToggleVisibility}
           onVoiceAdd={handleVoiceAdd}
           onVoiceRemove={handleVoiceRemove}
           onVoiceRename={handleVoiceRename}
           onVoiceReorder={handleVoiceReorder}
+          onVerseAdd={handleVerseAdd}
+          onVerseRemove={handleVerseRemove}
+          onVerseSelect={handleVerseSelect}
           isCollapsed={uiState.leftPanelCollapsed}
           onToggleCollapse={() => setUiState({ leftPanelCollapsed: !uiState.leftPanelCollapsed })}
         />

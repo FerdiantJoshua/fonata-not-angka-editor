@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.15  
+**Version:** 0.16  
 **Status:** Draft — under review  
-**Last updated:** 2026-06-16
+**Last updated:** 2026-06-20
 
 ---
 
@@ -163,6 +163,8 @@ Each voice (S, A, T, B, Dsc., or custom) occupies its own horizontal row. Barlin
 
 **Lyrics in multi-voice Mode A:**  
 When Soprano and Alto share the same lyrics (common in SATB choral), lyrics are written **only under Alto**. When Tenor and Bass share lyrics, written **only under Bass**. When lyrics differ between voices, each voice gets its own lyric row. This matches the reference score convention.
+
+> **Milestone note:** This shared-lyrics behavior is **deferred to M6** (multi-voice), together with the option to group all parts' lyrics under the bottom-most part. M4 ships **per-part lyric bands** only — each part's verses render directly beneath that part's own notes, pushing the next part down. A `displaySettings` hook is reserved for the future grouped-under-bottom-part mode but is not implemented in M4.
 
 #### Mode B — Two voices per row (v2)
 
@@ -340,7 +342,7 @@ To **remove** a slur: select any note within it and press `Ctrl+Shift+S` again (
 | `Ctrl+Enter` | Insert new measure after cursor |
 | `Ctrl+Backspace` | Delete current measure (confirmation if not empty) |
 | `Ctrl+Shift+Enter` | Force line break before current measure — **M7** |
-| `Ctrl+L` | Enter lyrics input mode for current note — **M4** |
+| `Ctrl+Shift+L` | Enter lyrics input mode for current note — **M4** (`Ctrl+L` is browser-reserved) |
 | `Escape` | Exit note input mode → selection mode |
 | `Enter` / `I` | Enter note input mode from selection mode |
 | `Space` | Play / pause — v2; in v1 the key is consumed (prevents page scroll) but does nothing |
@@ -379,19 +381,34 @@ Arc icon (`⌢`). Applies a slur to the current selection.
 
 ### 3.10 Lyrics Input
 
+Lyrics input is a dedicated **lyrics mode** (`editorState.mode === "lyrics"`), entered with `Ctrl+Shift+L`, which converts the current note cursor into a lyric cursor **at the same note** (it does not jump to the start of the part). (`Ctrl+L` alone is a browser-reserved shortcut that web pages cannot intercept — it focuses the address bar — so lyrics entry uses `Ctrl+Shift+L`.) Typing is keyboard-first **canvas keystream**: printable keystrokes build the active syllable in `editorState.lyricDraft` (held in editor state, not in `score`, so it creates no per-keystroke undo entry), committed into `Syllable.text` only on a commit-and-advance or on exit.
+
 | Key | Action |
 |---|---|
-| `Ctrl+L` | Activate lyrics mode for selected note |
-| `Space` | Advance to next note (one syllable per note) |
-| `-` | Syllable break within a word (draws a dash connector) |
-| `_` | Melisma extender (draws a horizontal line under subsequent notes) |
-| `Enter` / `Escape` | Exit lyrics mode |
+| `Ctrl+Shift+L` | Enter lyrics mode at the current note (lazily creates verse 1 if the part has none) |
+| printable | Append character to the active syllable draft |
+| `Backspace` | Delete the last character of the draft (end-caret editing only) |
+| `Space` | Commit draft (`connector: "none"`), advance to the next slot |
+| `-` | Commit draft (`connector: "hyphen"`), advance |
+| `_` | Commit draft (`connector: "extend"`, melisma), advance |
+| `←` / `→` | Commit draft, move to previous / next slot |
+| `↑` / `↓` | Commit draft, switch active verse on the same part |
+| `Tab` / `Shift+Tab` | Commit draft, move to the next / previous part's lyrics |
+| `Enter` / `Escape` | Commit draft, exit to select mode |
 
-Multiple lyric lines (verse 1, verse 2) are supported — user adds rows in Voice Settings.
+**Advance over every slot:** `Space` (and the connector commits) advance to the **next slot including rests** — the lyric cursor stops on notes, dots, and rests alike. Rests left untyped simply carry no syllable. At the end of the part the cursor clamps (no wrap, no auto-append). Lyrics-mode keys are handled before note-entry keys, so `-`, `.`, and digits never trigger tie/dot/pitch while in lyrics mode.
+
+**Syllable alignment:** each syllable is rendered horizontally **centered on its notehead**. Because the TickSlot is already widened to fit the widest syllable and the note is drawn at the slot center, centered-on-note equals centered-in-slot, so syllables never overlap their neighbors.
+
+**Connectors:**
+- **Hyphen** (`connector: "hyphen"`) draws hyphen glyph(s) on the lyric baseline in the gap to the next sung syllable. A narrow gap renders one centered `-`; a wide gap renders **multiple hyphens distributed evenly** across the gap (count scales with gap width via a tunable spacing constant).
+- **Extend / melisma** (`connector: "extend"`, empty-text continuation slots) draws a horizontal line from the sung syllable's right edge **running to just before the next sung syllable's left edge** (filling the whole held duration); a trailing melisma ends at the last extend slot.
+
+Multiple lyric lines (verse 1, verse 2) are supported — user adds, removes, and selects the active verse in Voice Settings (the voice panel). Verses stack vertically within the part's lyric band, verse 1 nearest the notes.
 
 **Automatic spacing:** measure width expands when lyrics are long, preventing syllable overlap.
 
-**Multi-voice lyrics:** In SATB Mode A, when S and A share the same text, lyrics are written **only under Alto**; T and B share text written **only under Bass**. Each voice can be independently configured for this in Voice Settings.
+**Multi-voice lyrics (deferred to M6):** In SATB Mode A, when S and A share the same text, lyrics are written **only under Alto**; T and B share text written **only under Bass** (configured per part via `sharedLyricsWith`). This shared-lyrics behavior — and the related option to group all parts' lyrics under the bottom-most part — is **deferred to M6** (multi-voice). In M4 each part renders its own `lyricLines` directly beneath its own notes; `sharedLyricsWith` stays in the model but is unhonored.
 
 **Lyrics on dot notes:** A `type: "dot"` Note can carry a syllable too. Common values are `-` (syllable dash) and `_` (melisma extender), but any text is accepted — the lyric data model (`Syllable.text`) is the same for notes and dots. Dot notes participate in melisma `_` extender behavior and in horizontal width calculations (the dot's TickSlot widens to fit its syllable).
 
@@ -920,6 +937,8 @@ Computes per-measure **dynamic division**, assigns each note a `tickOffset`, bui
 
 The part's note baseline is then `partTops[partId] + maxAbove[partId]`, and the part's allocated height is `maxAbove[partId] + maxBelow[partId]`. Parts are stacked with `displaySettings.lineSpacing` between them. `RowLayout.rowContentBottom` is the bottom of the last part's content area (before the inter-part spacing of the final part). The `voiceRowHeight` display setting is no longer used as a fixed row height — it remains in `ScoreDisplaySettings` for possible future use (e.g., a minimum-height clamp) but the actual row height is always content-driven.
 
+**Per-part lyric bands (M4):** Below each part's note content (its `maxBelow` extent), the layout reserves a lyric band of `part.lyricLines.length` verse lines and advances the next part's top by that height, so each part's verses render directly beneath its own notes and push subsequent parts down. `RowLayout.partLyricTops[partId]` gives the absolute SVG y baseline of that part's verse 0; verse *v* renders at `partLyricTops[partId] + v × LYRIC_LINE_H`. A part with no `lyricLines` reserves no lyric height. Derived geometry (`rowContentBottom`, barline spans) includes the per-part lyric bands. This replaces the M1 simplification of a single row-bottom lyric block. (Horizontal handling is unchanged: TickSlot widths already incorporate syllable widths, see the Lyric Width section.)
+
 **Dynamic measure division (MusicXML `<divisions>` concept):**
 - The division value = number of ticks per quarter note for a given measure.
 - Default: **120** (= 2³×3×5 — natively covers 32nd notes (÷8), triplets (÷3), quintuplets (÷5) without LCM adjustment).
@@ -1059,11 +1078,16 @@ Renders the cursor rect over the active note and a selection highlight over each
 
 For each `Slur` in `score.slurs`, resolves start/end note layouts and row membership from `plan.rows`. Same-row slurs render as a single quadratic Bézier arc above `rowLayout.slurBandTop`. Row-split slurs render as two arc segments clamped to the row's left/right content edges; 3+ row spans add a full-width shallow arc on each interior row. Rendered last — above all other layers.
 
-**Later passes (M4–M6):**
-- Annotation renderer — dynamics, text, key change labels.
-- Lyric renderer — syllable text below notes.
+**Pass 9 — Lyric renderer (M4)**
 
-These future passes will be inserted after Pass 8 as needed.
+`renderLyrics(plan, score, editorState)` renders, for each visible part and each of its `lyricLines`, the syllable text centered on each notehead on that part's per-verse lyric baseline (supplied by the layout as `RowLayout.partLyricTops`). It draws hyphen connectors (single centered glyph for narrow gaps; multiple evenly distributed glyphs for wide gaps) and extend/melisma lines (from a sung syllable to just before the next sung syllable). While in lyrics mode, the slot under the lyric cursor in the active verse shows `editorState.lyricDraft` plus an editing caret instead of its committed text. The lyric `<g>` group is composed below the slur group so slurs remain the topmost layer (lyrics occupy a disjoint band below the baseline, so order is visually immaterial).
+
+The layout engine reserves lyric space **per part** — each part's verse lines sit directly below its own notes and push subsequent parts down (replacing the M1 row-bottom block). See §4.2 layout (per-part lyric bands).
+
+**Later passes (M5–M6):**
+- Annotation renderer — dynamics, text, key change labels.
+
+These future passes will be inserted after Pass 9 as needed.
 
 **Hit testing:** each rendered note element tracks its bounding box so mouse clicks can resolve to a specific note / part / measure position.
 
@@ -1077,12 +1101,14 @@ These future passes will be inserted after Pass 8 as needed.
 - **zundo** snapshots `score` before each action. Undo limit: 100 steps.
 - Score state persisted to localStorage on every change, debounced 2s.
 
-**`EditorState` fields (M3):**
-- `mode: "select" | "input"` — keystroke entry mode.
-- `cursorPosition: CursorPosition | null` — active cursor by `{ partId, measureIndex, noteIndex }`.
+**`EditorState` fields (M3–M4):**
+- `mode: "select" | "input" | "lyrics"` — keystroke entry mode. `"lyrics"` (M4) builds syllable text.
+- `cursorPosition: CursorPosition | null` — active cursor by `{ partId, measureIndex, noteIndex }`. In lyrics mode it locates the slot under the lyric cursor.
 - `selectionAnchor: CursorPosition | null` — fixed anchor for range selection; set on first `Shift+arrow`, cleared to `null` when selection collapses.
 - `selection: string[] | null` — all note IDs in `[anchor..cursor]`, inclusive; `null` when no range selection.
 - `activeDuration`, `activeAccidental`, `activeOctaveShift`, `activeArticulations`, `activePart` — sticky input state.
+- `activeLyricLine: number` (M4) — index into the active part's `lyricLines` for lyrics-mode editing; clamped to the part's verse count when the cursor moves to another part.
+- `lyricDraft: string` (M4) — in-progress syllable text in lyrics mode. Lives in `editorState`, not `score`, so per-keystroke edits create no undo history; committed into `Syllable.text` on commit-and-advance or exit.
 
 ---
 
@@ -1208,7 +1234,7 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 | **M1 — Data model + renderer** ✅ | TypeScript data model defined. Custom SVG renderer displaying a hardcoded score: numerals, octave dots, overlines with beam grouping, barlines, bar number boxes. Overline algorithm spec written and implemented. No interaction. |
 | **M2 — Keyboard input (single voice)** ✅ | Cursor, note input mode, pitch shortcuts (`1`–`7`, `0`), duration shortcuts (`Shift+1`–`Shift+6`, `.`, `-`), cursor navigation (`←→`, `Tab`/`Shift+Tab`, `↑↓`), octave/accidental/articulation modifiers, measure insert/delete (`Ctrl+Enter`, `Ctrl+Backspace`), undo/redo (`Ctrl+Z`/`Ctrl+Shift+Z`), localStorage auto-save. Can write a single-voice melody. |
 | **M3 — Slur, ties, articulation** ✅ | Tie arcs across barlines, slur input (selection + shortcut), slur arc renderer (Bézier). Range selection (`Shift+←`/`→`). Accent, staccato, fermata. |
-| **M4 — Lyrics** | Lyrics input mode, syllable alignment, hyphen/extend connectors, multi-verse. Automatic measure width expansion for long lyrics. |
+| **M4 — Lyrics** | Lyrics input mode (`Ctrl+Shift+L`, canvas keystream, commit-and-advance over every slot incl. rests), per-part lyric bands, syllables centered on noteheads, distributed hyphen connectors + melisma extend lines, multi-verse with add/remove/select in the voice panel. Automatic measure width expansion for long lyrics. Shared lyrics (S→A, T→B) deferred to M6. |
 | **M5 — Dynamics & annotations** | Dynamic marks, text annotations, key change inline labels, modulation cues. Annotation placement, drag-to-reposition, delete. |
 | **M6 — Multi-voice (SATB)** | Voice management (up to 5 voices), Mode A layout, voice-aware cursor navigation, shared lyrics (S shares with A, T shares with B), measure duration validation. |
 | **M7 — Layout control + editing conveniences** | Manual line breaks (`Ctrl+Shift+Enter`), measures-per-row setting, multi-rest collapse/expand (manual opt-in), bar number rendering. Also: copy/paste/cut (`Ctrl+C`/`V`/`X`), selection range (`Shift+←`/`→`), select-all (`Ctrl+A`), duplicate measure (`Ctrl+D`). |
@@ -1235,4 +1261,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.15 —*
+*— End of Specification v0.16 —*
