@@ -1,0 +1,84 @@
+# lyric-renderer Specification
+
+## Purpose
+TBD - created by archiving change m4-lyrics. Update Purpose after archive.
+## Requirements
+### Requirement: Lyric render pass
+
+The renderer SHALL include a lyric pass, `renderLyrics(plan, score, editorState) → React.ReactElement[]`, composed in `ScoreCanvas` after the note pass. Because lyric content occupies a band **below** the note baseline (disjoint from overlines, articulations, and slurs, which sit above the baseline), the lyric `<g>` group MAY be placed anywhere among the lower layers; the slur group SHALL remain the topmost layer.
+
+The pass SHALL render, for each visible part and each of its `lyricLines`, the syllable text and connectors for every note that has a `Syllable` in that verse.
+
+#### Scenario: Lyric group does not displace the slur group
+
+- **WHEN** the SVG is rendered with both lyrics and slurs present
+- **THEN** the slur `<g>` group is still the last child of the root SVG group, and the lyric group appears below it in DOM order
+
+#### Scenario: A part with no lyric lines renders no lyric elements
+
+- **WHEN** a visible part has `lyricLines: []`
+- **THEN** the lyric pass emits no elements for that part
+
+### Requirement: Syllable text centered on the notehead
+
+Each syllable's `text` SHALL be rendered as an SVG `<text>` element horizontally **centered on its note's center x** (`NoteLayout.x`), on the lyric baseline for that part and verse. Because the layout already widens each `TickSlot` to fit the widest syllable and draws the note at the slot center, centering on the note center is equivalent to centering in the slot and SHALL NOT overlap neighboring syllables.
+
+#### Scenario: Syllable is centered under its note
+
+- **WHEN** a note at center x = 120 carries the syllable `"do"`
+- **THEN** the `"do"` text element is centered at x = 120 on that part's verse-1 lyric baseline
+
+### Requirement: Hyphen connector rendering
+
+For a syllable with `connector: "hyphen"`, the renderer SHALL draw hyphen glyph(s) on the lyric baseline in the horizontal gap between this syllable's right edge and the next **sung** syllable's left edge (the next slot along the part whose `Syllable.text` is non-empty):
+
+- A narrow gap SHALL render a single `-` centered in the gap.
+- A wide gap SHALL render multiple `-` glyphs distributed evenly across the gap. The count SHALL be `clamp(floor(gap / HYPHEN_GAP_SPACING), 1, …)` for a tunable spacing constant `HYPHEN_GAP_SPACING`.
+
+#### Scenario: Narrow gap renders one centered hyphen
+
+- **WHEN** two hyphenated syllables are adjacent with a small gap
+- **THEN** a single `-` is rendered centered between them on the lyric baseline
+
+#### Scenario: Wide gap renders multiple distributed hyphens
+
+- **WHEN** a `connector: "hyphen"` syllable is followed by the next sung syllable across a wide gap exceeding `HYPHEN_GAP_SPACING` several times over
+- **THEN** multiple `-` glyphs are rendered evenly distributed across the gap
+
+### Requirement: Extend (melisma) line rendering
+
+For a syllable held across multiple notes — a sung syllable followed by one or more `connector: "extend"` (empty-text) slots — the renderer SHALL draw a horizontal line on/just below the lyric baseline starting at the right edge of the sung syllable and running to **just before the next sung syllable's left edge** (filling the entire held duration). When no further sung syllable follows, the line SHALL end at the right edge of the last `extend` slot.
+
+#### Scenario: Extend line fills to the next sung syllable
+
+- **WHEN** a sung syllable is followed by two `connector: "extend"` slots and then another sung syllable
+- **THEN** a horizontal line is drawn from the sung syllable's right edge to just before the next sung syllable's left edge
+
+#### Scenario: Trailing melisma ends at the last extend slot
+
+- **WHEN** a sung syllable is followed by `extend` slots with no further sung syllable in the part
+- **THEN** the extend line ends at the right edge of the last `extend` slot
+
+### Requirement: Multi-verse vertical stacking
+
+When a part has multiple `lyricLines`, the renderer SHALL stack them vertically within that part's lyric band, verse 1 closest to the notes and each subsequent verse one `LYRIC_LINE_H` below the previous. Each verse SHALL render on the lyric baseline provided by the layout for that part and verse index.
+
+#### Scenario: Verses stack in order under the part
+
+- **WHEN** a part has 2 verses
+- **THEN** verse 1 renders on the upper lyric baseline and verse 2 renders one `LYRIC_LINE_H` below it, both under that part's notes
+
+### Requirement: Active-slot draft and caret overlay
+
+While the editor is in lyrics mode, for the slot under the lyric cursor in the active verse, the renderer SHALL display `editorState.lyricDraft` in place of the committed `Syllable.text`, followed by a caret (a thin SVG element) at the end of the draft. All other syllables SHALL render their committed text. The pass SHALL re-render when `editorState.lyricDraft`, `cursorPosition`, `activeLyricLine`, or `mode` change.
+
+#### Scenario: The active slot shows the live draft with a caret
+
+- **WHEN** the lyric cursor is on a slot and `lyricDraft` is `"si"`
+- **THEN** that slot renders `"si"` with a caret at the end, while other slots render their committed syllables
+
+#### Scenario: Caret appears only in lyrics mode
+
+- **WHEN** the editor is not in lyrics mode
+- **THEN** no caret is rendered and every slot shows its committed syllable text
+
