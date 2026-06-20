@@ -153,11 +153,18 @@ function renderDotNote(note: Note, noteLayout: NoteLayout): React.ReactElement {
 }
 
 // Returns the RowLayout index that contains the given measure index, or -1 if not found.
+// Rows are ordered and each row holds a contiguous range of measures, so binary search works.
 function noteRowIndex(plan: LayoutPlan, measureIndex: number): number {
-  for (const row of plan.rows) {
-    for (const ml of row.measures) {
-      if (ml.measureIndex === measureIndex) return row.rowIndex
-    }
+  const rows = plan.rows
+  let lo = 0, hi = rows.length - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1
+    const row = rows[mid]
+    const first = row.measures[0]?.measureIndex ?? -1
+    const last  = row.measures[row.measures.length - 1]?.measureIndex ?? -1
+    if (measureIndex < first)     hi = mid - 1
+    else if (measureIndex > last) lo = mid + 1
+    else                          return row.rowIndex
   }
   return -1
 }
