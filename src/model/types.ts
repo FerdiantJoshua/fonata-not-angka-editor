@@ -7,7 +7,7 @@ export type Duration = "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "
 
 export type Accidental = "sharp" | "flat" | "natural"
 export type ArticulationMark = "accent" | "staccato" | "fermata"
-export type AnnotationType = "dynamic" | "text" | "keyChange" | "modulationCue" | "tempoChange"
+export type AnnotationType = "dynamic" | "text" | "modulationCue" | "tempoChange"
 export type BarlineType = "normal" | "double" | "final" | "repeatOpen" | "repeatClose"
 export type DynamicValue = "pp" | "p" | "mp" | "mf" | "f" | "ff" | "sfz"
 export type LayoutMode = "onePerRow"

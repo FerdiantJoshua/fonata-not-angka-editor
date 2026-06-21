@@ -34,7 +34,7 @@ export interface CursorPosition {
 }
 
 export interface EditorState {
-  mode: "select" | "input" | "lyrics"
+  mode: "select" | "input" | "lyrics" | "annotation"
   cursorPosition: CursorPosition | null
   selectionAnchor: CursorPosition | null
   selection: string[] | null
@@ -45,6 +45,8 @@ export interface EditorState {
   activePart: string | null
   activeLyricLine: number      // index into the active part's lyricLines (lyrics mode)
   lyricDraft: string           // in-progress syllable text; lives outside `score` (no undo entries)
+  selectedAnnotationId: string | null  // selected annotation in annotation mode; outside `score` (no undo entries)
+  annotationBand: "system" | "part"    // which band the annotation cursor occupies; "system" → partId:null on create
 }
 
 export interface UiState {
@@ -53,6 +55,8 @@ export interface UiState {
   panelMode: "score" | "note" | "slur" | "annotation"
   shortcutsModalOpen: boolean
   newScoreDialogOpen: boolean
+  keyChangeDialogOpen: boolean
+  keyChangeMeasureIndex: number | null
   zoom: number
 }
 
@@ -81,6 +85,8 @@ export const useEditorStore = create<EditorStore>()(
         activePart: null,
         activeLyricLine: 0,
         lyricDraft: "",
+        selectedAnnotationId: null,
+        annotationBand: "part",
       },
       uiState: {
         leftPanelCollapsed: false,
@@ -88,6 +94,8 @@ export const useEditorStore = create<EditorStore>()(
         panelMode: "score",
         shortcutsModalOpen: false,
         newScoreDialogOpen: false,
+        keyChangeDialogOpen: false,
+        keyChangeMeasureIndex: null,
         zoom: 1,
       },
       setScore: (score) => set({ score }),

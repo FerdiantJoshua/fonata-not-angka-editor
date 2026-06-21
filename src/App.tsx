@@ -6,12 +6,16 @@ import { PropertiesPanel } from "@/components/editor/properties-panel"
 import { ScoreCanvas } from "@/src/components/editor/ScoreCanvas"
 import { KeyboardShortcutsModal } from "@/components/editor/keyboard-shortcuts-modal"
 import { NewScoreDialog, NewScoreSettings } from "@/components/editor/new-score-dialog"
+import { KeyChangeDialog } from "@/components/editor/key-change-dialog"
 import { useEditorStore, useTemporalStore } from "@/src/store/useEditorStore"
 import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
 import { nameToKeySignature } from "@/src/model/key-mapping"
-import type { Part, Score, ScoreDisplaySettings, ArticulationMark } from "@/src/model"
+import type { Part, Score, ScoreDisplaySettings, ArticulationMark, AnnotationType, DynamicValue, TonicMode } from "@/src/model"
 import { createMeasure } from "@/src/model"
-import { toggleSlurOnSelection, resolveNoteSequence, addVerse, removeVerse } from "@/src/model/mutations"
+import {
+  toggleSlurOnSelection, resolveNoteSequence, addVerse, removeVerse,
+  upsertDynamic, createAnnotation, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
+} from "@/src/model/mutations"
 
 const generateId = () => Math.random().toString(36).substring(2, 11)
 
@@ -162,6 +166,74 @@ export default function NotAngkaEditor() {
     // M2b+: implement note mutations through canonical model
   }
 
+  // ── Annotation handlers (M5) ──────────────────────────────────────────────
+  const selectedAnnotation =
+    score.annotations.find((a) => a.id === editorState.selectedAnnotationId) ?? null
+
+  // Resolve the { partId, measureIndex, noteId } slot under the annotation cursor.
+  const annotationSlot = (): { partId: string | null; measureIndex: number; noteId: string | null } | null => {
+    const pos = editorState.cursorPosition
+    if (editorState.mode !== "annotation" || !pos) return null
+    const note = score.parts.find((p) => p.id === pos.partId)?.measures[pos.measureIndex]?.notes[pos.noteIndex]
+    const partId = editorState.annotationBand === "system" ? null : pos.partId
+    return { partId, measureIndex: pos.measureIndex, noteId: note?.id ?? null }
+  }
+
+  const handlePlaceDynamic = (value: DynamicValue) => {
+    const slot = annotationSlot()
+    if (!slot) return
+    const result = upsertDynamic(score, slot, value)
+    setScore(result.score)
+    setEditorState({ selectedAnnotationId: result.id })
+    setUiState({ panelMode: "annotation" })
+  }
+
+  const handleAddTextAnnotation = (type: AnnotationType, value: string) => {
+    const slot = annotationSlot()
+    if (!slot) return
+    const result = createAnnotation(score, { ...slot, type, value, italic: false })
+    setScore(result.score)
+    setEditorState({ selectedAnnotationId: result.id })
+    setUiState({ panelMode: "annotation" })
+  }
+
+  const handleAnnotationValueChange = (value: string) => {
+    if (!selectedAnnotation) return
+    setScore(updateAnnotation(score, selectedAnnotation.id, { value }).score)
+  }
+
+  const handleAnnotationItalicToggle = () => {
+    if (!selectedAnnotation) return
+    setScore(updateAnnotation(score, selectedAnnotation.id, { italic: !selectedAnnotation.italic }).score)
+  }
+
+  const handleAnnotationDelete = () => {
+    if (!selectedAnnotation) return
+    setScore(deleteAnnotation(score, selectedAnnotation.id).score)
+    setEditorState({ selectedAnnotationId: null })
+  }
+
+  // ── Key change dialog (M5) ────────────────────────────────────────────────
+  const keyChangeMeasureIndex = uiState.keyChangeMeasureIndex
+  const currentKeyChange =
+    keyChangeMeasureIndex !== null
+      ? score.parts[0]?.measures[keyChangeMeasureIndex]?.keyChange ?? null
+      : null
+
+  const handleKeyChangeConfirm = (keyName: string, tonicMode: TonicMode) => {
+    if (keyChangeMeasureIndex === null) return
+    let next = setMeasureKeyChange(score, keyChangeMeasureIndex, keyName).score
+    if (tonicMode !== score.tonicMode) next = { ...next, tonicMode }
+    setScore(next)
+    setUiState({ keyChangeDialogOpen: false, keyChangeMeasureIndex: null })
+  }
+
+  const handleKeyChangeClear = () => {
+    if (keyChangeMeasureIndex === null) return
+    setScore(setMeasureKeyChange(score, keyChangeMeasureIndex, null).score)
+    setUiState({ keyChangeDialogOpen: false, keyChangeMeasureIndex: null })
+  }
+
   const handleCreateScore = (settings: NewScoreSettings) => {
     const measureCount = 8
     const partNames = ["S", "A", "T", "B", "Dsc"]
@@ -253,6 +325,9 @@ export default function NotAngkaEditor() {
           }
         }}
         isSlurActive={isSlurActive}
+        annotationMode={editorState.mode === "annotation"}
+        onPlaceDynamic={handlePlaceDynamic}
+        onAddTextAnnotation={handleAddTextAnnotation}
       />
 
       <div className="flex flex-1 overflow-hidden">
@@ -291,6 +366,10 @@ export default function NotAngkaEditor() {
           onDisplaySettingsChange={handleDisplaySettingsChange}
           onZoomChange={handleZoomChange}
           onNotePropertyChange={handleNotePropertyChange}
+          selectedAnnotation={selectedAnnotation}
+          onAnnotationValueChange={handleAnnotationValueChange}
+          onAnnotationItalicToggle={handleAnnotationItalicToggle}
+          onAnnotationDelete={handleAnnotationDelete}
           isCollapsed={uiState.rightPanelCollapsed}
           onToggleCollapse={() => setUiState({ rightPanelCollapsed: !uiState.rightPanelCollapsed })}
         />
@@ -304,6 +383,15 @@ export default function NotAngkaEditor() {
         open={uiState.newScoreDialogOpen}
         onOpenChange={(open) => setUiState({ newScoreDialogOpen: open })}
         onCreateScore={handleCreateScore}
+      />
+      <KeyChangeDialog
+        open={uiState.keyChangeDialogOpen}
+        onOpenChange={(open) => setUiState({ keyChangeDialogOpen: open })}
+        measureIndex={keyChangeMeasureIndex}
+        currentKeyChange={currentKeyChange}
+        tonicMode={score.tonicMode}
+        onConfirm={handleKeyChangeConfirm}
+        onClear={handleKeyChangeClear}
       />
     </div>
   )

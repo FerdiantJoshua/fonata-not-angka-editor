@@ -399,11 +399,10 @@ const annotations: Annotation[] = [
   { id: "ann-mf-5",  partId: "part-soprano", measureIndex: 5,  noteId: "s5-0",  type: "dynamic",   value: "mf",     italic: false },
   { id: "ann-f-13",  partId: "part-soprano", measureIndex: 13, noteId: "s13-0", type: "dynamic",   value: "f",      italic: false },
   // Text
-  { id: "ann-unis",  partId: null,           measureIndex: 0,  noteId: null,    type: "text",      value: "unis.",  italic: false },
-  { id: "ann-cresc", partId: "part-alto",    measureIndex: 7,  noteId: null,    type: "text",      value: "cresc.", italic: true  },
-  { id: "ann-rit",   partId: null,           measureIndex: 14, noteId: null,    type: "text",      value: "rit.",   italic: true  },
-  // Key change
-  { id: "ann-key-9", partId: null,           measureIndex: 9,  noteId: null,    type: "keyChange", value: "Db",     italic: true  },
+  { id: "ann-unis",  partId: null,           measureIndex: 0,  noteId: "s0-0",    type: "text",      value: "unis.",  italic: false },
+  { id: "ann-cresc", partId: "part-alto",    measureIndex: 7,  noteId: "a7-0",    type: "text",      value: "cresc.", italic: true  },
+  { id: "ann-rit",   partId: null,           measureIndex: 14, noteId: "s14-0",    type: "text",      value: "rit.",   italic: true  },
+  // Key change is stored on Measure.keyChange (index-9 measures), NOT as an annotation.
 ]
 
 // ── Slurs ──────────────────────────────────────────────────────────────────

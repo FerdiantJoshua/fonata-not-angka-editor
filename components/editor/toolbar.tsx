@@ -8,7 +8,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { Separator } from "@/components/ui/separator"
-import type { Duration, Accidental, ArticulationMark } from "@/src/model"
+import type { Duration, Accidental, ArticulationMark, AnnotationType, DynamicValue } from "@/src/model"
 
 interface ToolbarProps {
   activeDuration: Duration
@@ -25,11 +25,17 @@ interface ToolbarProps {
   onArticulationToggle: (mark: ArticulationMark) => void
   onSlurToggle: () => void
   isSlurActive: boolean
+  annotationMode: boolean
+  onPlaceDynamic: (value: DynamicValue) => void
+  onAddTextAnnotation: (type: AnnotationType, value: string) => void
 }
+
+const DYNAMIC_VALUES: DynamicValue[] = ["pp", "p", "mp", "mf", "f", "ff", "sfz"]
 
 interface ToolbarButtonProps {
   children: React.ReactNode
   active?: boolean
+  disabled?: boolean
   onClick: () => void
   tooltip: string
   shortcut?: string
@@ -39,6 +45,7 @@ interface ToolbarButtonProps {
 function ToolbarButton({
   children,
   active,
+  disabled,
   onClick,
   tooltip,
   shortcut,
@@ -50,9 +57,11 @@ function ToolbarButton({
         <TooltipTrigger asChild>
           <button
             onClick={onClick}
+            disabled={disabled}
             className={cn(
               "toolbar-btn h-8 w-8 text-sm font-medium",
               active && "active",
+              disabled && "opacity-40 pointer-events-none",
               className
             )}
           >
@@ -83,6 +92,9 @@ export function Toolbar({
   onArticulationToggle,
   onSlurToggle,
   isSlurActive,
+  annotationMode,
+  onPlaceDynamic,
+  onAddTextAnnotation,
 }: ToolbarProps) {
   const durations: { value: Duration; label: string; tooltip: string; shortcut: string }[] = [
     { value: "whole",        label: "𝅝",    tooltip: "Whole note (1)",       shortcut: "Shift+1" },
@@ -230,11 +242,54 @@ export function Toolbar({
         </svg>
       </ToolbarButton>
 
+      <Separator orientation="vertical" className="mx-2 h-6" />
+
+      {/* Annotations — dynamics palette + text group (active in annotation mode) */}
+      <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
+        {DYNAMIC_VALUES.map((value) => (
+          <ToolbarButton
+            key={value}
+            disabled={!annotationMode}
+            onClick={() => onPlaceDynamic(value)}
+            tooltip={`Dynamic ${value}`}
+            className="font-serif italic"
+          >
+            {value}
+          </ToolbarButton>
+        ))}
+      </div>
+      <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
+        <ToolbarButton
+          disabled={!annotationMode}
+          onClick={() => onAddTextAnnotation("text", "cresc.")}
+          tooltip="Text annotation (edit in panel)"
+        >
+          T
+        </ToolbarButton>
+        <ToolbarButton
+          disabled={!annotationMode}
+          onClick={() => onAddTextAnnotation("modulationCue", "[1=7]")}
+          tooltip="Modulation cue"
+          className="text-xs"
+        >
+          [ ]
+        </ToolbarButton>
+        <ToolbarButton
+          disabled={!annotationMode}
+          onClick={() => onAddTextAnnotation("tempoChange", "120")}
+          tooltip="Tempo change (♩=)"
+        >
+          ♩=
+        </ToolbarButton>
+      </div>
+
       {/* Input Mode Indicator */}
       <div className="ml-auto flex items-center gap-2">
         <div className="flex items-center gap-1.5 rounded-md bg-secondary/80 px-2 py-1">
-          <div className="h-2 w-2 rounded-full bg-green-500" />
-          <span className="text-xs font-medium text-muted-foreground">Input Mode</span>
+          <div className={cn("h-2 w-2 rounded-full", annotationMode ? "bg-blue-500" : "bg-green-500")} />
+          <span className="text-xs font-medium text-muted-foreground">
+            {annotationMode ? "Annotation Mode" : "Input Mode"}
+          </span>
         </div>
       </div>
     </div>

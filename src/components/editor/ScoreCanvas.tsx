@@ -9,6 +9,7 @@ import { renderHeader, renderFooter, renderKeyChangeLabels, renderPartLabels } f
 import { renderCursor } from "@/src/renderer/cursor-renderer"
 import { renderSlurs } from "@/src/renderer/slur-renderer"
 import { renderLyrics } from "@/src/renderer/lyric-renderer"
+import { renderAnnotations } from "@/src/renderer/annotation-renderer"
 import type { EditorState } from "@/src/store/useEditorStore"
 
 export interface ScoreCanvasProps {
@@ -16,7 +17,7 @@ export interface ScoreCanvasProps {
   displaySettings: ScoreDisplaySettings
   zoom: number
   selectedNoteId: string | null
-  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activeLyricLine" | "lyricDraft">
+  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activeLyricLine" | "lyricDraft" | "selectedAnnotationId" | "annotationBand">
   onNoteClick: (partId: string, measureIndex: number, noteId: string) => void
 }
 
@@ -110,6 +111,11 @@ export function ScoreCanvas({
     [plan, score, editorState.mode, editorState.cursorPosition, editorState.activeLyricLine, editorState.lyricDraft],
   )
 
+  const annotationElements = useMemo(
+    () => renderAnnotations(plan, score, editorState),
+    [plan, score, editorState.mode, editorState.cursorPosition, editorState.selectedAnnotationId, editorState.annotationBand],
+  )
+
   // Dev-mode tick alignment smoke test
   useEffect(() => {
     if (import.meta.env.DEV) {
@@ -147,6 +153,7 @@ export function ScoreCanvas({
         <g id="articulations">{articulationElements}</g>
         <g id="footer">{footerElements}</g>
         <g id="lyrics">{lyricElements}</g>
+        <g id="annotations">{annotationElements}</g>
         <g id="cursor">{cursorElements}</g>
         <g id="slurs">{slurElements}</g>
       </svg>

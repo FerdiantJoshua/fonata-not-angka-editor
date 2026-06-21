@@ -195,10 +195,22 @@ export function renderLyrics(
       // ── Extend / melisma lines ──
       // Each empty extend slot (committed text === "") gets its own underline spanning
       // the full slot width. Slots with text never receive an underline.
+      // Orphaned extends (no prior syllable chain) are skipped.
       for (let i = 0; i < entries.length; i++) {
         const entry = entries[i]
         if (!entry || sylOf(i)?.connector !== "extend") continue
         if ((sylOf(i)?.text ?? "") !== "") continue
+
+        // Verify there is a non-empty syllable somewhere before this in the chain.
+        // Walk backward: stop at null entries (gap) or non-extend connectors.
+        let inChain = false
+        for (let k = i - 1; k >= 0; k--) {
+          const prevSyl = sylOf(k)
+          if (!prevSyl) break
+          if (prevSyl.text !== "") { inChain = true; break }
+          if (prevSyl.connector !== "extend") break
+        }
+        if (!inChain) continue
 
         const baseline = baselineOf(entry, v)
         if (baseline === null) continue

@@ -244,14 +244,11 @@ export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.Rea
         labelText = `(${scoreMeasure.keyChange})`
       }
 
-      const firstVisiblePartId = plan.partOrder[0]
-      const partTop = row.partTops[firstVisiblePartId] ?? row.y
-
       elements.push(
         <text
           key={`key-chg-m${measure.measureIndex}`}
           x={measure.x + KEY_CHANGE_X_INSET}
-          y={partTop - KEY_CHANGE_Y_GAP}
+          y={row.barNumberBoxBottom - KEY_CHANGE_Y_GAP}
           textAnchor="start" dominantBaseline="auto"
           fontFamily={SCORE_FONT}
           fontSize={fs * KEY_CHANGE_FONT_SCALE}

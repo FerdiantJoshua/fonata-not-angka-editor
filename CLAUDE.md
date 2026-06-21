@@ -65,6 +65,10 @@ src/
   renderer/
     cursor-renderer.tsx                       — Pass 7: renderCursor() → cursor rect over the active note (filled in input mode, outline in select mode); M3: also renders light selection highlight rects for all notes in editorState.selection
     slur-renderer.tsx                         — Pass 8: renderSlurs() → Bézier arc paths for all Score.slurs; same-row arcs above slurBandTop; row-split arcs clamped to row content edges
+    lyric-renderer.tsx                        — Pass 9: renderLyrics() → syllable text, hyphen connectors, extend lines (M4)
+    annotation-renderer.tsx                   — Pass 10: renderAnnotations() → dynamics/text/modulationCue/tempoChange glyphs in system + per-part bands; selection highlight + transient annotation cursor (M5)
+
+components/editor/key-change-dialog.tsx       — M5: Ctrl+K key + tonicMode dialog; writes Measure.keyChange via setMeasureKeyChange
 
 vite.config.ts                                — @vitejs/plugin-react + @tailwindcss/vite; @ alias → project root
 tsconfig.json                                 — Vite-compatible; "types": ["vite/client"]; paths: @/* → ./*
@@ -105,18 +109,44 @@ components/theme-provider.tsx           — was only used by app/layout.tsx (del
 
 > **Rule for future sessions:** Before deleting orphaned files, confirm with the user. `app/page.tsx` in particular contains the old prototype rendering logic which may be useful as a reference during M2 panel migration.
 
-not-angka-editor-spec-v16.md             — product specification (source of truth)
+not-angka-editor-spec-v17.md             — product specification (source of truth)
 openspec/                                — OpenSpec change management directory
 
 ## Working Principles
 
-- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v16.md`.
+- **Spec is source of truth.** Before implementing anything, check alignment with `not-angka-editor-spec-v17.md`.
 - **No implementation without spec.** If a feature isn't in the spec, add it as an open question first, discuss with user, then implement.
 - **Code beats archived specs on naming/shape gaps.** When the implementation and an archived capability spec disagree on a field name, field presence, or interface shape, treat the code as SSOT. Archived specs are not always kept in sync with implementation detail changes. Flag the gap in CLAUDE.md rather than silently propagating the stale spec name into new delta specs.
 - **Score canvas is a pure SVG renderer.** It takes props and renders SVG — no internal state for score data.
 - **WYSIWYG.** The canvas must render identically in print mode.
 - **Model import rule.** All imports of score data types come from `@/src/model` (the index). Never import from individual files like `@/src/model/types`.
 - **Variable naming — use full names in code and specs.** The user has renamed short variables to full names for readability: `noteLayout` (not `nl`), `fontSize` (not `fs`), `displaySettings` (not `ds`). Use full names in all new code and spec text. Exceptions: `r` for radius, `i`/`j`/`k` for loop indices, and other universally obvious abbreviations.
+
+## M5 Implementation Status (m5-dynamics-annotations)
+
+**All tasks complete. Archive pending.**
+
+### What was built (M5 — Dynamics & annotations)
+
+- **Spec bumped v16 → v17** (`not-angka-editor-spec-v17.md`). §3.11 rewritten to the keyboard-first flow; §2.6 (two annotation bands), §4.3 (`AnnotationType` drops `keyChange`), §4.5 (Pass 10), §4.6 (`mode:"annotation"`, `selectedAnnotationId`), §8 (M5 row) updated. References in `openspec/config.yaml` + this file point at v17.
+- **`src/model/types.ts`**: `AnnotationType` is now `"dynamic" | "text" | "modulationCue" | "tempoChange"` (`keyChange` removed). `Measure.keyChange` is unchanged and remains the SSOT for key changes.
+- **`src/store/useEditorStore.ts`**: `EditorState` adds `mode:"annotation"`, `selectedAnnotationId: string | null`, and `annotationBand: "system" | "part"` (implementation field — `CursorPosition.partId` cannot be null, so the band that determines `partId:null` vs a part is tracked separately). `UiState` adds `keyChangeDialogOpen` + `keyChangeMeasureIndex`. zundo still partializes on `score` only.
+- **`src/model/mutations.ts`** (M5 additions): `createAnnotation`, `upsertDynamic` (replace-or-create at a slot), `updateAnnotation`, `deleteAnnotation`, `findAnnotationAtSlot`, `setMeasureKeyChange` (writes/clears `Measure.keyChange` across all parts; never touches `score.annotations`), `annotationCursorStep` (clamped slot step, reuses `resolveNoteSequence` + `stepInSequence`). IDs use the existing internal `makeId()` — **`uuid()` does not exist** in `lib/utils.ts` despite the M3 note/tasks claiming it; `makeId()` is the real id helper.
+- **`src/hooks/useKeyboardHandler.ts`**: `Ctrl+Alt+K` enters annotation mode (sets `panelMode:"annotation"`); `Ctrl+K` opens the key-change dialog (`preventDefault`, `mode !== "lyrics"`); a `mode === "annotation"` branch (placed before lyrics/note-entry) handles `←/→` (slot nav), `↑/↓` (band nav over stack `[system, part0, part1, …]`), `Delete`/`Backspace` (delete selected), `Enter`/`Escape` (exit to select). Uses `e.code === "KeyK"` for layout-independent K detection.
+- **`src/renderer/layout.ts`**: `RowLayout` adds `partAnnotationTops: Record<partId, number>` + `systemAnnotationTop: number | null`. A band reserves height ONLY when populated by ≥1 annotation in the row; the system band sits at the row top, per-part bands above each part's notes (first part's band sits below the bar-number/key-change row). The annotation cursor reserves NO space, so entering/exiting annotation mode never reflows the score. `ANNOTATION_FONT_SCALE` exported (shared with the renderer). Note: the measure-layout loop now reads `partBaselines[part.id]` (which folds in the band shift) instead of `partTops + maxAbove`.
+- **`src/renderer/annotation-renderer.tsx`** (Pass 10, NEW): `renderAnnotations(plan, score, editorState)`. Left-aligned at the anchor's slot left edge (`noteId` → `NoteLayout.slotX`; `noteId:null` → measure's first slot). Dynamics bold-italic; text/modulationCue italic per `Annotation.italic`; `tempoChange` rendered `♩=`+value (prefix presentation-only). A runtime `RENDERABLE` type-guard skips any legacy `keyChange`-typed annotation in stale persisted data. Draws the selection highlight + the transient cursor (full-width `ALL` guide for the system band; localized caret + part initial for a part band).
+- **`src/components/editor/ScoreCanvas.tsx`**: Pass 10 composed after lyrics (`<g id="annotations">`), memoized on `score`/`plan`/relevant `editorState` fields. `renderKeyChangeLabels` stays its own pass.
+- **`components/editor/toolbar.tsx`**: dynamics palette (`pp p mp mf f ff sfz`) + a text-annotation group (`T` text, `[ ]` modulationCue, `♩=` tempoChange), enabled only in annotation mode; the mode indicator shows "Annotation Mode". `ToolbarButton` gained a `disabled` prop.
+- **`components/editor/properties-panel.tsx`**: `"annotation"` panel mode fleshed out (`AnnotationForm`) — type display, editable value with presets (`cresc.`/`decresc.`/`a tempo`/`rit.`/`unis.`/`div.`), italic toggle, delete; empty-state hint when nothing is selected.
+- **`components/editor/key-change-dialog.tsx`** (NEW) + `src/App.tsx` wiring: combined key + `tonicMode` selector; Apply calls `setMeasureKeyChange` (and updates `score.tonicMode` if changed); Remove clears the key change. App holds all annotation handlers (place dynamic, add text, edit value/italic, delete) and computes the annotation slot from `cursorPosition` + `annotationBand`.
+- **`src/model/demo-score.ts`**: redundant `ann-key-9` annotation deleted; `{ keyChange:"Db" }` stays on the two index-9 measures.
+
+### Known limitations / deferred (M5)
+
+- **Mouse click-to-place / drag-to-reposition** — deferred to v2 (would add an `xOffset` model field). M5 repositions by re-anchoring via arrow keys.
+- **`Ctrl+K` binding** is provisional (browser omnibox; captured via `preventDefault`). `Ctrl+Alt+<letter>` mode entry can collide with AltGr on international layouts — accepted minor risk; the entry guards only on `ctrlKey && altKey`.
+- **Densely co-located system annotations** at adjacent slots can visually crowd (no horizontal collision resolution beyond band separation); fine for typical scores.
+- **MusicXML export of annotations** (§4.4) is M8.
 
 ## M3 Implementation Status (m3-slur-input-renderer)
 
@@ -188,7 +218,7 @@ These are **not bugs** — they are deliberate simplifications for M1 that M2+ s
 
 1. **Lyric rendering** is layout-only in M1. The layout engine correctly widens dot/note slots to fit syllable text widths, but the actual syllable text is not rendered as SVG text elements. Full lyric rendering (syllable text below notes, hyphen connectors, extend lines) is M4.
 
-2. **Annotation rendering** is not implemented. Dynamics (p, mf, f), text annotations (unis., cresc., rit.), and modulation cues exist in `DEMO_SCORE.annotations` but are not rendered as SVG elements. This is M4 work.
+2. **Annotation rendering** — ✅ **Implemented in M5.** `src/renderer/annotation-renderer.tsx` (Pass 10) renders `dynamic`/`text`/`modulationCue`/`tempoChange` in the system + per-part bands; keyboard-first `annotation` mode (`Ctrl+Alt+K`) creates/edits/deletes them. See the M5 status section below.
 
 3. **Slur arcs** — ✅ **Implemented in M3.** `src/renderer/slur-renderer.tsx` (Pass 8): same-row Bézier arcs above `slurBandTop`; row-split arcs clamped to content edges. Layout reserves `slurBandTop` per row. Archived in `openspec/changes/archive/2026-06-20-m3-slur-input-renderer/`.
 

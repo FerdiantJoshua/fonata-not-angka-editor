@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.16  
+**Version:** 0.17  
 **Status:** Draft — under review  
-**Last updated:** 2026-06-20
+**Last updated:** 2026-06-21
 
 ---
 
@@ -159,7 +159,14 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
 
 #### Mode A — One row per voice (v1)
 
-Each voice (S, A, T, B, Dsc., or custom) occupies its own horizontal row. Barlines are vertically aligned across all voices. Voice label appears at the left margin of each row. Each row has its own dynamics zone above it.
+Each voice (S, A, T, B, Dsc., or custom) occupies its own horizontal row. Barlines are vertically aligned across all voices. Voice label appears at the left margin of each row.
+
+**Annotation bands (M5).** Each row reserves space for annotations above the staff in two kinds of band:
+
+- A full-width **system annotation band** at the top of the row holds `partId: null` annotations (above all parts — e.g. `unis.`, `rit.`, modulation cues, score-wide tempo).
+- A **per-part annotation band** sits directly above each part's note content for that part's own dynamics/text (mirroring the per-part lyric bands that sit below each part — see §4.2).
+
+A band reserves vertical space only when it actually contains an annotation in that row; empty bands reserve nothing, so entering or exiting `annotation` mode never reflows the score or changes pagination. The annotation cursor itself is a transient overlay that reserves no space (see §4.5 annotation pass).
 
 **Lyrics in multi-voice Mode A:**  
 When Soprano and Alto share the same lyrics (common in SATB choral), lyrics are written **only under Alto**. When Tenor and Bass share lyrics, written **only under Bass**. When lyrics differ between voices, each voice gets its own lyric row. This matches the reference score convention.
@@ -414,15 +421,19 @@ Multiple lyric lines (verse 1, verse 2) are supported — user adds, removes, an
 
 ### 3.11 Dynamics & Text Annotations
 
-Annotations float above the voice row at a specific horizontal position.
+Annotations float above the voice row, anchored to a specific note slot. M5 ships a **keyboard-first** annotation workflow (consistent with the keyboard-first note and lyrics input of M2–M4); mouse click-to-place and drag-to-reposition are deferred to v2 (see Non-Goals below).
 
-- **Placing:** click the annotation zone above a voice row at the desired horizontal position, then select the annotation type from a context menu or toolbar.
-- **Dynamic palette:** `pp`, `p`, `mp`, `mf`, `f`, `ff`, `sfz` — clickable buttons.
-- **Text annotations:** `cresc.`, `decresc.`, `a tempo`, `rit.`, `unis.`, `div.`, free text — entered via a text field.
-- **Repositioning:** drag horizontally within the annotation zone.
-- **Deleting:** select and press `Delete`.
-- **Key change:** `Ctrl+K` at a measure opens a dialog to set an inline key change. The label is `<mode>=<tonic>` where `<mode>` reflects the score's active `tonicMode` (e.g. `Do=E`, `La=C#`). A key change can also change the tonicMode — the dialog offers a combined key + mode selector.
-- **Modulation cue:** `[1=7]` style — entered as free text annotation, no structural effect.
+- **Annotation mode:** `Ctrl+Alt+K` enters a dedicated `annotation` editor mode at the slot under the current note cursor (mirrors lyrics-mode entry). `Enter` or `Escape` returns to `select` mode. This establishes a `Ctrl+Alt+<letter>` convention for mode entry (lyrics-mode entry migrates to `Ctrl+Alt+L` in a later milestone).
+- **Bands:** annotations live in two reserved bands above the staff (see §2.6). The cursor navigates between bands and slots:
+  - `←` / `→` move to the previous / next slot within the current band (over the same ordered slot sequence used for note/lyric navigation, rests included).
+  - `↑` / `↓` move between bands: the full-width **system band** (which sets `partId: null`) and each visible part's **per-part band** (which sets that part's `partId`). The cursor's current band determines the `partId` written on creation — there is no separate "span all parts" toggle.
+- **Dynamic palette:** `pp`, `p`, `mp`, `mf`, `f`, `ff`, `sfz` — clickable toolbar buttons. Selecting a value places (or replaces) a `dynamic` annotation at the cursor slot.
+- **Text annotations:** `cresc.`, `decresc.`, `a tempo`, `rit.`, `unis.`, `div.`, free text — entered in the right panel's `annotation` editor (a text field plus preset buttons) with an italic toggle bound to `Annotation.italic`. This covers `text`, `modulationCue`, and `tempoChange` types.
+- **Tempo change:** a `tempoChange` annotation stores the bare tempo text in `value` (e.g. `"120"`); the renderer always prepends a `♩=` prefix (rendering `♩=120`). The prefix is presentation-only and is not stored.
+- **Modulation cue:** `[1=7]` style — entered as a free-text `modulationCue` annotation, no structural effect.
+- **Repositioning:** re-anchor to an adjacent slot via the arrow keys (free-pixel drag is deferred to v2).
+- **Selecting & deleting:** navigating onto a slot that has an annotation selects it (tracked in `editorState.selectedAnnotationId`); `Delete` / `Backspace` removes the selected annotation.
+- **Key change:** `Ctrl+K` at a measure opens a dialog to set an inline key change. The dialog offers a combined key + `tonicMode` selector and writes `Measure.keyChange` — **not** an annotation. The inline label is `<mode>=<tonic>` where `<mode>` reflects the active `tonicMode` (e.g. `Do=E`, `La=C#`), rendered by the existing key-change label pass. `Ctrl+K` is captured via `preventDefault()` to override the browser default; the binding is provisional and may be rebound after testing.
 
 ### 3.12 Bar Numbers
 
@@ -749,14 +760,16 @@ interface Slur {
 ```typescript
 interface Annotation {
   id: string;
-  partId: string | null;             // which part row it appears above; null = above all parts
+  partId: string | null;             // which part row it appears above; null = above all parts (system band)
   measureIndex: number;              // horizontal anchor
   noteId: string | null;             // precise horizontal anchor within the measure
-  type: "dynamic" | "text" | "keyChange" | "modulationCue" | "tempoChange";
-  value: string;                     // e.g. "mf", "cresc.", "Do=E", "La=A", "[1=7]", "a tempo"
+  type: "dynamic" | "text" | "modulationCue" | "tempoChange";
+  value: string;                     // e.g. "mf", "cresc.", "[1=7]", "a tempo", "120" (tempoChange, rendered "♩=120")
   italic: boolean;
 }
 ```
+
+> **Key changes are not annotations.** `"keyChange"` is intentionally **not** an `AnnotationType` value. A key change is a measure-boundary event (mid-measure pitch shifts are written as accidentals, not key changes), so it is stored on `Measure.keyChange` and rendered by the dedicated key-change label pass. The annotation renderer never handles key changes.
 
 #### LyricLine & Syllable
 
@@ -1084,10 +1097,13 @@ For each `Slur` in `score.slurs`, resolves start/end note layouts and row member
 
 The layout engine reserves lyric space **per part** — each part's verse lines sit directly below its own notes and push subsequent parts down (replacing the M1 row-bottom block). See §4.2 layout (per-part lyric bands).
 
-**Later passes (M5–M6):**
-- Annotation renderer — dynamics, text, key change labels.
+**Pass 10 — Annotation renderer (M5)**
 
-These future passes will be inserted after Pass 9 as needed.
+`renderAnnotations(plan, score, editorState)` draws every `Annotation` whose `type` is `dynamic`, `text`, `modulationCue`, or `tempoChange`. Each annotation is anchored horizontally at the x of its anchor note (resolved via `measureIndex` + `noteId`; `noteId: null` anchors at the measure's first slot) and vertically within its band — `partId: null` annotations render in the full-width system band at the row top, `partId`-bearing annotations in that part's per-part band. Band y-coordinates are read from `RowLayout` (`systemAnnotationTop`, `partAnnotationTops`), not re-derived. Dynamics render bold-italic serif; `text`/`modulationCue` render italic per `Annotation.italic`; `tempoChange` is prefixed with `♩=`. While in `annotation` mode, the pass also draws the selection highlight for `selectedAnnotationId` and the transient annotation cursor (a full-width guide labeled `ALL` for the system band; a localized caret labeled with the part name for a part band). The cursor reserves no layout space.
+
+Key-change labels remain a **separate** pass driven by `Measure.keyChange`; the annotation renderer never handles key changes.
+
+These future passes (M6+) will be inserted after Pass 10 as needed.
 
 **Hit testing:** each rendered note element tracks its bounding box so mouse clicks can resolve to a specific note / part / measure position.
 
@@ -1101,14 +1117,15 @@ These future passes will be inserted after Pass 9 as needed.
 - **zundo** snapshots `score` before each action. Undo limit: 100 steps.
 - Score state persisted to localStorage on every change, debounced 2s.
 
-**`EditorState` fields (M3–M4):**
-- `mode: "select" | "input" | "lyrics"` — keystroke entry mode. `"lyrics"` (M4) builds syllable text.
+**`EditorState` fields (M3–M5):**
+- `mode: "select" | "input" | "lyrics" | "annotation"` — keystroke entry mode. `"lyrics"` (M4) builds syllable text; `"annotation"` (M5) places/edits dynamics and text annotations.
 - `cursorPosition: CursorPosition | null` — active cursor by `{ partId, measureIndex, noteIndex }`. In lyrics mode it locates the slot under the lyric cursor.
 - `selectionAnchor: CursorPosition | null` — fixed anchor for range selection; set on first `Shift+arrow`, cleared to `null` when selection collapses.
 - `selection: string[] | null` — all note IDs in `[anchor..cursor]`, inclusive; `null` when no range selection.
 - `activeDuration`, `activeAccidental`, `activeOctaveShift`, `activeArticulations`, `activePart` — sticky input state.
 - `activeLyricLine: number` (M4) — index into the active part's `lyricLines` for lyrics-mode editing; clamped to the part's verse count when the cursor moves to another part.
 - `lyricDraft: string` (M4) — in-progress syllable text in lyrics mode. Lives in `editorState`, not `score`, so per-keystroke edits create no undo history; committed into `Syllable.text` on commit-and-advance or exit.
+- `selectedAnnotationId: string | null` (M5) — id of the annotation currently selected for editing/deletion in annotation mode. Lives in `editorState`, not `score`, so selecting creates no undo entry; only the underlying create/update/delete of `score.annotations` is undoable.
 
 ---
 
@@ -1235,7 +1252,7 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 | **M2 — Keyboard input (single voice)** ✅ | Cursor, note input mode, pitch shortcuts (`1`–`7`, `0`), duration shortcuts (`Shift+1`–`Shift+6`, `.`, `-`), cursor navigation (`←→`, `Tab`/`Shift+Tab`, `↑↓`), octave/accidental/articulation modifiers, measure insert/delete (`Ctrl+Enter`, `Ctrl+Backspace`), undo/redo (`Ctrl+Z`/`Ctrl+Shift+Z`), localStorage auto-save. Can write a single-voice melody. |
 | **M3 — Slur, ties, articulation** ✅ | Tie arcs across barlines, slur input (selection + shortcut), slur arc renderer (Bézier). Range selection (`Shift+←`/`→`). Accent, staccato, fermata. |
 | **M4 — Lyrics** | Lyrics input mode (`Ctrl+Shift+L`, canvas keystream, commit-and-advance over every slot incl. rests), per-part lyric bands, syllables centered on noteheads, distributed hyphen connectors + melisma extend lines, multi-verse with add/remove/select in the voice panel. Automatic measure width expansion for long lyrics. Shared lyrics (S→A, T→B) deferred to M6. |
-| **M5 — Dynamics & annotations** | Dynamic marks, text annotations, key change inline labels, modulation cues. Annotation placement, drag-to-reposition, delete. |
+| **M5 — Dynamics & annotations** | Keyboard-first `annotation` mode (`Ctrl+Alt+K`): dynamic marks (toolbar palette), text annotations + modulation cues + text-only tempo change (`♩=`) via the right-panel editor, two reserved annotation bands (full-width system + per-part), annotation render pass, select + `Delete`. Key change inline labels via `Ctrl+K` dialog writing `Measure.keyChange` (not an annotation). Mouse drag-to-reposition deferred to v2. |
 | **M6 — Multi-voice (SATB)** | Voice management (up to 5 voices), Mode A layout, voice-aware cursor navigation, shared lyrics (S shares with A, T shares with B), measure duration validation. |
 | **M7 — Layout control + editing conveniences** | Manual line breaks (`Ctrl+Shift+Enter`), measures-per-row setting, multi-rest collapse/expand (manual opt-in), bar number rendering. Also: copy/paste/cut (`Ctrl+C`/`V`/`X`), selection range (`Shift+←`/`→`), select-all (`Ctrl+A`), duplicate measure (`Ctrl+D`). |
 | **M8 — Import / Export** | MusicXML export (full, standard 4.0), MusicXML import (pitch → scale degree conversion), `.notangka` file format with versioning, PDF export via browser print. |
@@ -1261,4 +1278,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.16 —*
+*— End of Specification v0.17 —*

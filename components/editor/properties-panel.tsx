@@ -21,9 +21,17 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion"
 import { keySignatureToName, nameToKeySignature } from "@/src/model/key-mapping"
-import type { Score, ScoreDisplaySettings, Duration, Accidental, ArticulationMark } from "@/src/model"
+import type { Score, ScoreDisplaySettings, Duration, Accidental, ArticulationMark, Annotation } from "@/src/model"
 
 type PanelMode = "score" | "note" | "slur" | "annotation"
+
+const TEXT_ANNOTATION_PRESETS = ["cresc.", "decresc.", "a tempo", "rit.", "unis.", "div."]
+const ANNOTATION_TYPE_LABELS: Record<Annotation["type"], string> = {
+  dynamic: "Dynamic",
+  text: "Text",
+  modulationCue: "Modulation cue",
+  tempoChange: "Tempo change (♩=)",
+}
 
 interface NoteProperties {
   degree: number | null
@@ -46,6 +54,10 @@ interface PropertiesPanelProps {
   onZoomChange: (zoom: number) => void
   onNotePropertyChange: (property: string, value: unknown) => void
   onRemoveSlur?: () => void
+  selectedAnnotation?: Annotation | null
+  onAnnotationValueChange?: (value: string) => void
+  onAnnotationItalicToggle?: () => void
+  onAnnotationDelete?: () => void
   isCollapsed: boolean
   onToggleCollapse: () => void
 }
@@ -78,6 +90,10 @@ export function PropertiesPanel({
   onZoomChange,
   onNotePropertyChange,
   onRemoveSlur,
+  selectedAnnotation,
+  onAnnotationValueChange,
+  onAnnotationItalicToggle,
+  onAnnotationDelete,
   isCollapsed,
   onToggleCollapse,
 }: PropertiesPanelProps) {
@@ -138,6 +154,14 @@ export function PropertiesPanel({
             properties={noteProperties}
             onChange={onNotePropertyChange}
             onRemoveSlur={onRemoveSlur}
+          />
+        )}
+        {mode === "annotation" && (
+          <AnnotationForm
+            annotation={selectedAnnotation ?? null}
+            onValueChange={onAnnotationValueChange}
+            onItalicToggle={onAnnotationItalicToggle}
+            onDelete={onAnnotationDelete}
           />
         )}
       </div>
@@ -458,6 +482,95 @@ function ScoreSettingsForm({
         </AccordionContent>
       </AccordionItem>
     </Accordion>
+  )
+}
+
+function AnnotationForm({
+  annotation,
+  onValueChange,
+  onItalicToggle,
+  onDelete,
+}: {
+  annotation: Annotation | null
+  onValueChange?: (value: string) => void
+  onItalicToggle?: () => void
+  onDelete?: () => void
+}) {
+  if (!annotation) {
+    return (
+      <div className="flex flex-col gap-2 p-3 text-xs text-muted-foreground">
+        <p>No annotation selected.</p>
+        <p>
+          In annotation mode (<kbd className="kbd">Ctrl+Alt+K</kbd>), navigate with the arrow keys to
+          a slot, then place a dynamic from the toolbar palette or add a text annotation. Navigate
+          onto an existing annotation to edit it here.
+        </p>
+      </div>
+    )
+  }
+
+  const isDynamic = annotation.type === "dynamic"
+  const isTempo = annotation.type === "tempoChange"
+
+  return (
+    <div className="flex flex-col gap-3 p-3">
+      {/* Type */}
+      <div className="rounded-md bg-secondary/50 p-3">
+        <div className="text-xs text-muted-foreground">Type</div>
+        <div className="text-sm font-medium">{ANNOTATION_TYPE_LABELS[annotation.type]}</div>
+      </div>
+
+      {/* Value */}
+      <div className="flex flex-col gap-1.5">
+        <Label className="text-xs text-muted-foreground">
+          {isTempo ? "Tempo (rendered as ♩=value)" : "Value"}
+        </Label>
+        <Input
+          value={annotation.value}
+          onChange={(e) => onValueChange?.(e.target.value)}
+          placeholder={isDynamic ? "mf" : isTempo ? "120" : "cresc."}
+          className="h-8"
+        />
+      </div>
+
+      {/* Presets (text-style annotations) */}
+      {!isDynamic && !isTempo && (
+        <div className="flex flex-col gap-1.5">
+          <Label className="text-xs text-muted-foreground">Presets</Label>
+          <div className="grid grid-cols-3 gap-1">
+            {TEXT_ANNOTATION_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                onClick={() => onValueChange?.(preset)}
+                className={cn("toolbar-btn h-7 text-xs", annotation.value === preset && "active")}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Italic */}
+      {!isDynamic && (
+        <div className="flex items-center justify-between">
+          <Label htmlFor="ann-italic" className="text-xs text-muted-foreground">Italic</Label>
+          <button
+            id="ann-italic"
+            onClick={() => onItalicToggle?.()}
+            className={cn("toolbar-btn h-6 px-2 text-xs", annotation.italic && "active")}
+          >
+            {annotation.italic ? "On" : "Off"}
+          </button>
+        </div>
+      )}
+
+      <Separator />
+
+      <Button variant="outline" className="text-destructive" onClick={() => onDelete?.()}>
+        Delete annotation
+      </Button>
+    </div>
   )
 }
 

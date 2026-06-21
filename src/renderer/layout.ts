@@ -50,7 +50,10 @@ export interface RowLayout {
   partTops: Record<string, number>      // partId → absolute SVG y (top of part's allocated space)
   partBaselines: Record<string, number> // partId → absolute SVG y of the numeral baseline
   partLyricTops: Record<string, number> // partId → absolute SVG y baseline of that part's verse 0 (verse v = + v*LYRIC_LINE_H). Absent for parts with no lyric lines.
+  partAnnotationTops: Record<string, number> // partId → absolute SVG y baseline of that part's annotation band (M5). Absent for parts with no annotations in the row.
+  systemAnnotationTop: number | null  // absolute SVG y of the topmost annotation's baseline in the system band, right below barNumberBoxBottom (M5). null when the row has no partId:null annotations.
   barlineTop: number     // absolute SVG y where barlines start (below bar-number-box padding, above first-part note content)
+  barNumberBoxBottom: number  // absolute SVG y of the bottom of the bar-number box row; use for key-change label placement
   contentX: number       // absolute SVG x where measures begin (after label + bar-number box)
   rowContentBottom: number  // absolute SVG y of the bottom of the last part's content (for barlines)
   // Amount added to maxAbove for parts with slurs in this row. 0 when no slurs are present.
@@ -166,6 +169,9 @@ const TUPLET_HEIGHT_ABOVE_OVERLINES = 8   // px — tuplet bracket budget when o
 const TUPLET_HEIGHT_NO_OVERLINES = 12     // px — tuplet bracket budget when no overlines
 const ARTICULATION_ABOVE_GAP = 2   // px — layout gap above overlines before first articulation
 const ARTICULATION_STEP_H = 8      // px — layout height reserved per articulation symbol
+export const ANNOTATION_FONT_SCALE = 0.85   // annotation text size relative to score fontSize (shared with renderer)
+const ANNOTATION_BAND_BOTTOM_GAP = 6        // px gap below annotation text before the next content
+const PART_ANNOTATION_TOP_GAP = 4           // px gap between bar-number box bottom and the first part's annotation band top
 export const LYRIC_LINE_H = 14            // px — height per lyric text line (verse spacing)
 const LYRIC_FIRST_BASELINE_GAP = 12       // px — gap from a part's content bottom to verse-0 baseline
 const LYRIC_BAND_BOTTOM_PAD = 4           // px — descender pad below the last verse of a part
@@ -396,6 +402,61 @@ export function computeLayout(
     const group = rowGroups[ri]
     const contentX = displaySettings.margins.left + labelColWidth
 
+    // groupMeasureIdxs is needed both by the maxAbove calc (annotation gap) and the annotation band calc below.
+    const groupMeasureIdxs = new Set(group.measures.map((pm) => pm.measureIndex))
+
+    // ── Annotation band sizing — computed before maxAbove so annBandH is available ────
+    // Per-part bands sit above each part's notes and reserve height for all
+    // co-located annotations (stacking bottom-up). The system band co-inhabits
+    // the bar-number box row (no extra height reserved). The annotation cursor
+    // reserves NO space (drawn on the fly).
+    const annFontSize = displaySettings.fontSize * ANNOTATION_FONT_SCALE
+    const annotationBandH = annFontSize + ANNOTATION_BAND_BOTTOM_GAP
+    const annotationAscent = annFontSize   // baseline offset from the band top
+    // Must match STACK_STEP in annotation-renderer.tsx
+    const annStackStepH = annFontSize + 2
+
+    // Compute per-part max annotation stack depth for this row.
+    // Multiple annotations at the same (partId, measureIndex, noteId) stack vertically,
+    // so the band height must expand to fit all of them.
+    const partAnnStackDepth: Record<string, number> = {}
+    {
+      const groupCount = new Map<string, number>()
+      for (const a of score.annotations) {
+        if (!groupMeasureIdxs.has(a.measureIndex) || a.partId === null) continue
+        const key = `${a.partId}:${a.measureIndex}:${a.noteId ?? ""}`
+        groupCount.set(key, (groupCount.get(key) ?? 0) + 1)
+      }
+      for (const [key, count] of groupCount) {
+        const pid = key.slice(0, key.indexOf(":"))
+        partAnnStackDepth[pid] = Math.max(partAnnStackDepth[pid] ?? 0, count)
+      }
+    }
+
+    // Band height for a part: base band + extra rows for co-located stacks.
+    const annotationBandHeight = (partId: string): number => {
+      const depth = partAnnStackDepth[partId] ?? 0
+      if (depth === 0) return 0
+      return annotationBandH + (depth - 1) * annStackStepH
+    }
+
+    // System annotation max stack depth for this row (mirrors partAnnStackDepth for partId:null annotations).
+    let sysAnnMaxDepth = 0
+    {
+      const groupCount = new Map<string, number>()
+      for (const a of score.annotations) {
+        if (!groupMeasureIdxs.has(a.measureIndex) || a.partId !== null) continue
+        const key = `${a.measureIndex}:${a.noteId ?? ""}`
+        groupCount.set(key, (groupCount.get(key) ?? 0) + 1)
+      }
+      for (const [, count] of groupCount) {
+        sysAnnMaxDepth = Math.max(sysAnnMaxDepth, count)
+      }
+    }
+    const sysAnnotationBandH = sysAnnMaxDepth === 0
+      ? 0
+      : annotationBandH + (sysAnnMaxDepth - 1) * annStackStepH
+
     // Compute max above/below-baseline heights per part for this row.
     // The tallest note in a part (across all measures) drives that part's allocated space.
     const maxAbove: Record<string, number> = {}
@@ -413,26 +474,60 @@ export function computeLayout(
         }
       }
       // First part: reserve space so the bar number box sits above note visual content.
-      // Save the natural value first so barlineTop can exclude the extra padding.
+      // When the first part has annotations, the annotation band must sit entirely BELOW
+      // barNumberBoxBottom (not inside the box), so we compute minAboveForBox to push the
+      // note baseline far enough that barNumberBoxBottom + bandH + gap + noteAbove fits.
       if (part.id === partOrder[0]) {
         firstPartNaturalAbove = aboveH
         const barNumBoxBottom = displaySettings.fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA + BAR_NUMBER_BOX_TOP_MARGIN
-        const minAboveForBox = barNumBoxBottom + numeralCapH(displaySettings.fontSize) + NOTE_TOP_CLEARANCE
+        const firstPartBandH = annotationBandHeight(part.id)
+        const minAboveForBox = firstPartBandH > 0
+          // System band sits below box; part band sits below system band
+          ? barNumBoxBottom + sysAnnotationBandH + PART_ANNOTATION_TOP_GAP + firstPartNaturalAbove
+          : barNumBoxBottom + sysAnnotationBandH + numeralCapH(displaySettings.fontSize) + NOTE_TOP_CLEARANCE
         aboveH = Math.max(aboveH, minAboveForBox)
       }
       maxAbove[part.id] = aboveH
       maxBelow[part.id] = belowH
     }
 
-    // Position each part: partTop → baseline → bottom of part content → per-part lyric band
+    // Position each part: partTop → [box row] → [sys band] → [part band] → baseline → content → lyric band
     const partTops: Record<string, number> = {}
     const partBaselines: Record<string, number> = {}
     const partLyricTops: Record<string, number> = {}
+    const partAnnotationTops: Record<string, number> = {}
+    const firstPartId = partOrder[0]
+
+    // The bar-number box spans [rowY + TOP_MARGIN, barNumberBoxBottom].
+    // Key-change labels are placed just below this bottom edge.
+    const barNumberBoxBottom = rowY + BAR_NUMBER_BOX_TOP_MARGIN + displaySettings.fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA
+    // System annotation band sits immediately below barNumberBoxBottom; systemAnnotationTop is
+    // the topmost annotation's baseline (= barNumberBoxBottom + annotationAscent).
+    const systemAnnotationTop: number | null = sysAnnMaxDepth > 0
+      ? barNumberBoxBottom + annotationAscent
+      : null
     let partY = rowY
+
+    let barlineTop = rowY
     for (const part of visibleParts) {
+      const aboveBand = annotationBandHeight(part.id)
+      const isFirst = part.id === firstPartId
+      // Extra padding folded into the first part's maxAbove for the bar-number box.
+      const boxPad = isFirst ? maxAbove[part.id] - firstPartNaturalAbove : 0
+
       partTops[part.id] = partY
-      partBaselines[part.id] = partY + maxAbove[part.id]
-      const contentBottom = partY + maxAbove[part.id] + maxBelow[part.id]
+      if (aboveBand > 0) {
+        // Annotation baseline of the first (topmost) stacked annotation.
+        partAnnotationTops[part.id] = partY + boxPad + annotationAscent
+      }
+      // The band pushes the note baseline (and everything below) down by aboveBand.
+      partBaselines[part.id] = partY + maxAbove[part.id] + aboveBand
+      if (isFirst) {
+        // Barlines start below the box row + the first part's annotation band.
+        barlineTop = partY + boxPad + aboveBand
+      }
+
+      const contentBottom = partBaselines[part.id] + maxBelow[part.id]
       // Reserve a lyric band directly under this part's notes (M4 per-part bands).
       const verseCount = part.lyricLines.length
       let lyricBandH = 0
@@ -443,12 +538,6 @@ export function computeLayout(
       partY = contentBottom + lyricBandH + displaySettings.lineSpacing
     }
     const rowContentBottom = partY - displaySettings.lineSpacing  // drop the last inter-part gap
-
-    // Barlines start where the first part's note content begins, excluding bar-number-box padding.
-    const firstPartId = partOrder[0]
-    const barlineTop = firstPartId !== undefined
-      ? (partTops[firstPartId] ?? rowY) + ((maxAbove[firstPartId] ?? 0) - firstPartNaturalAbove)
-      : rowY
 
     // Per-part lyric bands are already folded into rowContentBottom above.
     const thisRowH = rowContentBottom - rowY + LYRIC_BOTTOM_PAD
@@ -468,8 +557,8 @@ export function computeLayout(
       for (const part of visibleParts) {
         const m = part.measures[pm.measureIndex]
         if (!m) continue
-        // noteBaselineY = top of part + above-baseline budget for this part
-        const noteBaselineY = partTops[part.id] + maxAbove[part.id]
+        // noteBaselineY = the part's numeral baseline (includes any annotation band shift)
+        const noteBaselineY = partBaselines[part.id]
 
         for (const note of m.notes) {
           const info = pm.noteTickMap.get(note.id)
@@ -516,7 +605,10 @@ export function computeLayout(
       partTops,
       partBaselines,
       partLyricTops,
+      partAnnotationTops,
+      systemAnnotationTop,
       barlineTop,
+      barNumberBoxBottom,
       contentX,
       rowContentBottom,
     })

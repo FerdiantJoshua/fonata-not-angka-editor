@@ -21,6 +21,9 @@ import {
   ensureFirstVerse,
   setSyllable,
   lyricCursorStep,
+  annotationCursorStep,
+  deleteAnnotation,
+  findAnnotationAtSlot,
 } from "@/src/model/mutations"
 import type { EditorStore, CursorPosition } from "@/src/store/useEditorStore"
 import type { Score } from "@/src/model"
@@ -73,6 +76,106 @@ export function useKeyboardHandler(store: StoreSlice) {
       if ((e.ctrlKey && e.shiftKey && e.key === "Z") || (e.ctrlKey && e.key === "y")) {
         e.preventDefault()
         redo()
+        return
+      }
+
+      // ── Ctrl+Alt+K — enter annotation mode (M5) ───────────────────────────
+      // Establishes the Ctrl+Alt+<letter> mode-entry convention. Checked before
+      // the Ctrl+K key-change handler (which requires !altKey).
+      if (e.ctrlKey && e.altKey && (e.code === "KeyK" || e.key === "k" || e.key === "K")) {
+        e.preventDefault()
+        let pos = cursorPosition
+        if (!pos) {
+          const activePart =
+            score.parts.find((p) => p.id === editorState.activePart && p.visible) ??
+            score.parts.find((p) => p.visible) ??
+            score.parts[0]
+          if (!activePart) return
+          pos = { partId: activePart.id, measureIndex: 0, noteIndex: 0 }
+        }
+        const curNote = score.parts.find((p) => p.id === pos!.partId)?.measures[pos.measureIndex]?.notes[pos.noteIndex]
+        const existing = findAnnotationAtSlot(score, pos.partId, pos.measureIndex, curNote?.id ?? null)
+        setEditorState({
+          mode: "annotation",
+          cursorPosition: pos,
+          activePart: pos.partId,
+          annotationBand: "part",
+          selectedAnnotationId: existing?.id ?? null,
+          selection: null,
+          selectionAnchor: null,
+        })
+        setUiState({ panelMode: "annotation" })
+        return
+      }
+
+      // ── Ctrl+K — open key-change dialog at the cursor measure (M5) ─────────
+      // Browser-reserved (omnibox); captured via preventDefault. Provisional.
+      if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.code === "KeyK" || e.key === "k" || e.key === "K") && mode !== "lyrics") {
+        e.preventDefault()
+        setUiState({ keyChangeDialogOpen: true, keyChangeMeasureIndex: cursorPosition?.measureIndex ?? 0 })
+        return
+      }
+
+      // ── Annotation mode (M5) — owns all keystrokes; branches before note entry ──
+      if (mode === "annotation") {
+        // Enter / Escape exit to select mode (works even without a cursor).
+        if (e.key === "Enter" || e.key === "Escape") {
+          e.preventDefault()
+          setEditorState({ mode: "select" })
+          setUiState({ panelMode: "score" })
+          return
+        }
+        if (!cursorPosition) return
+
+        const band = editorState.annotationBand
+        const annPartId = band === "system" ? null : cursorPosition.partId
+
+        // Delete / Backspace — remove the selected annotation.
+        if (e.key === "Delete" || e.key === "Backspace") {
+          e.preventDefault()
+          if (editorState.selectedAnnotationId) {
+            setScore(deleteAnnotation(score, editorState.selectedAnnotationId).score)
+            setEditorState({ selectedAnnotationId: null })
+          }
+          return
+        }
+
+        // ← / → — move to the prev/next slot within the current band.
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault()
+          const newPos = annotationCursorStep(score, cursorPosition, e.key === "ArrowRight" ? "next" : "prev")
+          const newNote = score.parts.find((p) => p.id === newPos.partId)?.measures[newPos.measureIndex]?.notes[newPos.noteIndex]
+          const ann = findAnnotationAtSlot(score, annPartId, newPos.measureIndex, newNote?.id ?? null)
+          setEditorState({ cursorPosition: newPos, selectedAnnotationId: ann?.id ?? null })
+          return
+        }
+
+        // ↑ / ↓ — move between bands (system band ↔ each part band).
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault()
+          const visibleParts = score.parts.filter((p) => p.visible)
+          const curPartIdx = visibleParts.findIndex((p) => p.id === cursorPosition.partId)
+          const curStack = band === "system" ? -1 : curPartIdx
+          const delta = e.key === "ArrowUp" ? -1 : 1
+          const newStack = Math.max(-1, Math.min(curStack + delta, visibleParts.length - 1))
+          if (newStack === curStack) return
+          if (newStack === -1) {
+            const curNote = visibleParts[curPartIdx]?.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
+            const ann = findAnnotationAtSlot(score, null, cursorPosition.measureIndex, curNote?.id ?? null)
+            setEditorState({ annotationBand: "system", selectedAnnotationId: ann?.id ?? null })
+          } else {
+            const targetPart = visibleParts[newStack]
+            const tMeasure = targetPart.measures[cursorPosition.measureIndex]
+            const noteIndex = Math.max(0, Math.min(cursorPosition.noteIndex, (tMeasure?.notes.length ?? 1) - 1))
+            const newPos: CursorPosition = { partId: targetPart.id, measureIndex: cursorPosition.measureIndex, noteIndex }
+            const newNote = tMeasure?.notes[noteIndex]
+            const ann = findAnnotationAtSlot(score, targetPart.id, newPos.measureIndex, newNote?.id ?? null)
+            setEditorState({ annotationBand: "part", cursorPosition: newPos, activePart: targetPart.id, selectedAnnotationId: ann?.id ?? null })
+          }
+          return
+        }
+
+        // Consume any other key in annotation mode (never fall through to note entry).
         return
       }
 
