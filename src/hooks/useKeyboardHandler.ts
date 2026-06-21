@@ -67,57 +67,57 @@ export function useKeyboardHandler(store: StoreSlice) {
 
       const { mode, cursorPosition, activeDuration, activeOctaveShift, activeAccidental, activeArticulations } = editorState
 
-      // ── Undo/redo (always active) ─────────────────────────────────────────
-      if (e.ctrlKey && !e.shiftKey && e.key === "z") {
-        e.preventDefault()
-        undo()
-        return
-      }
-      if ((e.ctrlKey && e.shiftKey && e.key === "Z") || (e.ctrlKey && e.key === "y")) {
-        e.preventDefault()
-        redo()
-        return
-      }
-
-      // ── Ctrl+Alt+K — enter annotation mode (M5) ───────────────────────────
-      // Establishes the Ctrl+Alt+<letter> mode-entry convention. Checked before
-      // the Ctrl+K key-change handler (which requires !altKey).
-      if (e.ctrlKey && e.altKey && (e.code === "KeyK" || e.key === "k" || e.key === "K")) {
-        e.preventDefault()
-        let pos = cursorPosition
-        if (!pos) {
-          const activePart =
-            score.parts.find((p) => p.id === editorState.activePart && p.visible) ??
-            score.parts.find((p) => p.visible) ??
-            score.parts[0]
-          if (!activePart) return
-          pos = { partId: activePart.id, measureIndex: 0, noteIndex: 0 }
+      // ── Global keys (active in every mode) ────────────────────────────────
+      // Returns true when the key was consumed so the dispatch below can early-return.
+      function handleGlobalKey(): boolean {
+        // Undo / redo
+        if (e.ctrlKey && !e.shiftKey && e.key === "z") { e.preventDefault(); undo(); return true }
+        if ((e.ctrlKey && e.shiftKey && e.key === "Z") || (e.ctrlKey && e.key === "y")) {
+          e.preventDefault(); redo(); return true
         }
-        const curNote = score.parts.find((p) => p.id === pos!.partId)?.measures[pos.measureIndex]?.notes[pos.noteIndex]
-        const existing = findAnnotationAtSlot(score, pos.partId, pos.measureIndex, curNote?.id ?? null)
-        setEditorState({
-          mode: "annotation",
-          cursorPosition: pos,
-          activePart: pos.partId,
-          annotationBand: "part",
-          selectedAnnotationId: existing?.id ?? null,
-          selection: null,
-          selectionAnchor: null,
-        })
-        setUiState({ panelMode: "annotation" })
-        return
+
+        // Ctrl+Alt+K — enter annotation mode (M5)
+        // Establishes the Ctrl+Alt+<letter> mode-entry convention. Checked before
+        // the Ctrl+K key-change handler (which requires !altKey).
+        if (e.ctrlKey && e.altKey && (e.code === "KeyK" || e.key === "k" || e.key === "K")) {
+          e.preventDefault()
+          let pos = cursorPosition
+          if (!pos) {
+            const activePart =
+              score.parts.find((p) => p.id === editorState.activePart && p.visible) ??
+              score.parts.find((p) => p.visible) ??
+              score.parts[0]
+            if (!activePart) return true
+            pos = { partId: activePart.id, measureIndex: 0, noteIndex: 0 }
+          }
+          const curNote = score.parts.find((p) => p.id === pos!.partId)?.measures[pos.measureIndex]?.notes[pos.noteIndex]
+          const existing = findAnnotationAtSlot(score, pos.partId, pos.measureIndex, curNote?.id ?? null)
+          setEditorState({
+            mode: "annotation",
+            cursorPosition: pos,
+            activePart: pos.partId,
+            annotationBand: "part",
+            selectedAnnotationId: existing?.id ?? null,
+            selection: null,
+            selectionAnchor: null,
+          })
+          setUiState({ panelMode: "annotation" })
+          return true
+        }
+
+        // Ctrl+K — open key-change dialog at the cursor measure (M5)
+        // Browser-reserved (omnibox); captured via preventDefault. Provisional.
+        if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.code === "KeyK" || e.key === "k" || e.key === "K") && mode !== "lyrics") {
+          e.preventDefault()
+          setUiState({ keyChangeDialogOpen: true, keyChangeMeasureIndex: cursorPosition?.measureIndex ?? 0 })
+          return true
+        }
+
+        return false
       }
 
-      // ── Ctrl+K — open key-change dialog at the cursor measure (M5) ─────────
-      // Browser-reserved (omnibox); captured via preventDefault. Provisional.
-      if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.code === "KeyK" || e.key === "k" || e.key === "K") && mode !== "lyrics") {
-        e.preventDefault()
-        setUiState({ keyChangeDialogOpen: true, keyChangeMeasureIndex: cursorPosition?.measureIndex ?? 0 })
-        return
-      }
-
-      // ── Annotation mode (M5) — owns all keystrokes; branches before note entry ──
-      if (mode === "annotation") {
+      // ── Annotation mode ────────────────────────────────────────────────────
+      function handleAnnotationModeKey(): void {
         // Enter / Escape exit to select mode (works even without a cursor).
         if (e.key === "Enter" || e.key === "Escape") {
           e.preventDefault()
@@ -176,11 +176,10 @@ export function useKeyboardHandler(store: StoreSlice) {
         }
 
         // Consume any other key in annotation mode (never fall through to note entry).
-        return
       }
 
-      // ── Lyrics mode (M4) — owns all keystrokes; branches before note entry ──
-      if (mode === "lyrics") {
+      // ── Lyrics mode ────────────────────────────────────────────────────────
+      function handleLyricsModeKey(): void {
         if (!cursorPosition) return
         const { activeLyricLine, lyricDraft } = editorState
         const part = score.parts.find((p) => p.id === cursorPosition.partId)
@@ -307,319 +306,284 @@ export function useKeyboardHandler(store: StoreSlice) {
         }
 
         // Consume any other key in lyrics mode (never fall through to note entry).
-        return
       }
 
-      // ── Ctrl+Alt+L — enter lyrics mode at the current cursor (M4) ────────
-      // Ctrl+L alone is a browser-reserved shortcut (focus the address bar) that
-      // web pages cannot intercept — preventDefault is ignored for it — so lyrics
-      // entry is bound to Ctrl+Alt+L, which is not browser-reserved.
-      if (e.ctrlKey && e.altKey && (e.key === "L" || e.key === "l")) {
-        e.preventDefault()
-        let pos = cursorPosition
-        if (!pos) {
-          const activePart =
-            score.parts.find((p) => p.id === editorState.activePart && p.visible) ??
-            score.parts.find((p) => p.visible) ??
-            score.parts[0]
-          if (!activePart) return
-          pos = { partId: activePart.id, measureIndex: 0, noteIndex: 0 }
-        }
-        const ensured = ensureFirstVerse(score, pos.partId)
-        if (ensured.score !== score) setScore(ensured.score)
-        const p = ensured.score.parts.find((pp) => pp.id === pos!.partId)
-        const n = p?.measures[pos.measureIndex]?.notes[pos.noteIndex]
-        const draft = (n && p?.lyricLines[ensured.verseIndex]?.syllables[n.id]?.text) || ""
-        setEditorState({
-          mode: "lyrics",
-          cursorPosition: pos,
-          activePart: pos.partId,
-          activeLyricLine: ensured.verseIndex,
-          lyricDraft: draft,
-          selection: null,
-          selectionAnchor: null,
-        })
-        return
-      }
-
-      // ── Mode transitions ──────────────────────────────────────────────────
-      if ((e.key === "Enter" && !e.ctrlKey && !e.shiftKey) ||
-        (e.key === "i" && !e.ctrlKey && mode === "select")) {
-        e.preventDefault()
-        if (cursorPosition === null) {
-          const activePart = score.parts.find((p) => p.visible) ?? score.parts[0]
-          if (activePart) {
-            setEditorState({
-              mode: "input",
-              cursorPosition: { partId: activePart.id, measureIndex: 0, noteIndex: 0 },
-            })
+      // ── Note entry / select mode ───────────────────────────────────────────
+      function handleNoteEntryModeKey(): void {
+        // Ctrl+Alt+L — enter lyrics mode at the current cursor (M4)
+        // Ctrl+L alone is a browser-reserved shortcut (focus the address bar) that
+        // web pages cannot intercept — preventDefault is ignored for it — so lyrics
+        // entry is bound to Ctrl+Alt+L, which is not browser-reserved.
+        if (e.ctrlKey && e.altKey && (e.key === "L" || e.key === "l")) {
+          e.preventDefault()
+          let pos = cursorPosition
+          if (!pos) {
+            const activePart =
+              score.parts.find((p) => p.id === editorState.activePart && p.visible) ??
+              score.parts.find((p) => p.visible) ??
+              score.parts[0]
+            if (!activePart) return
+            pos = { partId: activePart.id, measureIndex: 0, noteIndex: 0 }
           }
-        } else {
-          setEditorState({ mode: "input" })
+          const ensured = ensureFirstVerse(score, pos.partId)
+          if (ensured.score !== score) setScore(ensured.score)
+          const p = ensured.score.parts.find((pp) => pp.id === pos!.partId)
+          const n = p?.measures[pos.measureIndex]?.notes[pos.noteIndex]
+          const draft = (n && p?.lyricLines[ensured.verseIndex]?.syllables[n.id]?.text) || ""
+          setEditorState({
+            mode: "lyrics",
+            cursorPosition: pos,
+            activePart: pos.partId,
+            activeLyricLine: ensured.verseIndex,
+            lyricDraft: draft,
+            selection: null,
+            selectionAnchor: null,
+          })
+          return
         }
-        return
-      }
-      if (e.key === "Escape") {
-        e.preventDefault()
-        setEditorState({ mode: "select" })
-        return
-      }
 
-      // ── M7 reserved — consume without acting ──────────────────────────────
-      if (e.ctrlKey && (e.key === "c" || e.key === "v" || e.key === "x" || e.key === "a" || e.key === "d")) {
-        e.preventDefault()
-        return
-      }
-      if (e.ctrlKey && e.shiftKey && e.key === "Enter") {
-        e.preventDefault()
-        return
-      }
-
-      // ── Ctrl+Shift+S — toggle slur on selection (task 4.5) ────────────────
-      if (e.ctrlKey && e.shiftKey && e.key === "S") {
-        e.preventDefault()
-        const { selection, selectionAnchor } = editorState
-        const partId = selectionAnchor?.partId ?? cursorPosition?.partId
-        if (selection && selection.length >= 2 && partId) {
-          const result = toggleSlurOnSelection(score, selection, partId)
-          setScore(result.score)
+        // Mode transitions
+        if ((e.key === "Enter" && !e.ctrlKey && !e.shiftKey) ||
+          (e.key === "i" && !e.ctrlKey && mode === "select")) {
+          e.preventDefault()
+          if (cursorPosition === null) {
+            const activePart = score.parts.find((p) => p.visible) ?? score.parts[0]
+            if (activePart) {
+              setEditorState({
+                mode: "input",
+                cursorPosition: { partId: activePart.id, measureIndex: 0, noteIndex: 0 },
+              })
+            }
+          } else {
+            setEditorState({ mode: "input" })
+          }
+          return
         }
-        return
-      }
-
-      // ── Shift+←/→ — range selection (task 4.1) ────────────────────────────
-      if (e.shiftKey && !e.ctrlKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-        e.preventDefault()
-        if (cursorPosition) {
-          const direction = e.key === "ArrowRight" ? "right" : "left"
-          const patch = extendSelection(score, editorState, direction)
-          if (Object.keys(patch).length > 0) setEditorState(patch)
+        if (e.key === "Escape") {
+          e.preventDefault()
+          setEditorState({ mode: "select" })
+          return
         }
-        return
-      }
 
-      // ── Shift+↑/↓ — collapse selection + move to adjacent part (task 4.4) ─
-      if (e.shiftKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-        e.preventDefault()
-        if (cursorPosition) {
-          const collapsed = collapseSelection(editorState)
-          const direction = e.key === "ArrowUp" ? "up" : "down"
-          const newPos = moveCursor(score, cursorPosition, direction)
-          setEditorState({ ...collapsed, cursorPosition: newPos })
+        // M7 reserved — consume without acting
+        if (e.ctrlKey && (e.key === "c" || e.key === "v" || e.key === "x" || e.key === "a" || e.key === "d")) {
+          e.preventDefault()
+          return
         }
-        return
-      }
+        if (e.ctrlKey && e.shiftKey && e.key === "Enter") { e.preventDefault(); return }
 
-      // ── Space — inert but consumed ────────────────────────────────────────
-      if (e.key === " ") {
-        e.preventDefault()
-        return
-      }
-
-      // ── ? — open shortcuts modal ──────────────────────────────────────────
-      if (e.key === "?" && !e.ctrlKey && !e.metaKey) {
-        e.preventDefault()
-        setUiState({ shortcutsModalOpen: true })
-        return
-      }
-
-      // ── Duration shortcuts (Shift+1–6) — mode-independent ─────────────────
-      const durFromShift = e.shiftKey ? SHIFT_DURATION_MAP[e.key] : undefined
-      if (durFromShift) {
-        e.preventDefault()
-        setEditorState({ activeDuration: durFromShift })
-        return
-      }
-
-      // ── Measure ops (Ctrl+Enter, Ctrl+Backspace) — mode-independent ───────
-      if (e.ctrlKey && e.key === "Enter") {
-        e.preventDefault()
-        if (cursorPosition) {
-          const result = insertMeasureAfterCursor(score, cursorPosition)
-          setScore(result.score)
-          setEditorState({ cursorPosition: result.newCursor })
+        // Ctrl+Shift+S — toggle slur on selection (task 4.5)
+        if (e.ctrlKey && e.shiftKey && e.key === "S") {
+          e.preventDefault()
+          const { selection, selectionAnchor } = editorState
+          const partId = selectionAnchor?.partId ?? cursorPosition?.partId
+          if (selection && selection.length >= 2 && partId) {
+            const result = toggleSlurOnSelection(score, selection, partId)
+            setScore(result.score)
+          }
+          return
         }
-        return
-      }
-      if (e.ctrlKey && e.key === "Backspace") {
-        e.preventDefault()
-        if (cursorPosition) {
-          const hasContent = measureHasNonRest(score, cursorPosition.partId, cursorPosition.measureIndex)
-          const proceed = !hasContent || window.confirm("Delete this measure? It contains notes.")
-          if (proceed) {
-            const result = deleteMeasureAtCursor(score, cursorPosition)
+
+        // Shift+←/→ — range selection (task 4.1)
+        if (e.shiftKey && !e.ctrlKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+          e.preventDefault()
+          if (cursorPosition) {
+            const direction = e.key === "ArrowRight" ? "right" : "left"
+            const patch = extendSelection(score, editorState, direction)
+            if (Object.keys(patch).length > 0) setEditorState(patch)
+          }
+          return
+        }
+
+        // Shift+↑/↓ — collapse selection + move to adjacent part (task 4.4)
+        if (e.shiftKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+          e.preventDefault()
+          if (cursorPosition) {
+            const collapsed = collapseSelection(editorState)
+            const direction = e.key === "ArrowUp" ? "up" : "down"
+            setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, direction) })
+          }
+          return
+        }
+
+        // Space — inert but consumed
+        if (e.key === " ") { e.preventDefault(); return }
+
+        // ? — open shortcuts modal
+        if (e.key === "?" && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault()
+          setUiState({ shortcutsModalOpen: true })
+          return
+        }
+
+        // Duration shortcuts (Shift+1–6) — mode-independent
+        const durFromShift = e.shiftKey ? SHIFT_DURATION_MAP[e.key] : undefined
+        if (durFromShift) {
+          e.preventDefault()
+          setEditorState({ activeDuration: durFromShift })
+          return
+        }
+
+        // Measure ops (Ctrl+Enter, Ctrl+Backspace) — mode-independent
+        if (e.ctrlKey && e.key === "Enter") {
+          e.preventDefault()
+          if (cursorPosition) {
+            const result = insertMeasureAfterCursor(score, cursorPosition)
             setScore(result.score)
             setEditorState({ cursorPosition: result.newCursor })
           }
+          return
         }
-        return
-      }
+        if (e.ctrlKey && e.key === "Backspace") {
+          e.preventDefault()
+          if (cursorPosition) {
+            const hasContent = measureHasNonRest(score, cursorPosition.partId, cursorPosition.measureIndex)
+            const proceed = !hasContent || window.confirm("Delete this measure? It contains notes.")
+            if (proceed) {
+              const result = deleteMeasureAtCursor(score, cursorPosition)
+              setScore(result.score)
+              setEditorState({ cursorPosition: result.newCursor })
+            }
+          }
+          return
+        }
 
-      // ── Navigation (mode-independent) — collapses selection (task 4.2) ─────
-      if (!e.ctrlKey && !e.shiftKey && e.key === "ArrowRight") {
-        e.preventDefault()
+        // Navigation (mode-independent) — collapses selection (task 4.2)
+        if (!e.ctrlKey && !e.shiftKey && e.key === "ArrowRight") {
+          e.preventDefault()
+          if (cursorPosition) {
+            const collapsed = collapseSelection(editorState)
+            setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "right") })
+          }
+          return
+        }
+        if (!e.ctrlKey && !e.shiftKey && e.key === "ArrowLeft") {
+          e.preventDefault()
+          if (cursorPosition) {
+            const collapsed = collapseSelection(editorState)
+            setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "left") })
+          }
+          return
+        }
+        if (!e.ctrlKey && !e.shiftKey && e.key === "ArrowUp") {
+          e.preventDefault()
+          if (cursorPosition) {
+            const collapsed = collapseSelection(editorState)
+            setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "up") })
+          }
+          return
+        }
+        if (!e.ctrlKey && !e.shiftKey && e.key === "ArrowDown") {
+          e.preventDefault()
+          if (cursorPosition) {
+            const collapsed = collapseSelection(editorState)
+            setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "down") })
+          }
+          return
+        }
+        if (e.key === "Tab") {
+          e.preventDefault()
+          if (cursorPosition) {
+            const collapsed = collapseSelection(editorState)
+            const newPos = e.shiftKey
+              ? moveToPrevMeasure(score, cursorPosition)
+              : moveToNextMeasure(score, cursorPosition)
+            setEditorState({ ...collapsed, cursorPosition: newPos })
+          }
+          return
+        }
+
+        // Modifier shortcuts (mode-independent, require cursor)
         if (cursorPosition) {
+          // Octave: Ctrl+↑ / Ctrl+↓
+          if (e.ctrlKey && e.key === "ArrowUp") { e.preventDefault(); setScore(shiftOctaveOnNote(score, cursorPosition, 1)); return }
+          if (e.ctrlKey && e.key === "ArrowDown") { e.preventDefault(); setScore(shiftOctaveOnNote(score, cursorPosition, -1)); return }
+
+          // Accidentals: Shift+S (sharp), Shift+F (flat), N (natural/remove)
+          if (e.shiftKey && e.key === "S") { e.preventDefault(); setScore(toggleAccidentalOnNote(score, cursorPosition, "sharp")); return }
+          if (e.shiftKey && e.key === "F") { e.preventDefault(); setScore(toggleAccidentalOnNote(score, cursorPosition, "flat")); return }
+          if (!e.shiftKey && !e.ctrlKey && e.key === "n") { e.preventDefault(); setScore(toggleAccidentalOnNote(score, cursorPosition, "natural")); return }
+
+          // Accidentals: / (sharp), \ (flat) — quick toggle, no-op on rest/dot
+          if (!e.ctrlKey && !e.shiftKey && e.key === "/") {
+            e.preventDefault()
+            const _part = score.parts.find((p) => p.id === cursorPosition.partId)
+            const _note = _part?.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
+            if (_note?.type === "note") setScore(toggleAccidentalOnNote(score, cursorPosition, "sharp"))
+            return
+          }
+          if (!e.ctrlKey && !e.shiftKey && e.key === "\\") {
+            e.preventDefault()
+            const _part = score.parts.find((p) => p.id === cursorPosition.partId)
+            const _note = _part?.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
+            if (_note?.type === "note") setScore(toggleAccidentalOnNote(score, cursorPosition, "flat"))
+            return
+          }
+
+          // Articulations: Shift+A (accent), Shift+D (staccato), Shift+E (fermata)
+          if (e.shiftKey && e.key === "A") { e.preventDefault(); setScore(toggleArticulationOnNote(score, cursorPosition, "accent")); return }
+          if (e.shiftKey && e.key === "D") { e.preventDefault(); setScore(toggleArticulationOnNote(score, cursorPosition, "staccato")); return }
+          if (e.shiftKey && e.key === "E") { e.preventDefault(); setScore(toggleArticulationOnNote(score, cursorPosition, "fermata")); return }
+
+          // Tie: -
+          if (e.key === "-" && !e.ctrlKey) { e.preventDefault(); setScore(toggleTiedOnNote(score, cursorPosition)); return }
+
+          // Dot: .
+          if (e.key === "." && !e.ctrlKey && !e.shiftKey) {
+            e.preventDefault()
+            const result = insertDotAtCursor(score, cursorPosition, activeDuration)
+            setScore(result.score)
+            setEditorState({ cursorPosition: result.newCursor })
+            if (result.warning) console.warn("[keyboard]", result.warning.message)
+            return
+          }
+
+          // Delete / Backspace — delete note
+          if ((e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey) {
+            e.preventDefault()
+            const result = deleteAtCursor(score, cursorPosition)
+            setScore(result.score)
+            setEditorState({ cursorPosition: result.newCursor })
+            return
+          }
+        }
+
+        // Input-mode note/rest entry — collapses selection first (task 4.3)
+        if (mode !== "input" || !cursorPosition) return
+
+        const degree = !e.shiftKey && !e.ctrlKey ? DEGREE_KEYS[e.key] : undefined
+        if (degree !== undefined) {
+          e.preventDefault()
           const collapsed = collapseSelection(editorState)
-          setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "right") })
-        }
-        return
-      }
-      if (!e.ctrlKey && !e.shiftKey && e.key === "ArrowLeft") {
-        e.preventDefault()
-        if (cursorPosition) {
-          const collapsed = collapseSelection(editorState)
-          setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "left") })
-        }
-        return
-      }
-      if (!e.ctrlKey && !e.shiftKey && e.key === "ArrowUp") {
-        e.preventDefault()
-        if (cursorPosition) {
-          const collapsed = collapseSelection(editorState)
-          setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "up") })
-        }
-        return
-      }
-      if (!e.ctrlKey && !e.shiftKey && e.key === "ArrowDown") {
-        e.preventDefault()
-        if (cursorPosition) {
-          const collapsed = collapseSelection(editorState)
-          setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "down") })
-        }
-        return
-      }
-      if (e.key === "Tab") {
-        e.preventDefault()
-        if (cursorPosition) {
-          const collapsed = collapseSelection(editorState)
-          const newPos = e.shiftKey
-            ? moveToPrevMeasure(score, cursorPosition)
-            : moveToNextMeasure(score, cursorPosition)
-          setEditorState({ ...collapsed, cursorPosition: newPos })
-        }
-        return
-      }
-
-      // ── Modifier shortcuts (mode-independent, require cursor) ──────────────
-      if (cursorPosition) {
-        // Octave ctrl: Ctrl+↑ / Ctrl+↓
-        if (e.ctrlKey && e.key === "ArrowUp") {
-          e.preventDefault()
-          setScore(shiftOctaveOnNote(score, cursorPosition, 1))
-          return
-        }
-        if (e.ctrlKey && e.key === "ArrowDown") {
-          e.preventDefault()
-          setScore(shiftOctaveOnNote(score, cursorPosition, -1))
-          return
-        }
-
-        // Accidentals: Shift+S (sharp), Shift+F (flat), N (natural/remove)
-        if (e.shiftKey && e.key === "S") {
-          e.preventDefault()
-          setScore(toggleAccidentalOnNote(score, cursorPosition, "sharp"))
-          return
-        }
-        if (e.shiftKey && e.key === "F") {
-          e.preventDefault()
-          setScore(toggleAccidentalOnNote(score, cursorPosition, "flat"))
-          return
-        }
-        if (!e.shiftKey && !e.ctrlKey && e.key === "n") {
-          e.preventDefault()
-          setScore(toggleAccidentalOnNote(score, cursorPosition, "natural"))
-          return
-        }
-
-        // Accidentals: / (sharp), \ (flat) — quick toggle, no-op on rest/dot
-        if (!e.ctrlKey && !e.shiftKey && e.key === "/") {
-          e.preventDefault()
-          const _part = score.parts.find((p) => p.id === cursorPosition.partId)
-          const _note = _part?.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
-          if (_note?.type === "note") setScore(toggleAccidentalOnNote(score, cursorPosition, "sharp"))
-          return
-        }
-        if (!e.ctrlKey && !e.shiftKey && e.key === "\\") {
-          e.preventDefault()
-          const _part = score.parts.find((p) => p.id === cursorPosition.partId)
-          const _note = _part?.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
-          if (_note?.type === "note") setScore(toggleAccidentalOnNote(score, cursorPosition, "flat"))
-          return
-        }
-
-        // Articulations: Shift+A (accent), Shift+D (staccato), Shift+E (fermata)
-        if (e.shiftKey && e.key === "A") {
-          e.preventDefault()
-          setScore(toggleArticulationOnNote(score, cursorPosition, "accent"))
-          return
-        }
-        if (e.shiftKey && e.key === "D") {
-          e.preventDefault()
-          setScore(toggleArticulationOnNote(score, cursorPosition, "staccato"))
-          return
-        }
-        if (e.shiftKey && e.key === "E") {
-          e.preventDefault()
-          setScore(toggleArticulationOnNote(score, cursorPosition, "fermata"))
-          return
-        }
-
-        // Tie: -
-        if (e.key === "-" && !e.ctrlKey) {
-          e.preventDefault()
-          setScore(toggleTiedOnNote(score, cursorPosition))
-          return
-        }
-
-        // Dot: .
-        if (e.key === "." && !e.ctrlKey && !e.shiftKey) {
-          e.preventDefault()
-          const result = insertDotAtCursor(score, cursorPosition, activeDuration)
+          const result = insertNoteAtCursor(score, cursorPosition, {
+            degree,
+            duration: activeDuration,
+            octave: activeOctaveShift,
+            accidental: activeAccidental,
+            articulations: activeArticulations,
+          })
           setScore(result.score)
-          setEditorState({ cursorPosition: result.newCursor })
+          setEditorState({ ...collapsed, cursorPosition: result.newCursor })
           if (result.warning) console.warn("[keyboard]", result.warning.message)
           return
         }
 
-        // Delete/Backspace — delete note
-        if ((e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey) {
+        if (e.key === "0" && !e.shiftKey && !e.ctrlKey) {
           e.preventDefault()
-          const result = deleteAtCursor(score, cursorPosition)
+          const collapsed = collapseSelection(editorState)
+          const result = insertRestAtCursor(score, cursorPosition, activeDuration)
           setScore(result.score)
-          setEditorState({ cursorPosition: result.newCursor })
+          setEditorState({ ...collapsed, cursorPosition: result.newCursor })
+          if (result.warning) console.warn("[keyboard]", result.warning.message)
           return
         }
       }
 
-      // ── Input-mode note/rest entry — collapses selection first (task 4.3) ──
-      if (mode !== "input" || !cursorPosition) return
-
-      const degree = !e.shiftKey && !e.ctrlKey ? DEGREE_KEYS[e.key] : undefined
-      if (degree !== undefined) {
-        e.preventDefault()
-        const collapsed = collapseSelection(editorState)
-        const result = insertNoteAtCursor(score, cursorPosition, {
-          degree,
-          duration: activeDuration,
-          octave: activeOctaveShift,
-          accidental: activeAccidental,
-          articulations: activeArticulations,
-        })
-        setScore(result.score)
-        setEditorState({ ...collapsed, cursorPosition: result.newCursor })
-        if (result.warning) console.warn("[keyboard]", result.warning.message)
-        return
-      }
-
-      if (e.key === "0" && !e.shiftKey && !e.ctrlKey) {
-        e.preventDefault()
-        const collapsed = collapseSelection(editorState)
-        const result = insertRestAtCursor(score, cursorPosition, activeDuration)
-        setScore(result.score)
-        setEditorState({ ...collapsed, cursorPosition: result.newCursor })
-        if (result.warning) console.warn("[keyboard]", result.warning.message)
-        return
-      }
+      // ── Dispatch ───────────────────────────────────────────────────────────
+      if (handleGlobalKey()) return
+      if (mode === "annotation") { handleAnnotationModeKey(); return }
+      if (mode === "lyrics") { handleLyricsModeKey(); return }
+      handleNoteEntryModeKey()
     }
 
     window.addEventListener("keydown", handleKeyDown)
