@@ -1,4 +1,4 @@
-import type { Score, Note, Duration } from "@/src/model"
+import type { Score, Note, Duration, Part, Annotation } from "@/src/model"
 import {
   DEFAULT_DIVISION,
   BASE_NOTE_WIDTH,
@@ -11,7 +11,7 @@ import {
   SCORE_FONT,
 } from "@/src/model"
 
-// ── Interfaces ─────────────────────────────────────────────────────────────
+// ── Public interfaces ───────────────────────────────────────────────────────
 
 export interface TickSlot {
   tickOffset: number
@@ -56,7 +56,6 @@ export interface RowLayout {
   barNumberBoxBottom: number  // absolute SVG y of the bottom of the bar-number box row; use for key-change label placement
   contentX: number       // absolute SVG x where measures begin (after label + bar-number box)
   rowContentBottom: number  // absolute SVG y of the bottom of the last part's content (for barlines)
-  // Amount added to maxAbove for parts with slurs in this row. 0 when no slurs are present.
 }
 
 export interface LayoutPlan {
@@ -65,6 +64,46 @@ export interface LayoutPlan {
   canvasHeight: number
   partOrder: string[]   // visible partIds in display order
   headerHeight: number  // height reserved for score header
+}
+
+// ── Internal pipeline types ─────────────────────────────────────────────────
+
+interface PrelimMeasure {
+  measureIndex: number
+  width: number
+  tickSlots: TickSlot[]
+  division: number
+  noteTickMap: Map<string, { tickOffset: number; voice: number; partId: string }>
+}
+
+interface RowGroup {
+  measures: PrelimMeasure[]
+}
+
+interface AnnotationBandMetrics {
+  partDepths: Record<string, number>  // partId → max annotation stack depth in this row
+  sysMaxDepth: number                 // max stack depth for system-band (partId:null) annotations
+  sysAnnotationBandH: number          // total height of the system annotation band (0 if none)
+  bandH: number                       // base single-slot band height (annFontSize + bottom gap)
+  ascent: number                      // baseline offset from band top (= annFontSize)
+  stackStepH: number                  // height reserved per additional stacked annotation
+}
+
+interface PartHeightBudgets {
+  maxAbove: Record<string, number>        // partId → max px above baseline needed in this row
+  maxBelow: Record<string, number>        // partId → max px below baseline needed in this row
+  firstPartNaturalAbove: number           // maxAbove for the first part before box-clearance adjustment
+}
+
+interface RowPositions {
+  partTops: Record<string, number>
+  partBaselines: Record<string, number>
+  partLyricTops: Record<string, number>
+  partAnnotationTops: Record<string, number>
+  barlineTop: number
+  barNumberBoxBottom: number
+  systemAnnotationTop: number | null
+  rowContentBottom: number
 }
 
 // ── Numeral geometry helpers ─────────────────────────────────────────────────
@@ -214,19 +253,14 @@ function noteBelowBaselineH(note: Note, fontSize: number): number {
   return h
 }
 
-// ── computeLayout ────────────────────────────────────────────────────────────
+// ── Phase 1: build per-measure tick slots ────────────────────────────────────
 
-export function computeLayout(
-  score: Score,
-  canvasWidth: number,
-  measureText: MeasureTextFn = defaultMeasureText,
-): LayoutPlan {
-  const displaySettings = score.displaySettings
-  const visibleParts = score.parts.filter((p) => p.visible)
-  const partOrder = visibleParts.map((p) => p.id)
-  const numMeasures = score.parts[0]?.measures.length ?? 0
-
-  // Pre-compute lyric syllable widths
+function buildPrelimMeasures(
+  visibleParts: Part[],
+  numMeasures: number,
+  displaySettings: Score["displaySettings"],
+  measureText: MeasureTextFn,
+): PrelimMeasure[] {
   const syllableWidthCache = new Map<string, number>()
   function getSyllableWidth(text: string): number {
     if (!syllableWidthCache.has(text)) {
@@ -235,24 +269,7 @@ export function computeLayout(
     return syllableWidthCache.get(text)!
   }
 
-  const headerH = estimateHeaderHeight(score)
-
-  // voiceLabelWidth column + bar-number box at start of each row
-  const labelColWidth = displaySettings.voiceLabelWidth + BAR_NUMBER_BOX_WIDTH
-  const maxRowWidth = canvasWidth - displaySettings.margins.left - displaySettings.margins.right - labelColWidth
-
-  // ── Phase 1: compute per-measure tick slots and widths ─────────────────
-
-  interface PrelimMeasure {
-    measureIndex: number
-    width: number
-    tickSlots: TickSlot[]
-    division: number
-    // noteId → { tickOffset, voice }  — for Phase 4
-    noteTickMap: Map<string, { tickOffset: number; voice: number; partId: string }>
-  }
-
-  const prelimMeasures: PrelimMeasure[] = []
+  const result: PrelimMeasure[] = []
 
   for (let mi = 0; mi < numMeasures; mi++) {
     // All notes from all visible parts at this measure index
@@ -261,7 +278,6 @@ export function computeLayout(
       const m = part.measures[mi]
       if (m) allNotes.push(...m.notes)
     }
-
     const division = computeDivision(allNotes)
 
     // Compute tick offsets per part per voice
@@ -269,7 +285,6 @@ export function computeLayout(
     for (const part of visibleParts) {
       const m = part.measures[mi]
       if (!m) continue
-      // Group by voice
       const byVoice = new Map<number, Note[]>()
       for (const note of m.notes) {
         if (!byVoice.has(note.voice)) byVoice.set(note.voice, [])
@@ -339,29 +354,32 @@ export function computeLayout(
       relX += slotW
     }
 
-    const measureW = relX + MEASURE_RIGHT_PAD  // total content width
-
-    prelimMeasures.push({
+    result.push({
       measureIndex: mi,
-      width: measureW,
+      width: relX + MEASURE_RIGHT_PAD,
       tickSlots,
       division,
       noteTickMap,
     })
   }
 
-  // ── Phase 2: pack measures into rows ────────────────────────────────────
+  return result
+}
 
-  interface RowGroup {
-    measures: PrelimMeasure[]
-  }
+// ── Phase 2: pack measures into rows ────────────────────────────────────────
+
+function packMeasuresIntoRows(
+  prelimMeasures: PrelimMeasure[],
+  lineBreaks: number[],
+  measuresPerRow: number,
+  maxRowWidth: number,
+): RowGroup[] {
   const rowGroups: RowGroup[] = []
   let currentGroup: PrelimMeasure[] = []
   let currentGroupWidth = 0
+  const lineBreakSet = new Set(lineBreaks)
 
-  const lineBreakSet = new Set(score.lineBreaks)
-
-  for (let mi = 0; mi < numMeasures; mi++) {
+  for (let mi = 0; mi < prelimMeasures.length; mi++) {
     const pm = prelimMeasures[mi]
 
     // Forced line break
@@ -372,7 +390,7 @@ export function computeLayout(
     }
 
     // (a) Hard cap: before appending
-    if (currentGroup.length === score.measuresPerRow) {
+    if (currentGroup.length === measuresPerRow) {
       rowGroups.push({ measures: currentGroup })
       currentGroup = []
       currentGroupWidth = 0
@@ -393,7 +411,277 @@ export function computeLayout(
   }
   if (currentGroup.length > 0) rowGroups.push({ measures: currentGroup })
 
-  // ── Phase 3: compute row y positions and absolute measure x ─────────────
+  return rowGroups
+}
+
+// ── Phase 3a: annotation band metrics ───────────────────────────────────────
+
+function computeAnnotationBandMetrics(
+  annotations: Annotation[],
+  groupMeasureIdxs: Set<number>,
+  fontSize: number,
+): AnnotationBandMetrics {
+  const annFontSize = fontSize * ANNOTATION_FONT_SCALE
+  const bandH = annFontSize + ANNOTATION_BAND_BOTTOM_GAP
+  const ascent = annFontSize
+  // Must match STACK_STEP in annotation-renderer.tsx
+  const stackStepH = annFontSize + 2
+
+  // Per-part max stack depth
+  const partDepths: Record<string, number> = {}
+  {
+    const groupCount = new Map<string, number>()
+    for (const a of annotations) {
+      if (!groupMeasureIdxs.has(a.measureIndex) || a.partId === null) continue
+      const key = `${a.partId}:${a.measureIndex}:${a.noteId ?? ""}`
+      groupCount.set(key, (groupCount.get(key) ?? 0) + 1)
+    }
+    for (const [key, count] of groupCount) {
+      const pid = key.slice(0, key.indexOf(":"))
+      partDepths[pid] = Math.max(partDepths[pid] ?? 0, count)
+    }
+  }
+
+  // System-band (partId:null) max stack depth
+  let sysMaxDepth = 0
+  {
+    const groupCount = new Map<string, number>()
+    for (const a of annotations) {
+      if (!groupMeasureIdxs.has(a.measureIndex) || a.partId !== null) continue
+      const key = `${a.measureIndex}:${a.noteId ?? ""}`
+      groupCount.set(key, (groupCount.get(key) ?? 0) + 1)
+    }
+    for (const [, count] of groupCount) {
+      sysMaxDepth = Math.max(sysMaxDepth, count)
+    }
+  }
+
+  const sysAnnotationBandH = sysMaxDepth === 0
+    ? 0
+    : bandH + (sysMaxDepth - 1) * stackStepH
+
+  return { partDepths, sysMaxDepth, sysAnnotationBandH, bandH, ascent, stackStepH }
+}
+
+// Effective annotation band height for a single part (0 when no annotations in row).
+function resolvePartAnnotationBandH(
+  partDepths: Record<string, number>,
+  partId: string,
+  bandH: number,
+  stackStepH: number,
+): number {
+  const depth = partDepths[partId] ?? 0
+  return depth === 0 ? 0 : bandH + (depth - 1) * stackStepH
+}
+
+// ── Phase 3b: per-part height budgets ───────────────────────────────────────
+
+function computePartHeightBudgets(
+  group: RowGroup,
+  visibleParts: Part[],
+  partOrder: string[],
+  annMetrics: AnnotationBandMetrics,
+  displaySettings: Score["displaySettings"],
+): PartHeightBudgets {
+  const { partDepths, sysAnnotationBandH, bandH, stackStepH } = annMetrics
+  const fontSize = displaySettings.fontSize
+
+  const maxAbove: Record<string, number> = {}
+  const maxBelow: Record<string, number> = {}
+  let firstPartNaturalAbove = numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
+
+  for (const part of visibleParts) {
+    let aboveH = numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
+    let belowH = (fontSize - numeralCapH(fontSize)) + NOTE_BOTTOM_CLEARANCE
+    for (const pm of group.measures) {
+      const m = part.measures[pm.measureIndex]
+      if (!m) continue
+      for (const note of m.notes) {
+        aboveH = Math.max(aboveH, noteAboveBaselineH(note, fontSize))
+        belowH = Math.max(belowH, noteBelowBaselineH(note, fontSize))
+      }
+    }
+    // First part: reserve space so the bar number box sits above note visual content.
+    // When the first part has annotations, the annotation band must sit entirely BELOW
+    // barNumberBoxBottom (not inside the box), so we compute minAboveForBox to push the
+    // note baseline far enough that barNumberBoxBottom + bandH + gap + noteAbove fits.
+    if (part.id === partOrder[0]) {
+      firstPartNaturalAbove = aboveH
+      const barNumBoxBottom = fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA + BAR_NUMBER_BOX_TOP_MARGIN
+      const firstPartBandH = resolvePartAnnotationBandH(partDepths, part.id, bandH, stackStepH)
+      const minAboveForBox = firstPartBandH > 0
+        // System band sits below box; part band sits below system band
+        ? barNumBoxBottom + sysAnnotationBandH + PART_ANNOTATION_TOP_GAP + firstPartNaturalAbove
+        : barNumBoxBottom + sysAnnotationBandH + numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
+      aboveH = Math.max(aboveH, minAboveForBox)
+    }
+    maxAbove[part.id] = aboveH
+    maxBelow[part.id] = belowH
+  }
+
+  return { maxAbove, maxBelow, firstPartNaturalAbove }
+}
+
+// ── Phase 3c: row-level positions ───────────────────────────────────────────
+
+function computeRowPositions(
+  group: RowGroup,
+  visibleParts: Part[],
+  partOrder: string[],
+  heights: PartHeightBudgets,
+  annMetrics: AnnotationBandMetrics,
+  displaySettings: Score["displaySettings"],
+  rowY: number,
+): RowPositions {
+  const { maxAbove, maxBelow, firstPartNaturalAbove } = heights
+  const { partDepths, sysMaxDepth, sysAnnotationBandH, bandH, ascent, stackStepH } = annMetrics
+  const fontSize = displaySettings.fontSize
+  const firstPartId = partOrder[0]
+
+  const barNumberBoxBottom = rowY + BAR_NUMBER_BOX_TOP_MARGIN + fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA
+  // System annotation band sits immediately below barNumberBoxBottom; systemAnnotationTop is
+  // the topmost annotation's baseline (= barNumberBoxBottom + annotationAscent).
+  const systemAnnotationTop: number | null = sysMaxDepth > 0
+    ? barNumberBoxBottom + ascent
+    : null
+
+  const partTops: Record<string, number> = {}
+  const partBaselines: Record<string, number> = {}
+  const partLyricTops: Record<string, number> = {}
+  const partAnnotationTops: Record<string, number> = {}
+  let partY = rowY
+  let barlineTop = rowY
+
+  // Position each part: partTop → [box row] → [sys band] → [part band] → baseline → content → lyric band
+  for (const part of visibleParts) {
+    const aboveBand = resolvePartAnnotationBandH(partDepths, part.id, bandH, stackStepH)
+    const isFirst = part.id === firstPartId
+    // Extra padding folded into the first part's maxAbove for the bar-number box.
+    const boxPad = isFirst ? maxAbove[part.id] - firstPartNaturalAbove : 0
+
+    partTops[part.id] = partY
+    if (aboveBand > 0) {
+      // Annotation baseline of the first (topmost) stacked annotation.
+      partAnnotationTops[part.id] = partY + boxPad + ascent
+    }
+    // The band pushes the note baseline (and everything below) down by aboveBand.
+    partBaselines[part.id] = partY + maxAbove[part.id] + aboveBand
+    if (isFirst) {
+      // Barlines start below the box row + the first part's annotation band.
+      barlineTop = partY + boxPad + aboveBand
+    }
+
+    const contentBottom = partBaselines[part.id] + maxBelow[part.id]
+    // Reserve a lyric band directly under this part's notes (M4 per-part bands).
+    const verseCount = part.lyricLines.length
+    let lyricBandH = 0
+    if (verseCount > 0) {
+      const hasLyricsInRow = part.lyricLines.some((lyricLine) =>
+        group.measures.some((pm) => {
+          const m = part.measures[pm.measureIndex]
+          if (!m) return false
+          return m.notes.some((note) => {
+            const syl = lyricLine.syllables[note.id]
+            return syl != null && (syl.text !== "" || !!syl.connector)
+          })
+        })
+      )
+      if (hasLyricsInRow) {
+        partLyricTops[part.id] = contentBottom + LYRIC_FIRST_BASELINE_GAP
+        lyricBandH = LYRIC_FIRST_BASELINE_GAP + (verseCount - 1) * LYRIC_LINE_H + LYRIC_BAND_BOTTOM_PAD
+      }
+    }
+    partY = contentBottom + lyricBandH + displaySettings.lineSpacing
+  }
+
+  return {
+    partTops,
+    partBaselines,
+    partLyricTops,
+    partAnnotationTops,
+    barlineTop,
+    barNumberBoxBottom,
+    systemAnnotationTop,
+    rowContentBottom: partY - displaySettings.lineSpacing,  // drop the last inter-part gap
+  }
+}
+
+// ── Phase 4: build MeasureLayout with absolute coordinates ──────────────────
+
+function buildMeasureLayout(
+  pm: PrelimMeasure,
+  visibleParts: Part[],
+  partBaselines: Record<string, number>,
+  measureX: number,
+  displaySettings: Score["displaySettings"],
+): MeasureLayout {
+  const noteLayouts: Record<string, NoteLayout> = {}
+
+  // Build a map from tickOffset to slot
+  const slotByTick = new Map<number, TickSlot>()
+  for (const slot of pm.tickSlots) slotByTick.set(slot.tickOffset, slot)
+
+  // For each visible part, for each note, compute NoteLayout
+  for (const part of visibleParts) {
+    const m = part.measures[pm.measureIndex]
+    if (!m) continue
+    // noteBaselineY = the part's numeral baseline (includes any annotation band shift)
+    const noteBaselineY = partBaselines[part.id]
+
+    for (const note of m.notes) {
+      const info = pm.noteTickMap.get(note.id)
+      if (!info) continue
+
+      // Only voice-1 notes have slots; voice-2+ notes piggyback on the same slot
+      const slot = slotByTick.get(info.tickOffset)
+      if (!slot) continue
+      const absSlotX = measureX + slot.x
+      const absNoteX = absSlotX + slot.width / 2
+
+      noteLayouts[note.id] = {
+        noteId: note.id,
+        tickOffset: info.tickOffset,
+        x: absNoteX,
+        y: noteBaselineY,
+        topY: noteVisualTopY(noteBaselineY, note.octave ?? 0, displaySettings.fontSize),
+        slotX: absSlotX,
+        slotWidth: slot.width,
+        partId: part.id,
+        measureIndex: pm.measureIndex,
+        voice: note.voice,
+        overlineCount: OVERLINE_COUNT[note.duration],
+      }
+    }
+  }
+
+  return {
+    measureIndex: pm.measureIndex,
+    x: measureX,
+    width: pm.width,
+    tickSlots: pm.tickSlots,
+    noteLayouts,
+    division: pm.division,
+  }
+}
+
+// ── computeLayout ────────────────────────────────────────────────────────────
+
+export function computeLayout(
+  score: Score,
+  canvasWidth: number,
+  measureText: MeasureTextFn = defaultMeasureText,
+): LayoutPlan {
+  const { displaySettings } = score
+  const visibleParts = score.parts.filter((p) => p.visible)
+  const partOrder = visibleParts.map((p) => p.id)
+  const numMeasures = score.parts[0]?.measures.length ?? 0
+
+  const headerH = estimateHeaderHeight(score)
+  const labelColWidth = displaySettings.voiceLabelWidth + BAR_NUMBER_BOX_WIDTH
+  const maxRowWidth = canvasWidth - displaySettings.margins.left - displaySettings.margins.right - labelColWidth
+
+  const prelimMeasures = buildPrelimMeasures(visibleParts, numMeasures, displaySettings, measureText)
+  const rowGroups = packMeasuresIntoRows(prelimMeasures, score.lineBreaks, score.measuresPerRow, maxRowWidth)
 
   const rows: RowLayout[] = []
   let rowY = headerH + displaySettings.margins.top
@@ -401,211 +689,19 @@ export function computeLayout(
   for (let ri = 0; ri < rowGroups.length; ri++) {
     const group = rowGroups[ri]
     const contentX = displaySettings.margins.left + labelColWidth
-
-    // groupMeasureIdxs is needed both by the maxAbove calc (annotation gap) and the annotation band calc below.
     const groupMeasureIdxs = new Set(group.measures.map((pm) => pm.measureIndex))
 
-    // ── Annotation band sizing — computed before maxAbove so annBandH is available ────
-    // Per-part bands sit above each part's notes and reserve height for all
-    // co-located annotations (stacking bottom-up). The system band co-inhabits
-    // the bar-number box row (no extra height reserved). The annotation cursor
-    // reserves NO space (drawn on the fly).
-    const annFontSize = displaySettings.fontSize * ANNOTATION_FONT_SCALE
-    const annotationBandH = annFontSize + ANNOTATION_BAND_BOTTOM_GAP
-    const annotationAscent = annFontSize   // baseline offset from the band top
-    // Must match STACK_STEP in annotation-renderer.tsx
-    const annStackStepH = annFontSize + 2
+    const annMetrics = computeAnnotationBandMetrics(score.annotations, groupMeasureIdxs, displaySettings.fontSize)
+    const heights = computePartHeightBudgets(group, visibleParts, partOrder, annMetrics, displaySettings)
+    const positions = computeRowPositions(group, visibleParts, partOrder, heights, annMetrics, displaySettings, rowY)
 
-    // Compute per-part max annotation stack depth for this row.
-    // Multiple annotations at the same (partId, measureIndex, noteId) stack vertically,
-    // so the band height must expand to fit all of them.
-    const partAnnStackDepth: Record<string, number> = {}
-    {
-      const groupCount = new Map<string, number>()
-      for (const a of score.annotations) {
-        if (!groupMeasureIdxs.has(a.measureIndex) || a.partId === null) continue
-        const key = `${a.partId}:${a.measureIndex}:${a.noteId ?? ""}`
-        groupCount.set(key, (groupCount.get(key) ?? 0) + 1)
-      }
-      for (const [key, count] of groupCount) {
-        const pid = key.slice(0, key.indexOf(":"))
-        partAnnStackDepth[pid] = Math.max(partAnnStackDepth[pid] ?? 0, count)
-      }
-    }
-
-    // Band height for a part: base band + extra rows for co-located stacks.
-    const annotationBandHeight = (partId: string): number => {
-      const depth = partAnnStackDepth[partId] ?? 0
-      if (depth === 0) return 0
-      return annotationBandH + (depth - 1) * annStackStepH
-    }
-
-    // System annotation max stack depth for this row (mirrors partAnnStackDepth for partId:null annotations).
-    let sysAnnMaxDepth = 0
-    {
-      const groupCount = new Map<string, number>()
-      for (const a of score.annotations) {
-        if (!groupMeasureIdxs.has(a.measureIndex) || a.partId !== null) continue
-        const key = `${a.measureIndex}:${a.noteId ?? ""}`
-        groupCount.set(key, (groupCount.get(key) ?? 0) + 1)
-      }
-      for (const [, count] of groupCount) {
-        sysAnnMaxDepth = Math.max(sysAnnMaxDepth, count)
-      }
-    }
-    const sysAnnotationBandH = sysAnnMaxDepth === 0
-      ? 0
-      : annotationBandH + (sysAnnMaxDepth - 1) * annStackStepH
-
-    // Compute max above/below-baseline heights per part for this row.
-    // The tallest note in a part (across all measures) drives that part's allocated space.
-    const maxAbove: Record<string, number> = {}
-    const maxBelow: Record<string, number> = {}
-    let firstPartNaturalAbove = numeralCapH(displaySettings.fontSize) + NOTE_TOP_CLEARANCE
-    for (const part of visibleParts) {
-      let aboveH = numeralCapH(displaySettings.fontSize) + NOTE_TOP_CLEARANCE
-      let belowH = (displaySettings.fontSize - numeralCapH(displaySettings.fontSize)) + NOTE_BOTTOM_CLEARANCE
-      for (const pm of group.measures) {
-        const m = part.measures[pm.measureIndex]
-        if (!m) continue
-        for (const note of m.notes) {
-          aboveH = Math.max(aboveH, noteAboveBaselineH(note, displaySettings.fontSize))
-          belowH = Math.max(belowH, noteBelowBaselineH(note, displaySettings.fontSize))
-        }
-      }
-      // First part: reserve space so the bar number box sits above note visual content.
-      // When the first part has annotations, the annotation band must sit entirely BELOW
-      // barNumberBoxBottom (not inside the box), so we compute minAboveForBox to push the
-      // note baseline far enough that barNumberBoxBottom + bandH + gap + noteAbove fits.
-      if (part.id === partOrder[0]) {
-        firstPartNaturalAbove = aboveH
-        const barNumBoxBottom = displaySettings.fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA + BAR_NUMBER_BOX_TOP_MARGIN
-        const firstPartBandH = annotationBandHeight(part.id)
-        const minAboveForBox = firstPartBandH > 0
-          // System band sits below box; part band sits below system band
-          ? barNumBoxBottom + sysAnnotationBandH + PART_ANNOTATION_TOP_GAP + firstPartNaturalAbove
-          : barNumBoxBottom + sysAnnotationBandH + numeralCapH(displaySettings.fontSize) + NOTE_TOP_CLEARANCE
-        aboveH = Math.max(aboveH, minAboveForBox)
-      }
-      maxAbove[part.id] = aboveH
-      maxBelow[part.id] = belowH
-    }
-
-    // Position each part: partTop → [box row] → [sys band] → [part band] → baseline → content → lyric band
-    const partTops: Record<string, number> = {}
-    const partBaselines: Record<string, number> = {}
-    const partLyricTops: Record<string, number> = {}
-    const partAnnotationTops: Record<string, number> = {}
-    const firstPartId = partOrder[0]
-
-    // The bar-number box spans [rowY + TOP_MARGIN, barNumberBoxBottom].
-    // Key-change labels are placed just below this bottom edge.
-    const barNumberBoxBottom = rowY + BAR_NUMBER_BOX_TOP_MARGIN + displaySettings.fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA
-    // System annotation band sits immediately below barNumberBoxBottom; systemAnnotationTop is
-    // the topmost annotation's baseline (= barNumberBoxBottom + annotationAscent).
-    const systemAnnotationTop: number | null = sysAnnMaxDepth > 0
-      ? barNumberBoxBottom + annotationAscent
-      : null
-    let partY = rowY
-
-    let barlineTop = rowY
-    for (const part of visibleParts) {
-      const aboveBand = annotationBandHeight(part.id)
-      const isFirst = part.id === firstPartId
-      // Extra padding folded into the first part's maxAbove for the bar-number box.
-      const boxPad = isFirst ? maxAbove[part.id] - firstPartNaturalAbove : 0
-
-      partTops[part.id] = partY
-      if (aboveBand > 0) {
-        // Annotation baseline of the first (topmost) stacked annotation.
-        partAnnotationTops[part.id] = partY + boxPad + annotationAscent
-      }
-      // The band pushes the note baseline (and everything below) down by aboveBand.
-      partBaselines[part.id] = partY + maxAbove[part.id] + aboveBand
-      if (isFirst) {
-        // Barlines start below the box row + the first part's annotation band.
-        barlineTop = partY + boxPad + aboveBand
-      }
-
-      const contentBottom = partBaselines[part.id] + maxBelow[part.id]
-      // Reserve a lyric band directly under this part's notes (M4 per-part bands).
-      const verseCount = part.lyricLines.length
-      let lyricBandH = 0
-      if (verseCount > 0) {
-        const hasLyricsInRow = part.lyricLines.some((lyricLine) =>
-          group.measures.some((pm) => {
-            const m = part.measures[pm.measureIndex]
-            if (!m) return false
-            return m.notes.some((note) => {
-              const syl = lyricLine.syllables[note.id]
-              return syl != null && (syl.text !== "" || !!syl.connector)
-            })
-          })
-        )
-        if (hasLyricsInRow) {
-          partLyricTops[part.id] = contentBottom + LYRIC_FIRST_BASELINE_GAP
-          lyricBandH = LYRIC_FIRST_BASELINE_GAP + (verseCount - 1) * LYRIC_LINE_H + LYRIC_BAND_BOTTOM_PAD
-        }
-      }
-      partY = contentBottom + lyricBandH + displaySettings.lineSpacing
-    }
-    const rowContentBottom = partY - displaySettings.lineSpacing  // drop the last inter-part gap
-
-    // Per-part lyric bands are already folded into rowContentBottom above.
+    const { rowContentBottom, partBaselines } = positions
     const thisRowH = rowContentBottom - rowY + LYRIC_BOTTOM_PAD
 
-    // Build MeasureLayouts with absolute x and note positions
     const measureLayouts: MeasureLayout[] = []
     let measureX = contentX
-
     for (const pm of group.measures) {
-      const noteLayouts: Record<string, NoteLayout> = {}
-
-      // Build a map from tickOffset to slot
-      const slotByTick = new Map<number, TickSlot>()
-      for (const slot of pm.tickSlots) slotByTick.set(slot.tickOffset, slot)
-
-      // For each visible part, for each note, compute NoteLayout
-      for (const part of visibleParts) {
-        const m = part.measures[pm.measureIndex]
-        if (!m) continue
-        // noteBaselineY = the part's numeral baseline (includes any annotation band shift)
-        const noteBaselineY = partBaselines[part.id]
-
-        for (const note of m.notes) {
-          const info = pm.noteTickMap.get(note.id)
-          if (!info) continue
-
-          // Only voice-1 notes have slots; voice-2+ notes piggyback on the same slot
-          const slot = slotByTick.get(info.tickOffset)
-          if (!slot) continue
-          const absSlotX = measureX + slot.x
-          const absNoteX = absSlotX + slot.width / 2
-
-          noteLayouts[note.id] = {
-            noteId: note.id,
-            tickOffset: info.tickOffset,
-            x: absNoteX,
-            y: noteBaselineY,
-            topY: noteVisualTopY(noteBaselineY, note.octave ?? 0, displaySettings.fontSize),
-            slotX: absSlotX,
-            slotWidth: slot.width,
-            partId: part.id,
-            measureIndex: pm.measureIndex,
-            voice: note.voice,
-            overlineCount: OVERLINE_COUNT[note.duration],
-          }
-        }
-      }
-
-      measureLayouts.push({
-        measureIndex: pm.measureIndex,
-        x: measureX,
-        width: pm.width,
-        tickSlots: pm.tickSlots,
-        noteLayouts,
-        division: pm.division,
-      })
+      measureLayouts.push(buildMeasureLayout(pm, visibleParts, partBaselines, measureX, displaySettings))
       measureX += pm.width
     }
 
@@ -614,13 +710,13 @@ export function computeLayout(
       y: rowY,
       height: thisRowH,
       measures: measureLayouts,
-      partTops,
-      partBaselines,
-      partLyricTops,
-      partAnnotationTops,
-      systemAnnotationTop,
-      barlineTop,
-      barNumberBoxBottom,
+      partTops: positions.partTops,
+      partBaselines: positions.partBaselines,
+      partLyricTops: positions.partLyricTops,
+      partAnnotationTops: positions.partAnnotationTops,
+      systemAnnotationTop: positions.systemAnnotationTop,
+      barlineTop: positions.barlineTop,
+      barNumberBoxBottom: positions.barNumberBoxBottom,
       contentX,
       rowContentBottom,
     })
@@ -630,13 +726,7 @@ export function computeLayout(
 
   const canvasHeight = rowY + displaySettings.margins.bottom
 
-  return {
-    rows,
-    canvasWidth,
-    canvasHeight,
-    partOrder,
-    headerHeight: headerH,
-  }
+  return { rows, canvasWidth, canvasHeight, partOrder, headerHeight: headerH }
 }
 
 // ── assertTickAlignment ──────────────────────────────────────────────────────
