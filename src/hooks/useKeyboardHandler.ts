@@ -239,6 +239,29 @@ export function useKeyboardHandler(store: StoreSlice) {
         return
       }
 
+      // ── Mode transitions ──────────────────────────────────────────────────
+      if ((e.key === "Enter" && !e.ctrlKey && !e.shiftKey) ||
+        (e.key === "i" && !e.ctrlKey && mode === "select")) {
+        e.preventDefault()
+        if (cursorPosition === null) {
+          const activePart = score.parts.find((p) => p.visible) ?? score.parts[0]
+          if (activePart) {
+            setEditorState({
+              mode: "input",
+              cursorPosition: { partId: activePart.id, measureIndex: 0, noteIndex: 0 },
+            })
+          }
+        } else {
+          setEditorState({ mode: "input" })
+        }
+        return
+      }
+      if (e.key === "Escape") {
+        e.preventDefault()
+        setEditorState({ mode: "select" })
+        return
+      }
+
       // ── M7 reserved — consume without acting ──────────────────────────────
       if (e.ctrlKey && (e.key === "c" || e.key === "v" || e.key === "x" || e.key === "a" || e.key === "d")) {
         e.preventDefault()
@@ -294,44 +317,6 @@ export function useKeyboardHandler(store: StoreSlice) {
       if (e.key === "?" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
         setUiState({ shortcutsModalOpen: true })
-        return
-      }
-
-      // ── Mode transitions ──────────────────────────────────────────────────
-      if (e.key === "Enter" && !e.ctrlKey && !e.shiftKey) {
-        e.preventDefault()
-        // If no cursor yet, place it at first note of first measure of active part
-        if (cursorPosition === null) {
-          const activePart = score.parts.find((p) => p.visible) ?? score.parts[0]
-          if (activePart) {
-            setEditorState({
-              mode: "input",
-              cursorPosition: { partId: activePart.id, measureIndex: 0, noteIndex: 0 },
-            })
-          }
-        } else {
-          setEditorState({ mode: "input" })
-        }
-        return
-      }
-      if (e.key === "i" && !e.ctrlKey && mode === "select") {
-        e.preventDefault()
-        if (cursorPosition === null) {
-          const activePart = score.parts.find((p) => p.visible) ?? score.parts[0]
-          if (activePart) {
-            setEditorState({
-              mode: "input",
-              cursorPosition: { partId: activePart.id, measureIndex: 0, noteIndex: 0 },
-            })
-          }
-        } else {
-          setEditorState({ mode: "input" })
-        }
-        return
-      }
-      if (e.key === "Escape") {
-        e.preventDefault()
-        setEditorState({ mode: "select" })
         return
       }
 
