@@ -1,0 +1,143 @@
+# annotation-input Specification
+
+## Purpose
+TBD - created by archiving change m5-dynamics-annotations. Update Purpose after archive.
+## Requirements
+### Requirement: Annotation mode entry and exit
+
+The editor SHALL provide a dedicated `annotation` editor mode for keyboard-first creation and
+editing of dynamics and text annotations. Pressing `Ctrl+Alt+K` SHALL enter `annotation` mode.
+Entry SHALL be contextual: the annotation cursor begins at the slot under the current note
+cursor (`cursorPosition`) in the active part's annotation band, NOT at the start of the score.
+If there is no current cursor, the annotation cursor SHALL begin at the first slot of the active
+part in the first row.
+
+Pressing `Enter` or `Escape` SHALL exit `annotation` mode and return to `select` mode. On exit,
+any annotation being edited SHALL be committed (no draft is discarded).
+
+#### Scenario: Enter annotation mode at the current cursor
+
+- **WHEN** the editor is in `select` or `input` mode with the cursor on a note in the Soprano part and the user presses `Ctrl+Alt+K`
+- **THEN** `editorState.mode` becomes `"annotation"` and the annotation cursor is positioned at the slot under that note in the Soprano annotation band
+
+#### Scenario: Exit annotation mode
+
+- **WHEN** the editor is in `annotation` mode and the user presses `Enter` or `Escape`
+- **THEN** `editorState.mode` becomes `"select"`
+
+### Requirement: Annotation cursor band navigation
+
+In `annotation` mode the cursor SHALL navigate between annotation slots and bands:
+
+- `←` / `→` SHALL move the annotation cursor to the previous / next slot within the current band, following the same ordered slot sequence used for note/lyric navigation (including rests).
+- `↑` / `↓` SHALL move the cursor between bands: the full-width **system band** (which sets `partId: null`) and each visible part's **per-part band** (which sets that part's `partId`).
+
+The band the cursor occupies SHALL determine the `partId` written on any annotation created at that
+position. There SHALL be no separate "span all parts" toggle — moving into the system band IS the
+mechanism for creating `partId: null` annotations.
+
+The annotation cursor SHALL be positioned on the fly (computed each render): the system-band cursor
+at the row top, a part-band cursor just above that part's note content. It SHALL NOT reserve any
+vertical space — entering or exiting `annotation` mode SHALL NOT reflow the score or change
+pagination (vertical space is reserved only when a real annotation exists; see the score-renderer
+layout requirement). Because the empty system band and the empty top-part band share the same y,
+the cursor SHALL make its current target unambiguous (see the annotation-renderer cursor
+requirement: full-width form + `ALL` label for the system band; localized caret + part label for a
+part band), so the user can always tell which `partId` will be written.
+
+#### Scenario: Horizontal navigation moves between slots
+
+- **WHEN** the annotation cursor is on the first slot of a measure and the user presses `→`
+- **THEN** the cursor advances to the next slot in that band
+
+#### Scenario: Vertical navigation moves into the system band
+
+- **WHEN** the annotation cursor is in the Soprano per-part band and the user presses `↑` to reach the system band
+- **THEN** annotations created at the cursor are stored with `partId: null`
+
+#### Scenario: Per-part band sets the part id
+
+- **WHEN** the annotation cursor is in the Alto per-part band and the user creates an annotation
+- **THEN** the annotation is stored with `partId` equal to the Alto part's id
+
+#### Scenario: Entering annotation mode does not reflow the score
+
+- **WHEN** the user enters `annotation` mode in a row whose top part has no annotations yet
+- **THEN** no vertical space is reserved for the empty bands and the row positions (and pagination) are identical to before entering the mode
+
+#### Scenario: Cursor target is unambiguous when system and top-part bands overlap
+
+- **WHEN** the top part has no annotations and the user toggles the cursor between the system band and the top part's band with `↑` / `↓`
+- **THEN** the cursor's form and label change (full-width `ALL` vs localized part caret) even though its y is unchanged, so the target `partId` is always clear
+
+### Requirement: Dynamic placement via palette
+
+The system SHALL let the user place a dynamic while in `annotation` mode by selecting a value from
+the toolbar palette (`pp`, `p`, `mp`, `mf`, `f`, `ff`, `sfz`). Selecting a value SHALL create a
+`dynamic` annotation at the cursor slot, anchored by the slot's `measureIndex` and `noteId`, with
+`partId` derived from the current band. If a `dynamic` annotation already exists at that slot for
+that `partId`, selecting a palette value SHALL replace its `value` rather than create a duplicate.
+
+#### Scenario: Place a dynamic at the cursor
+
+- **WHEN** the annotation cursor is on a note slot in the Soprano band and the user clicks `mf` in the dynamics palette
+- **THEN** `score.annotations` gains `{ type: "dynamic", value: "mf", partId: <soprano>, measureIndex, noteId }`
+
+#### Scenario: Replacing an existing dynamic
+
+- **WHEN** a `p` dynamic already exists at the cursor slot and the user selects `f`
+- **THEN** the existing annotation's `value` becomes `"f"` and no second dynamic annotation is created at that slot
+
+### Requirement: Text annotation creation and editing
+
+While in `annotation` mode, the user SHALL be able to create and edit `text`, `modulationCue`,
+and `tempoChange` annotations. The value SHALL be entered in the right panel's `annotation`
+context (a text field plus presets `cresc.`, `decresc.`, `a tempo`, `rit.`, `unis.`, `div.`), with
+an italic toggle bound to `Annotation.italic`. The annotation is anchored at the cursor slot with
+`partId` derived from the current band. A `tempoChange` annotation stores the bare tempo text in
+`value` (e.g. `"120"`); the `♩=` prefix is added by the renderer, not stored.
+
+#### Scenario: Create a text annotation from a preset
+
+- **WHEN** the annotation cursor is in the system band and the user selects the `rit.` preset in the right panel
+- **THEN** `score.annotations` gains `{ type: "text", value: "rit.", partId: null, measureIndex, noteId }`
+
+#### Scenario: Edit an annotation's value and italic
+
+- **WHEN** a selected `text` annotation's value is changed to `cresc.` and italic is toggled on
+- **THEN** the annotation's `value` becomes `"cresc."` and `italic` becomes `true`
+
+#### Scenario: tempoChange stores bare text
+
+- **WHEN** the user enters `120` for a `tempoChange` annotation
+- **THEN** `score.annotations` stores `value: "120"` (without the `♩=` prefix)
+
+### Requirement: Annotation selection and deletion
+
+The currently selected annotation SHALL be tracked in `editorState.selectedAnnotationId`. In
+`annotation` mode, navigating onto a slot that has an annotation SHALL select it. Pressing
+`Delete` or `Backspace` SHALL remove the selected annotation from `score.annotations`.
+
+#### Scenario: Delete the selected annotation
+
+- **WHEN** an annotation is selected and the user presses `Delete`
+- **THEN** that annotation is removed from `score.annotations` and `selectedAnnotationId` becomes `null`
+
+### Requirement: Key change dialog writes the measure field
+
+A key change SHALL be created or edited via a dialog opened with `Ctrl+K`. The dialog SHALL offer
+a combined key + `tonicMode` selector and SHALL write the resulting key name to
+`Measure.keyChange` of the measure at the cursor — NOT to `score.annotations`. The `Ctrl+K`
+binding SHALL call `preventDefault()` to override the browser's default behavior; the binding is
+provisional and may be rebound later.
+
+#### Scenario: Set a key change at a measure
+
+- **WHEN** the cursor is at measure index 9 and the user presses `Ctrl+K`, selects `Db`, and confirms
+- **THEN** `score.parts[*].measures[9].keyChange` is set to `"Db"` and no `keyChange` annotation is created
+
+#### Scenario: Key change is not an annotation
+
+- **WHEN** any key change is set
+- **THEN** it is stored only on `Measure.keyChange` and `score.annotations` contains no entry representing it
+

@@ -19,7 +19,7 @@ type Duration = "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtys
 // The invariant applies uniformly to Note.type values "note" | "rest" | "dot".
 type Accidental = "sharp" | "flat" | "natural"
 type ArticulationMark = "accent" | "staccato" | "fermata"
-type AnnotationType = "dynamic" | "text" | "keyChange" | "modulationCue" | "tempoChange"
+type AnnotationType = "dynamic" | "text" | "modulationCue" | "tempoChange"
 type BarlineType = "normal" | "double" | "final" | "repeatOpen" | "repeatClose"
 type DynamicValue = "pp" | "p" | "mp" | "mf" | "f" | "ff" | "sfz"
 type LayoutMode = "onePerRow"
@@ -168,8 +168,6 @@ interface UserViewState {
 #### Scenario: All fields present in a freshly constructed Score
 - **WHEN** a new Score is created programmatically
 - **THEN** it has `version: "1.0"`, `displaySettings` fully populated to defaults, and `lineBreaks: []`, `slurs: []`, `annotations: []`
-
----
 
 ### Requirement: Dot is a fully independent Note type — no "dotted note" concept in the data model
 
@@ -378,7 +376,10 @@ Slurs SHALL be stored in `Score.slurs: Slur[]`. The `Note` interface SHALL NOT h
 
 ### Requirement: Annotations stored at Score level
 
-`Score.annotations` SHALL be `Annotation[]`. No `dynamic` or `textAbove` on Note.
+`Score.annotations` SHALL be `Annotation[]`. No `dynamic` or `textAbove` on Note. The
+`AnnotationType` union SHALL be `"dynamic" | "text" | "modulationCue" | "tempoChange"`. It SHALL
+NOT include `"keyChange"`: key changes are measure-boundary events stored on `Measure.keyChange`,
+not as free-floating, note-anchored annotations.
 
 #### Scenario: Dynamic marking on a specific note
 - **WHEN** an `mf` dynamic is placed at the start of bar 5
@@ -388,7 +389,9 @@ Slurs SHALL be stored in `Score.slurs: Slur[]`. The `Note` interface SHALL NOT h
 - **WHEN** a tempo annotation `rit.` appears above all parts
 - **THEN** `Score.annotations` contains an entry with `partId: null`
 
----
+#### Scenario: Key change is not an annotation type
+- **WHEN** a key change is set at a measure
+- **THEN** it is stored on `Measure.keyChange` and `Score.annotations` contains no entry of type `keyChange` (no such `AnnotationType` value exists)
 
 ### Requirement: Line breaks stored as array on Score, not on Measure
 
@@ -442,7 +445,7 @@ A hardcoded demo score SHALL be defined in `src/model/demo-score.ts` and exporte
 - All three articulations (accent, staccato, fermata)
 - All four barline types (normal, double, final, both of repeatOpen/repeatClose)
 - At least **three** tied note pairs
-- At least one key change annotation
+- At least one key change on `Measure.keyChange` (NOT a `keyChange` annotation — that type no longer exists)
 - At least **three** text annotations (e.g., `cresc.`, `unis.`, `rit.`)
 - At least **three** dynamic annotations (e.g., `p`, `mf`, `f`)
 - At least two parts (e.g., Soprano and Alto)
@@ -484,4 +487,8 @@ A hardcoded demo score SHALL be defined in `src/model/demo-score.ts` and exporte
 #### Scenario: Demo score uses `parts` not `voices`
 - **WHEN** `DEMO_SCORE` is inspected
 - **THEN** `DEMO_SCORE.parts` exists and `DEMO_SCORE.voices` does not
+
+#### Scenario: Demo score has no key change annotation
+- **WHEN** `DEMO_SCORE.annotations` is inspected
+- **THEN** no entry has `type: "keyChange"`, and the demo's key change is present on `Measure.keyChange` instead
 
