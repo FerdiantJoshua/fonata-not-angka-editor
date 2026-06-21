@@ -532,8 +532,20 @@ export function computeLayout(
       const verseCount = part.lyricLines.length
       let lyricBandH = 0
       if (verseCount > 0) {
-        partLyricTops[part.id] = contentBottom + LYRIC_FIRST_BASELINE_GAP
-        lyricBandH = LYRIC_FIRST_BASELINE_GAP + (verseCount - 1) * LYRIC_LINE_H + LYRIC_BAND_BOTTOM_PAD
+        const hasLyricsInRow = part.lyricLines.some((lyricLine) =>
+          group.measures.some((pm) => {
+            const m = part.measures[pm.measureIndex]
+            if (!m) return false
+            return m.notes.some((note) => {
+              const syl = lyricLine.syllables[note.id]
+              return syl != null && (syl.text !== "" || !!syl.connector)
+            })
+          })
+        )
+        if (hasLyricsInRow) {
+          partLyricTops[part.id] = contentBottom + LYRIC_FIRST_BASELINE_GAP
+          lyricBandH = LYRIC_FIRST_BASELINE_GAP + (verseCount - 1) * LYRIC_LINE_H + LYRIC_BAND_BOTTOM_PAD
+        }
       }
       partY = contentBottom + lyricBandH + displaySettings.lineSpacing
     }

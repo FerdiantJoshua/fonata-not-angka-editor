@@ -161,14 +161,22 @@ export function renderLyrics(
             entries[k]!.id === cursorNoteId
           if (textOf(k) !== "" || isActiveCursor) { j = k; break }
         }
-        if (j < 0) continue
-        const ej = entries[j]!
-        if (ej.row.rowIndex !== entry.row.rowIndex) continue  // cross-row hyphen skipped
 
         const baseline = baselineOf(entry, v)
         if (baseline === null) continue
         const leftEdge = entry.nl.x + measureText(textOf(i), fontSize) / 2
-        const rightEdge = ej.nl.x - measureText(textOf(j), fontSize) / 2
+
+        const ej = j >= 0 ? entries[j]! : null
+        let rightEdge: number
+        if (j >= 0 && ej !== null && ej.row.rowIndex === entry.row.rowIndex) {
+          // Same-row next syllable: distribute hyphens between the two text edges
+          rightEdge = ej.nl.x - measureText(textOf(j), fontSize) / 2
+        } else {
+          // Cross-row or no next syllable: extend hyphens to the row's right content edge
+          const lastMeasure = entry.row.measures[entry.row.measures.length - 1]
+          rightEdge = lastMeasure.x + lastMeasure.width
+        }
+
         const gap = rightEdge - leftEdge
         if (gap <= 2) continue
 

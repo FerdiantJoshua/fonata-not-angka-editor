@@ -93,7 +93,7 @@ const shortcutGroups: ShortcutGroup[] = [
   {
     title: "Lyrics",
     shortcuts: [
-      { keys: ["Ctrl", "L"], description: "Enter lyrics mode" },
+      { keys: ["Ctrl", "Alt", "L"], description: "Enter lyrics mode" },
       { keys: ["Space"], description: "Advance to next note (in lyrics mode)" },
       { keys: ["-"], description: "Syllable break within word" },
       { keys: ["Enter"], description: "Exit lyrics mode" },

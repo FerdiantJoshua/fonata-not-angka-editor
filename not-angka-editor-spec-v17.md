@@ -349,7 +349,7 @@ To **remove** a slur: select any note within it and press `Ctrl+Shift+S` again (
 | `Ctrl+Enter` | Insert new measure after cursor |
 | `Ctrl+Backspace` | Delete current measure (confirmation if not empty) |
 | `Ctrl+Shift+Enter` | Force line break before current measure — **M7** |
-| `Ctrl+Shift+L` | Enter lyrics input mode for current note — **M4** (`Ctrl+L` is browser-reserved) |
+| `Ctrl+Alt+L` | Enter lyrics input mode for current note — **M4** (`Ctrl+L` is browser-reserved) |
 | `Escape` | Exit note input mode → selection mode |
 | `Enter` / `I` | Enter note input mode from selection mode |
 | `Space` | Play / pause — v2; in v1 the key is consumed (prevents page scroll) but does nothing |
@@ -388,11 +388,11 @@ Arc icon (`⌢`). Applies a slur to the current selection.
 
 ### 3.10 Lyrics Input
 
-Lyrics input is a dedicated **lyrics mode** (`editorState.mode === "lyrics"`), entered with `Ctrl+Shift+L`, which converts the current note cursor into a lyric cursor **at the same note** (it does not jump to the start of the part). (`Ctrl+L` alone is a browser-reserved shortcut that web pages cannot intercept — it focuses the address bar — so lyrics entry uses `Ctrl+Shift+L`.) Typing is keyboard-first **canvas keystream**: printable keystrokes build the active syllable in `editorState.lyricDraft` (held in editor state, not in `score`, so it creates no per-keystroke undo entry), committed into `Syllable.text` only on a commit-and-advance or on exit.
+Lyrics input is a dedicated **lyrics mode** (`editorState.mode === "lyrics"`), entered with `Ctrl+Alt+L`, which converts the current note cursor into a lyric cursor **at the same note** (it does not jump to the start of the part). (`Ctrl+L` alone is a browser-reserved shortcut that web pages cannot intercept — it focuses the address bar — so lyrics entry uses `Ctrl+Alt+L`.) Typing is keyboard-first **canvas keystream**: printable keystrokes build the active syllable in `editorState.lyricDraft` (held in editor state, not in `score`, so it creates no per-keystroke undo entry), committed into `Syllable.text` only on a commit-and-advance or on exit.
 
 | Key | Action |
 |---|---|
-| `Ctrl+Shift+L` | Enter lyrics mode at the current note (lazily creates verse 1 if the part has none) |
+| `Ctrl+Alt+L` | Enter lyrics mode at the current note (lazily creates verse 1 if the part has none) |
 | printable | Append character to the active syllable draft |
 | `Backspace` | Delete the last character of the draft (end-caret editing only) |
 | `Space` | Commit draft (`connector: "none"`), advance to the next slot |
@@ -1251,7 +1251,7 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 | **M1 — Data model + renderer** ✅ | TypeScript data model defined. Custom SVG renderer displaying a hardcoded score: numerals, octave dots, overlines with beam grouping, barlines, bar number boxes. Overline algorithm spec written and implemented. No interaction. |
 | **M2 — Keyboard input (single voice)** ✅ | Cursor, note input mode, pitch shortcuts (`1`–`7`, `0`), duration shortcuts (`Shift+1`–`Shift+6`, `.`, `-`), cursor navigation (`←→`, `Tab`/`Shift+Tab`, `↑↓`), octave/accidental/articulation modifiers, measure insert/delete (`Ctrl+Enter`, `Ctrl+Backspace`), undo/redo (`Ctrl+Z`/`Ctrl+Shift+Z`), localStorage auto-save. Can write a single-voice melody. |
 | **M3 — Slur, ties, articulation** ✅ | Tie arcs across barlines, slur input (selection + shortcut), slur arc renderer (Bézier). Range selection (`Shift+←`/`→`). Accent, staccato, fermata. |
-| **M4 — Lyrics** | Lyrics input mode (`Ctrl+Shift+L`, canvas keystream, commit-and-advance over every slot incl. rests), per-part lyric bands, syllables centered on noteheads, distributed hyphen connectors + melisma extend lines, multi-verse with add/remove/select in the voice panel. Automatic measure width expansion for long lyrics. Shared lyrics (S→A, T→B) deferred to M6. |
+| **M4 — Lyrics** | Lyrics input mode (`Ctrl+Alt+L`, canvas keystream, commit-and-advance over every slot incl. rests), per-part lyric bands, syllables centered on noteheads, distributed hyphen connectors + melisma extend lines, multi-verse with add/remove/select in the voice panel. Automatic measure width expansion for long lyrics. Shared lyrics (S→A, T→B) deferred to M6. |
 | **M5 — Dynamics & annotations** | Keyboard-first `annotation` mode (`Ctrl+Alt+K`): dynamic marks (toolbar palette), text annotations + modulation cues + text-only tempo change (`♩=`) via the right-panel editor, two reserved annotation bands (full-width system + per-part), annotation render pass, select + `Delete`. Key change inline labels via `Ctrl+K` dialog writing `Measure.keyChange` (not an annotation). Mouse drag-to-reposition deferred to v2. |
 | **M6 — Multi-voice (SATB)** | Voice management (up to 5 voices), Mode A layout, voice-aware cursor navigation, shared lyrics (S shares with A, T shares with B), measure duration validation. |
 | **M7 — Layout control + editing conveniences** | Manual line breaks (`Ctrl+Shift+Enter`), measures-per-row setting, multi-rest collapse/expand (manual opt-in), bar number rendering. Also: copy/paste/cut (`Ctrl+C`/`V`/`X`), selection range (`Shift+←`/`→`), select-all (`Ctrl+A`), duplicate measure (`Ctrl+D`). |

@@ -310,11 +310,11 @@ export function useKeyboardHandler(store: StoreSlice) {
         return
       }
 
-      // ── Ctrl+Shift+L — enter lyrics mode at the current cursor (M4) ────────
+      // ── Ctrl+Alt+L — enter lyrics mode at the current cursor (M4) ────────
       // Ctrl+L alone is a browser-reserved shortcut (focus the address bar) that
       // web pages cannot intercept — preventDefault is ignored for it — so lyrics
-      // entry is bound to Ctrl+Shift+L, which is not browser-reserved.
-      if (e.ctrlKey && e.shiftKey && (e.key === "L" || e.key === "l")) {
+      // entry is bound to Ctrl+Alt+L, which is not browser-reserved.
+      if (e.ctrlKey && e.altKey && (e.key === "L" || e.key === "l")) {
         e.preventDefault()
         let pos = cursorPosition
         if (!pos) {
