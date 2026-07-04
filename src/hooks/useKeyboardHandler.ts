@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import type { Duration } from "@/src/model"
+import type { Duration, ClipboardPayload } from "@/src/model"
 import {
   insertNoteAtCursor,
   insertRestAtCursor,
@@ -24,9 +24,22 @@ import {
   annotationCursorStep,
   deleteAnnotation,
   findAnnotationAtSlot,
+  resolveNoteSequence,
+  noteIdToCursorPosition,
+  normalizeSelectionForClipboard,
+  buildClipboardPayload,
+  pasteAtCursor,
+  cutSelection,
+  duplicateMeasure,
+  toggleLineBreak,
+  collapseMeasures,
+  expandMeasures,
 } from "@/src/model/mutations"
+import { setClipboard, getClipboard, readClipboardForPaste } from "@/src/model/clipboard"
+import { toast } from "@/hooks/use-toast"
 import type { EditorStore, CursorPosition } from "@/src/store/useEditorStore"
 import type { Score } from "@/src/model"
+import { COLLAPSE_REJECT_MESSAGE } from "../model/constants"
 
 type StoreSlice = Pick<EditorStore, "score" | "editorState" | "setScore" | "setEditorState" | "setUiState"> & {
   undo: () => void
@@ -310,6 +323,22 @@ export function useKeyboardHandler(store: StoreSlice) {
 
       // ── Note entry / select mode ───────────────────────────────────────────
       function handleNoteEntryModeKey(): void {
+        // If the cursor sits on a collapsed multi-rest block, any content-changing key must
+        // expand it first (its own undo step) before the edit applies (a second undo step) —
+        // per the multi-rest-collapse capability. Returns the score content-mutating handlers
+        // should use in place of the outer `score`.
+        function scoreForEdit(): Score {
+          if (cursorPosition) {
+            const part = score.parts.find((p) => p.id === cursorPosition.partId)
+            if (part?.measures[cursorPosition.measureIndex]?.collapsed) {
+              const result = expandMeasures(score, cursorPosition.measureIndex)
+              setScore(result.score)
+              return result.score
+            }
+          }
+          return score
+        }
+
         // Ctrl+Alt+L — enter lyrics mode at the current cursor (M4)
         // Ctrl+L alone is a browser-reserved shortcut (focus the address bar) that
         // web pages cannot intercept — preventDefault is ignored for it — so lyrics
@@ -366,12 +395,131 @@ export function useKeyboardHandler(store: StoreSlice) {
           return
         }
 
-        // M7 reserved — consume without acting
-        if (e.ctrlKey && (e.key === "c" || e.key === "v" || e.key === "x" || e.key === "a" || e.key === "d")) {
+        // ── Clipboard: Ctrl+C / Ctrl+X / Ctrl+V (M7) ─────────────────────────
+        function selectionOrCursorIds(): string[] | null {
+          if (editorState.selection && editorState.selection.length > 0) return editorState.selection
+          if (!cursorPosition) return null
+          const part = score.parts.find((p) => p.id === cursorPosition.partId)
+          const note = part?.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
+          return note ? [note.id] : null
+        }
+
+        if (e.ctrlKey && !e.shiftKey && e.key === "c") {
           e.preventDefault()
+          const partId = editorState.selectionAnchor?.partId ?? cursorPosition?.partId
+          const ids = selectionOrCursorIds()
+          if (partId && ids) {
+            const expanded = normalizeSelectionForClipboard(score, partId, ids)
+            const payload = buildClipboardPayload(score, partId, expanded)
+            setClipboard(payload)
+            setEditorState({ selection: expanded.length > 1 ? expanded : null })
+          }
           return
         }
-        if (e.ctrlKey && e.shiftKey && e.key === "Enter") { e.preventDefault(); return }
+        if (e.ctrlKey && !e.shiftKey && e.key === "x") {
+          e.preventDefault()
+          const partId = editorState.selectionAnchor?.partId ?? cursorPosition?.partId
+          const ids = selectionOrCursorIds()
+          if (partId && ids) {
+            const expanded = normalizeSelectionForClipboard(score, partId, ids)
+            const payload = buildClipboardPayload(score, partId, expanded)
+            setClipboard(payload)
+            const result = cutSelection(score, partId, expanded)
+            setScore(result.score)
+            setEditorState({ cursorPosition: result.newCursor, activePart: partId, selection: null, selectionAnchor: null })
+          }
+          return
+        }
+        if (e.ctrlKey && !e.shiftKey && e.key === "v") {
+          e.preventDefault()
+          if (!cursorPosition) return
+          const applyPaste = (payload: ClipboardPayload | null) => {
+            if (!payload) return
+            const result = pasteAtCursor(score, cursorPosition, payload)
+            if (result.rejected) {
+              console.warn("[paste]", result.rejectionMessage)
+              toast({ title: "Paste rejected", description: result.rejectionMessage ?? "Could not paste here.", variant: "destructive" })
+              return
+            }
+            setScore(result.score)
+            setEditorState({ cursorPosition: result.newCursor })
+          }
+          const cached = getClipboard()
+          if (cached) {
+            applyPaste(cached)
+          } else {
+            readClipboardForPaste().then(applyPaste)
+          }
+          return
+        }
+
+        // ── Select-all: Ctrl+A (M7) ──────────────────────────────────────────
+        if (e.ctrlKey && !e.shiftKey && e.key === "a") {
+          e.preventDefault()
+          if (!cursorPosition) return
+          const part = score.parts.find((p) => p.id === cursorPosition.partId)
+          const curNote = part?.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
+          const seq = resolveNoteSequence(score, cursorPosition.partId, curNote?.voice ?? 1)
+          if (seq.length === 0) return
+          const firstPos = noteIdToCursorPosition(score, cursorPosition.partId, seq[0])
+          const lastPos = noteIdToCursorPosition(score, cursorPosition.partId, seq[seq.length - 1])
+          if (firstPos && lastPos) {
+            setEditorState({ selectionAnchor: firstPos, cursorPosition: lastPos, selection: seq, activePart: cursorPosition.partId })
+          }
+          return
+        }
+
+        // ── Duplicate measure: Ctrl+D (M7) ───────────────────────────────────
+        if (e.ctrlKey && !e.shiftKey && e.key === "d") {
+          e.preventDefault()
+          if (!cursorPosition) return
+          const result = duplicateMeasure(score, cursorPosition.measureIndex)
+          setScore(result.score)
+          setEditorState({ cursorPosition: { ...result.newCursor, partId: cursorPosition.partId } })
+          return
+        }
+
+        // ── Manual line break: Ctrl+Shift+Enter (M7) ─────────────────────────
+        if (e.ctrlKey && e.shiftKey && e.key === "Enter") {
+          e.preventDefault()
+          if (cursorPosition) {
+            const result = toggleLineBreak(score, cursorPosition.measureIndex)
+            setScore(result.score)
+          }
+          return
+        }
+
+        // ── Collapse/expand multi-rest: Ctrl+Shift+M (M7) ────────────────────
+        if (e.ctrlKey && e.shiftKey && e.key === "M") {
+          e.preventDefault()
+          if (!cursorPosition) return
+          const curPart = score.parts.find((p) => p.id === cursorPosition.partId)
+          const curMeasure = curPart?.measures[cursorPosition.measureIndex]
+          if (curMeasure?.collapsed) {
+            const result = expandMeasures(score, cursorPosition.measureIndex)
+            setScore(result.score)
+            return
+          }
+          const { selection } = editorState
+          const partId = editorState.selectionAnchor?.partId ?? cursorPosition.partId
+          const part = score.parts.find((p) => p.id === partId)
+          if (part && selection && selection.length > 0) {
+            const selectionSet = new Set(selection)
+            const measureIdxs = part.measures.filter((m) => m.notes.some((n) => selectionSet.has(n.id))).map((m) => m.index)
+            if (measureIdxs.length > 0) {
+              const start = Math.min(...measureIdxs)
+              const end = Math.max(...measureIdxs)
+              const result = collapseMeasures(score, start, end - start + 1)
+              if (result.rejected) {
+                toast({ title: "Can't collapse", description: COLLAPSE_REJECT_MESSAGE[result.rejected], variant: "destructive" })
+              } else {
+                setScore(result.score)
+                setEditorState({ selection: null, selectionAnchor: null })
+              }
+            }
+          }
+          return
+        }
 
         // Ctrl+Shift+S — toggle slur on selection (task 4.5)
         if (e.ctrlKey && e.shiftKey && e.key === "S") {
@@ -502,42 +650,42 @@ export function useKeyboardHandler(store: StoreSlice) {
         // Modifier shortcuts (mode-independent, require cursor)
         if (cursorPosition) {
           // Octave: Ctrl+↑ / Ctrl+↓
-          if (e.ctrlKey && e.key === "ArrowUp") { e.preventDefault(); setScore(shiftOctaveOnNote(score, cursorPosition, 1)); return }
-          if (e.ctrlKey && e.key === "ArrowDown") { e.preventDefault(); setScore(shiftOctaveOnNote(score, cursorPosition, -1)); return }
+          if (e.ctrlKey && e.key === "ArrowUp") { e.preventDefault(); setScore(shiftOctaveOnNote(scoreForEdit(), cursorPosition, 1)); return }
+          if (e.ctrlKey && e.key === "ArrowDown") { e.preventDefault(); setScore(shiftOctaveOnNote(scoreForEdit(), cursorPosition, -1)); return }
 
           // Accidentals: Shift+S (sharp), Shift+F (flat), N (natural/remove)
-          if (e.shiftKey && e.key === "S") { e.preventDefault(); setScore(toggleAccidentalOnNote(score, cursorPosition, "sharp")); return }
-          if (e.shiftKey && e.key === "F") { e.preventDefault(); setScore(toggleAccidentalOnNote(score, cursorPosition, "flat")); return }
-          if (!e.shiftKey && !e.ctrlKey && e.key === "n") { e.preventDefault(); setScore(toggleAccidentalOnNote(score, cursorPosition, "natural")); return }
+          if (e.shiftKey && e.key === "S") { e.preventDefault(); setScore(toggleAccidentalOnNote(scoreForEdit(), cursorPosition, "sharp")); return }
+          if (e.shiftKey && e.key === "F") { e.preventDefault(); setScore(toggleAccidentalOnNote(scoreForEdit(), cursorPosition, "flat")); return }
+          if (!e.shiftKey && !e.ctrlKey && e.key === "n") { e.preventDefault(); setScore(toggleAccidentalOnNote(scoreForEdit(), cursorPosition, "natural")); return }
 
           // Accidentals: / (sharp), \ (flat) — quick toggle, no-op on rest/dot
           if (!e.ctrlKey && !e.shiftKey && e.key === "/") {
             e.preventDefault()
             const _part = score.parts.find((p) => p.id === cursorPosition.partId)
             const _note = _part?.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
-            if (_note?.type === "note") setScore(toggleAccidentalOnNote(score, cursorPosition, "sharp"))
+            if (_note?.type === "note") setScore(toggleAccidentalOnNote(scoreForEdit(), cursorPosition, "sharp"))
             return
           }
           if (!e.ctrlKey && !e.shiftKey && e.key === "\\") {
             e.preventDefault()
             const _part = score.parts.find((p) => p.id === cursorPosition.partId)
             const _note = _part?.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
-            if (_note?.type === "note") setScore(toggleAccidentalOnNote(score, cursorPosition, "flat"))
+            if (_note?.type === "note") setScore(toggleAccidentalOnNote(scoreForEdit(), cursorPosition, "flat"))
             return
           }
 
           // Articulations: Shift+A (accent), Shift+D (staccato), Shift+E (fermata)
-          if (e.shiftKey && e.key === "A") { e.preventDefault(); setScore(toggleArticulationOnNote(score, cursorPosition, "accent")); return }
-          if (e.shiftKey && e.key === "D") { e.preventDefault(); setScore(toggleArticulationOnNote(score, cursorPosition, "staccato")); return }
-          if (e.shiftKey && e.key === "E") { e.preventDefault(); setScore(toggleArticulationOnNote(score, cursorPosition, "fermata")); return }
+          if (e.shiftKey && e.key === "A") { e.preventDefault(); setScore(toggleArticulationOnNote(scoreForEdit(), cursorPosition, "accent")); return }
+          if (e.shiftKey && e.key === "D") { e.preventDefault(); setScore(toggleArticulationOnNote(scoreForEdit(), cursorPosition, "staccato")); return }
+          if (e.shiftKey && e.key === "E") { e.preventDefault(); setScore(toggleArticulationOnNote(scoreForEdit(), cursorPosition, "fermata")); return }
 
           // Tie: -
-          if (e.key === "-" && !e.ctrlKey) { e.preventDefault(); setScore(toggleTiedOnNote(score, cursorPosition)); return }
+          if (e.key === "-" && !e.ctrlKey) { e.preventDefault(); setScore(toggleTiedOnNote(scoreForEdit(), cursorPosition)); return }
 
           // Dot: .
           if (e.key === "." && !e.ctrlKey && !e.shiftKey) {
             e.preventDefault()
-            const result = insertDotAtCursor(score, cursorPosition, activeDuration)
+            const result = insertDotAtCursor(scoreForEdit(), cursorPosition, activeDuration)
             setScore(result.score)
             setEditorState({ cursorPosition: result.newCursor })
             if (result.warning) console.warn("[keyboard]", result.warning.message)
@@ -547,7 +695,7 @@ export function useKeyboardHandler(store: StoreSlice) {
           // Delete / Backspace — delete note
           if ((e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey) {
             e.preventDefault()
-            const result = deleteAtCursor(score, cursorPosition)
+            const result = deleteAtCursor(scoreForEdit(), cursorPosition)
             setScore(result.score)
             setEditorState({ cursorPosition: result.newCursor })
             return
@@ -561,7 +709,7 @@ export function useKeyboardHandler(store: StoreSlice) {
         if (degree !== undefined) {
           e.preventDefault()
           const collapsed = collapseSelection(editorState)
-          const result = insertNoteAtCursor(score, cursorPosition, {
+          const result = insertNoteAtCursor(scoreForEdit(), cursorPosition, {
             degree,
             duration: activeDuration,
             octave: activeOctaveShift,
@@ -577,7 +725,7 @@ export function useKeyboardHandler(store: StoreSlice) {
         if (e.key === "0" && !e.shiftKey && !e.ctrlKey) {
           e.preventDefault()
           const collapsed = collapseSelection(editorState)
-          const result = insertRestAtCursor(score, cursorPosition, activeDuration)
+          const result = insertRestAtCursor(scoreForEdit(), cursorPosition, activeDuration)
           setScore(result.score)
           setEditorState({ ...collapsed, cursorPosition: result.newCursor })
           if (result.warning) console.warn("[keyboard]", result.warning.message)

@@ -237,4 +237,9 @@
   [fill="var(--score-selection)"] {
     display: none !important;
   }
+
+  /* Hide screen-only editing aids (e.g. line-break markers) in print */
+  .screen-only {
+    display: none !important;
+  }
 }

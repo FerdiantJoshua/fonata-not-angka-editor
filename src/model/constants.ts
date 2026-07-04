@@ -35,3 +35,10 @@ export const BAR_NUMBER_BOX_TOP_MARGIN = 2     // px — gap from row top to bar
 
 // Score font — CSS variable so it can be swapped during development
 export const SCORE_FONT = "'EB Garamond', 'Libre Baskerville', 'Cambria', serif"
+
+// Toast reject messages
+export const COLLAPSE_REJECT_MESSAGE: Record<string, string> = {
+  "not-all-rest": "Every part must be rest-only across the selected measures.",
+  "structural-event-in-range": "The range contains a key change, time signature change, or a non-final special barline.",
+  "invalid-range": "Select a range of complete measures first.",
+}

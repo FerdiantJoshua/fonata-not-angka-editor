@@ -21,6 +21,8 @@ export type {
   Syllable,
   ScoreDisplaySettings,
   UserViewState,
+  AnnotationSeed,
+  ClipboardPayload,
 } from "./types"
 
 export {

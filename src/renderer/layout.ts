@@ -40,6 +40,12 @@ export interface MeasureLayout {
   tickSlots: TickSlot[]
   noteLayouts: Record<string, NoteLayout>  // noteId → NoteLayout
   division: number
+  // Multi-rest collapse (M7): when set, this entry stands in for `collapsedCount` consecutive
+  // real measures starting at `measureIndex` (all rest-only, per the multi-rest-collapse
+  // capability's precondition). It carries no TickSlots/noteLayouts — the barline pass draws
+  // it as a single fixed-width block using x/width above.
+  isCollapsedBlock?: boolean
+  collapsedCount?: number
 }
 
 export interface RowLayout {
@@ -76,7 +82,12 @@ interface PrelimMeasure {
   tickSlots: TickSlot[]
   division: number
   noteTickMap: Map<string, { tickOffset: number; voice: number; partId: string }>
+  isCollapsedBlock?: boolean
+  collapsedCount?: number
 }
+
+// Fixed width for a collapsed multi-rest block — on the order of two base measure widths.
+export const COLLAPSED_BLOCK_WIDTH = BASE_NOTE_WIDTH * 8 + MEASURE_LEFT_PAD + MEASURE_RIGHT_PAD
 
 interface RowGroup {
   measures: PrelimMeasure[]
@@ -275,6 +286,27 @@ function buildPrelimMeasures(
   const result: PrelimMeasure[] = []
 
   for (let mi = 0; mi < numMeasures; mi++) {
+    // Collapsed multi-rest group: collapseMeasures sets `collapsed`/`collapseGroupSize`
+    // uniformly across every part, so any visible part's measure reflects the group state.
+    const headMeasure = visibleParts[0]?.measures[mi]
+    if (headMeasure?.collapsed) {
+      if (headMeasure.collapseGroupSize !== null) {
+        const count = headMeasure.collapseGroupSize
+        result.push({
+          measureIndex: mi,
+          width: COLLAPSED_BLOCK_WIDTH,
+          tickSlots: [],
+          division: DEFAULT_DIVISION,
+          noteTickMap: new Map(),
+          isCollapsedBlock: true,
+          collapsedCount: count,
+        })
+        mi += count - 1  // skip the remaining measures in the group (for-loop adds one more)
+      }
+      // Non-head measures inside an already-emitted group are skipped without their own entry.
+      continue
+    }
+
     // All notes from all visible parts at this measure index
     const allNotes: Note[] = []
     for (const part of visibleParts) {
@@ -386,6 +418,7 @@ function computeInvalidMeasures(
   for (const pm of prelimMeasures) {
     const change = source?.measures[pm.measureIndex]?.timeSignatureChange
     if (change) timeSignature = change
+    if (pm.isCollapsedBlock) continue  // all-rest by precondition — never worth flagging
     const expectedTicks = timeSignature.numerator * (4 * pm.division / timeSignature.denominator)
 
     for (const part of visibleParts) {
@@ -405,6 +438,19 @@ function computeInvalidMeasures(
 
 // ── Phase 2: pack measures into rows ────────────────────────────────────────
 
+// A lineBreaks entry pointing inside a collapsed group is treated as pointing at the
+// group's first measure — the block is atomic and can only break before its start.
+function pmHasForcedBreak(pm: PrelimMeasure, lineBreakSet: Set<number>): boolean {
+  if (pm.isCollapsedBlock) {
+    const count = pm.collapsedCount ?? 1
+    for (let i = 0; i < count; i++) {
+      if (lineBreakSet.has(pm.measureIndex + i)) return true
+    }
+    return false
+  }
+  return lineBreakSet.has(pm.measureIndex)
+}
+
 function packMeasuresIntoRows(
   prelimMeasures: PrelimMeasure[],
   lineBreaks: number[],
@@ -420,7 +466,7 @@ function packMeasuresIntoRows(
     const pm = prelimMeasures[mi]
 
     // Forced line break
-    if (lineBreakSet.has(mi) && currentGroup.length > 0) {
+    if (pmHasForcedBreak(pm, lineBreakSet) && currentGroup.length > 0) {
       rowGroups.push({ measures: currentGroup })
       currentGroup = []
       currentGroupWidth = 0
@@ -531,6 +577,7 @@ function computePartHeightBudgets(
     let aboveH = numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
     let belowH = (fontSize - numeralCapH(fontSize)) + NOTE_BOTTOM_CLEARANCE
     for (const pm of group.measures) {
+      if (pm.isCollapsedBlock) continue  // no note content renders inside a collapsed block
       const m = part.measures[pm.measureIndex]
       if (!m) continue
       for (const note of m.notes) {
@@ -620,6 +667,7 @@ function computeRowPositions(
     if (verseCount > 0) {
       const hasLyricsInRow = part.lyricLines.some((lyricLine) =>
         group.measures.some((pm) => {
+          if (pm.isCollapsedBlock) return false
           const m = part.measures[pm.measureIndex]
           if (!m) return false
           return m.notes.some((note) => {
@@ -658,6 +706,19 @@ function buildMeasureLayout(
   measureX: number,
   displaySettings: Score["displaySettings"],
 ): MeasureLayout {
+  if (pm.isCollapsedBlock) {
+    return {
+      measureIndex: pm.measureIndex,
+      x: measureX,
+      width: pm.width,
+      tickSlots: [],
+      noteLayouts: {},
+      division: pm.division,
+      isCollapsedBlock: true,
+      collapsedCount: pm.collapsedCount,
+    }
+  }
+
   const noteLayouts: Record<string, NoteLayout> = {}
 
   // Build a map from tickOffset to slot

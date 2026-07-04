@@ -17,6 +17,12 @@ const BAR_NUM_TEXT_Y_NUDGE = 1      // px vertical nudge for bar number text cen
 const BAR_NUM_FONT_SCALE = 0.65
 const INVALID_MEASURE_COLOR = "#f59e0b"     // orange — measure duration validation flag (M6)
 const INVALID_MEASURE_STROKE_WIDTH = 1.5
+const COLLAPSED_BAR_STROKE_WIDTH = 3        // px — thick bar drawn per part band inside a block
+const COLLAPSED_BAR_INSET = 6               // px inset of the thick bar from the block's edges
+const COLLAPSED_COUNT_LABEL_GAP = 4         // px gap between the count label and the top part's content
+const COLLAPSED_COUNT_FONT_SCALE = 0.7
+const LINE_BREAK_MARKER_FONT_SCALE = 0.9    // ↵ glyph size relative to score fontSize
+const LINE_BREAK_MARKER_Y_SCALE = 0.75      // marker vertical position, fraction of fontSize below row top
 
 function rowTop(row: RowLayout): number {
   return row.barlineTop
@@ -152,6 +158,85 @@ function drawInvalidMeasureBorders(plan: LayoutPlan, row: RowLayout): React.Reac
   return elements
 }
 
+// Renders a collapsed multi-rest block (M7): a thick horizontal bar spanning the block
+// interior within every visible part's band, and the group's measure count above the top
+// part's band. No note/lyric/annotation content ever renders inside — the layout plan
+// already guarantees empty tickSlots/noteLayouts for this MeasureLayout.
+function drawCollapsedBlock(
+  plan: LayoutPlan,
+  row: RowLayout,
+  measure: MeasureLayout,
+  ds: Score["displaySettings"],
+): React.ReactElement[] {
+  const elements: React.ReactElement[] = []
+  const x1 = measure.x + COLLAPSED_BAR_INSET
+  const x2 = measure.x + measure.width - COLLAPSED_BAR_INSET
+
+  for (const partId of plan.partOrder) {
+    const baseline = row.partBaselines[partId]
+    if (baseline === undefined) continue
+    const y = baseline - ds.fontSize * 0.15
+    elements.push(
+      <line
+        key={`collapsed-bar-${partId}-m${measure.measureIndex}`}
+        x1={x1} y1={y} x2={x2} y2={y}
+        stroke="#1a1a1a" strokeWidth={COLLAPSED_BAR_STROKE_WIDTH} strokeLinecap="round"
+      />
+    )
+  }
+
+  const firstPartId = plan.partOrder[0]
+  const topY = firstPartId !== undefined ? (row.partContentTops[firstPartId] ?? row.y) : row.y
+  elements.push(
+    <text
+      key={`collapsed-count-m${measure.measureIndex}`}
+      x={(x1 + x2) / 2} y={topY - COLLAPSED_COUNT_LABEL_GAP}
+      textAnchor="middle"
+      fontFamily={SCORE_FONT}
+      fontSize={ds.fontSize * COLLAPSED_COUNT_FONT_SCALE}
+      fill="#1a1a1a"
+    >
+      {measure.collapsedCount}
+    </text>
+  )
+
+  return elements
+}
+
+// Screen-only ↵ marker on each measure listed in Score.lineBreaks (M7). Reserves no layout
+// space; hidden in print via the .screen-only CSS rule (src/index.css), same convention as
+// the cursor/selection overlays.
+function drawLineBreakMarkers(plan: LayoutPlan, score: Score, ds: Score["displaySettings"]): React.ReactElement[] {
+  if (score.lineBreaks.length === 0) return []
+  const lineBreakSet = new Set(score.lineBreaks)
+  const elements: React.ReactElement[] = []
+
+  for (const row of plan.rows) {
+    for (const measure of row.measures) {
+      const count = measure.isCollapsedBlock ? (measure.collapsedCount ?? 1) : 1
+      let matches = false
+      for (let i = 0; i < count; i++) {
+        if (lineBreakSet.has(measure.measureIndex + i)) { matches = true; break }
+      }
+      if (!matches) continue
+      elements.push(
+        <text
+          key={`linebreak-m${measure.measureIndex}`}
+          className="screen-only"
+          x={measure.x + 2}
+          y={row.y + ds.fontSize * LINE_BREAK_MARKER_Y_SCALE}
+          fontSize={ds.fontSize * LINE_BREAK_MARKER_FONT_SCALE}
+          fill="#6b7280"
+        >
+          ↵
+        </text>
+      )
+    }
+  }
+
+  return elements
+}
+
 export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactElement[] {
   const elements: React.ReactElement[] = []
   const ds = score.displaySettings
@@ -169,7 +254,13 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
 
     // Barlines for each measure (at the right edge)
     for (const measure of row.measures) {
-      const scoreMeasure = score.parts[0]?.measures[measure.measureIndex]
+      // A collapsed block's end barline reflects the LAST underlying measure (e.g. "final"
+      // at score end); its start barline is just the previous measure's end barline / the
+      // row's left edge line, same as any other measure.
+      const barlineMeasureIndex = measure.isCollapsedBlock
+        ? measure.measureIndex + (measure.collapsedCount ?? 1) - 1
+        : measure.measureIndex
+      const scoreMeasure = score.parts[0]?.measures[barlineMeasureIndex]
       if (!scoreMeasure) continue
 
       const x = measure.x + measure.width
@@ -178,6 +269,10 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
       elements.push(
         ...drawBarline(x, y1, y2, scoreMeasure.barlineEnd, barlineKey)
       )
+
+      if (measure.isCollapsedBlock) {
+        elements.push(...drawCollapsedBlock(plan, row, measure, ds))
+      }
     }
 
     // Left edge line at start of row (single thin line)
@@ -195,6 +290,8 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
 
     elements.push(...drawInvalidMeasureBorders(plan, row))
   }
+
+  elements.push(...drawLineBreakMarkers(plan, score, ds))
 
   return elements
 }

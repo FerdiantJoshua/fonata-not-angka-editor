@@ -129,3 +129,26 @@ export interface ScoreDisplaySettings {
 export interface UserViewState {
   zoom: number   // default 1.0
 }
+
+// ── Clipboard (M7) ──────────────────────────────────────────────────────────
+// Self-contained clipboard payload — full musical fidelity, not bare pitches.
+// Note IDs inside the payload are the ORIGINAL ids and act as internal cross-references
+// (slur endpoints, annotation anchors, lyric slots); they are remapped to fresh IDs on paste.
+
+export interface AnnotationSeed {
+  type: AnnotationType
+  value: string
+  italic: boolean
+  noteId: string
+  measureOffset: number   // relative to the run's first measure, for reference/logging only
+}
+
+export interface ClipboardPayload {
+  schemaVersion: 1
+  sourcePartId: string
+  notes: Note[]
+  slurs: { startNoteId: string; endNoteId: string }[]
+  annotations: AnnotationSeed[]
+  lyrics: { verseIndex: number; noteId: string; syllable: Syllable }[]
+  tickLength: number
+}

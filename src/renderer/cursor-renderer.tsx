@@ -57,6 +57,42 @@ function renderActivePartHighlight(plan: LayoutPlan, score: Score, activePart: s
   return elements
 }
 
+// Cursor overlay spanning a collapsed block's full x-extent, within the active part's band
+// (M7). Only draws when the block's own MeasureLayout entry is found at exactly this
+// measureIndex (the group's head) — matches the single-navigation-stop invariant.
+function renderCollapsedBlockCursor(
+  plan: LayoutPlan,
+  partId: string,
+  measureIndex: number,
+  mode: EditorState["mode"],
+): React.ReactElement[] {
+  for (const row of plan.rows) {
+    const block = row.measures.find((m) => m.isCollapsedBlock && m.measureIndex === measureIndex)
+    if (!block) continue
+    const top = row.partContentTops[partId]
+    if (top === undefined) continue
+    const partIndex = plan.partOrder.indexOf(partId)
+    const nextPartId = plan.partOrder[partIndex + 1]
+    const bottom = nextPartId !== undefined ? row.partTops[nextPartId] : row.rowContentBottom
+    return [
+      <rect
+        key="cursor-collapsed-block"
+        x={block.x}
+        y={top}
+        width={block.width}
+        height={bottom - top}
+        rx={CURSOR_RADIUS}
+        ry={CURSOR_RADIUS}
+        fill={mode === "input" ? CURSOR_INPUT_FILL : "none"}
+        stroke={mode === "input" ? CURSOR_INPUT_STROKE : CURSOR_SELECT_STROKE}
+        strokeWidth={mode === "input" ? 1 : 1.5}
+        pointerEvents="none"
+      />,
+    ]
+  }
+  return []
+}
+
 export function renderCursor(
   plan: LayoutPlan,
   score: Score,
@@ -79,7 +115,15 @@ export function renderCursor(
   // Find the NoteLayout for the cursor note
   const nlMap = buildNoteLayoutMap(plan)
   const cursorNlEntry = nlMap.get(note.id)
-  if (!cursorNlEntry) return activePartHighlight
+  if (!cursorNlEntry) {
+    // Collapsed multi-rest block: cursorPosition is represented as the group's first
+    // measure/note 0 (per editor-state-management), which has no NoteLayout of its own —
+    // render a block-spanning cursor overlay instead of a per-note one.
+    if (measure.collapsed) {
+      return [...activePartHighlight, ...renderCollapsedBlockCursor(plan, partId, measureIndex, mode)]
+    }
+    return activePartHighlight
+  }
   const { noteLayout: cursorNl } = cursorNlEntry
 
   const elements: React.ReactElement[] = [...activePartHighlight]

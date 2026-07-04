@@ -28,6 +28,8 @@ interface ToolbarProps {
   annotationMode: boolean
   onPlaceDynamic: (value: DynamicValue) => void
   onAddTextAnnotation: (type: AnnotationType, value: string) => void
+  collapseState: "collapse" | "expand" | "disabled"
+  onCollapseToggle: () => void
 }
 
 const DYNAMIC_VALUES: DynamicValue[] = ["pp", "p", "mp", "mf", "f", "ff", "sfz"]
@@ -95,6 +97,8 @@ export function Toolbar({
   annotationMode,
   onPlaceDynamic,
   onAddTextAnnotation,
+  collapseState,
+  onCollapseToggle,
 }: ToolbarProps) {
   const durations: { value: Duration; label: string; tooltip: string; shortcut: string }[] = [
     { value: "whole",        label: "𝅝",    tooltip: "Whole note (1)",       shortcut: "Shift+1" },
@@ -282,6 +286,19 @@ export function Toolbar({
           ♩=
         </ToolbarButton>
       </div>
+
+      <Separator orientation="vertical" className="mx-2 h-6" />
+
+      {/* Multi-rest collapse/expand */}
+      <ToolbarButton
+        active={collapseState === "expand"}
+        disabled={collapseState === "disabled"}
+        onClick={onCollapseToggle}
+        tooltip={collapseState === "expand" ? "Expand multi-rest block" : "Collapse selected rest-only measures"}
+        shortcut="Ctrl+Shift+M"
+      >
+        {collapseState === "expand" ? "⊟" : "⊞"}
+      </ToolbarButton>
 
       {/* Input Mode Indicator */}
       <div className="ml-auto flex items-center gap-2">

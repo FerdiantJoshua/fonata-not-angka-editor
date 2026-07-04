@@ -15,8 +15,11 @@ import { createMeasure } from "@/src/model"
 import {
   toggleSlurOnSelection, resolveNoteSequence, addVerse, removeVerse,
   upsertDynamic, createAnnotation, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
-  addPart, removePart,
+  addPart, removePart, collapseMeasures, expandMeasures,
 } from "@/src/model/mutations"
+import { Toaster } from "@/components/ui/toaster"
+import { toast } from "@/hooks/use-toast"
+import { COLLAPSE_REJECT_MESSAGE } from "./model/constants"
 
 const generateId = () => Math.random().toString(36).substring(2, 11)
 
@@ -60,6 +63,43 @@ export default function NotAngkaEditor() {
       })
     })
   }, [editorState.selection, editorState.activePart, score.slurs, score])
+
+  // Multi-rest collapse/expand toolbar state — mirrors the Ctrl+Shift+M keyboard logic.
+  const collapseState = useMemo((): "collapse" | "expand" | "disabled" => {
+    const { cursorPosition, selection } = editorState
+    if (cursorPosition) {
+      const part = score.parts.find((p) => p.id === cursorPosition.partId)
+      if (part?.measures[cursorPosition.measureIndex]?.collapsed) return "expand"
+    }
+    if (selection && selection.length > 0) return "collapse"
+    return "disabled"
+  }, [editorState.cursorPosition, editorState.selection, score.parts])
+
+  const handleCollapseToggle = () => {
+    const { cursorPosition, selection, selectionAnchor, activePart } = editorState
+    if (cursorPosition) {
+      const part = score.parts.find((p) => p.id === cursorPosition.partId)
+      if (part?.measures[cursorPosition.measureIndex]?.collapsed) {
+        setScore(expandMeasures(score, cursorPosition.measureIndex).score)
+        return
+      }
+    }
+    const partId = selectionAnchor?.partId ?? activePart
+    const part = score.parts.find((p) => p.id === partId)
+    if (!part || !selection || selection.length === 0) return
+    const selectionSet = new Set(selection)
+    const measureIdxs = part.measures.filter((m) => m.notes.some((n) => selectionSet.has(n.id))).map((m) => m.index)
+    if (measureIdxs.length === 0) return
+    const start = Math.min(...measureIdxs)
+    const end = Math.max(...measureIdxs)
+    const result = collapseMeasures(score, start, end - start + 1)
+    if (result.rejected) {
+      toast({ title: "Can't collapse", description: COLLAPSE_REJECT_MESSAGE[result.rejected], variant: "destructive" })
+      return
+    }
+    setScore(result.score)
+    setEditorState({ selection: null, selectionAnchor: null })
+  }
 
   const handleDurationChange = (duration: typeof editorState.activeDuration) =>
     setEditorState({ activeDuration: duration })
@@ -323,6 +363,8 @@ export default function NotAngkaEditor() {
         annotationMode={editorState.mode === "annotation"}
         onPlaceDynamic={handlePlaceDynamic}
         onAddTextAnnotation={handleAddTextAnnotation}
+        collapseState={collapseState}
+        onCollapseToggle={handleCollapseToggle}
       />
 
       <div className="flex flex-1 overflow-hidden">
@@ -389,6 +431,7 @@ export default function NotAngkaEditor() {
         onConfirm={handleKeyChangeConfirm}
         onClear={handleKeyChangeClear}
       />
+      <Toaster />
     </div>
   )
 }

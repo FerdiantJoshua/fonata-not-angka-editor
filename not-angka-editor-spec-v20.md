@@ -1,6 +1,6 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.19  
+**Version:** 0.20  
 **Status:** Draft — under review  
 **Last updated:** 2026-07-04
 
@@ -179,9 +179,10 @@ Upper pair (S+A) shares one row; lower pair (T+B) shares the second. Deferred �
 
 ### 2.7 Rest Grouping
 
-In intro, interlude, and ending sections, a voice may have many consecutive empty measures. The user can manually select a range of empty measures and **collapse** them into a multi-measure rest block.
+In intro, interlude, and ending sections, a **measure column** (the same measure index across every part) may consist entirely of rests. The user can manually select such a range and **collapse** it into a multi-measure rest block.
 
-- Visual: a horizontal thick bar spanning the measures, with the measure count written above.
+- Scope is the measure column, not a single voice: because Mode A aligns barlines across all parts (§2.6), collapsing one part's measures while another part is still playing is geometrically impossible. Collapse is only offered — and only takes effect — when every part is rest-only across the whole range.
+- Visual: a horizontal thick bar spanning the measures in each visible part's band, with the measure count written above the top part's band.
 - The user opts in manually — the app does not auto-collapse or suggest collapsing.
 - The collapsed state is a display preference stored in `.notangka`. On MusicXML export, the individual rest measures are written out normally (MusicXML has its own multi-measure rest element: `<measure-rest/>`).
 
@@ -349,11 +350,27 @@ To **remove** a slur: select any note within it and press `Ctrl+Shift+S` again (
 | `Ctrl+Enter` | Insert new measure after cursor |
 | `Ctrl+Backspace` | Delete current measure (confirmation if not empty) |
 | `Ctrl+Shift+Enter` | Force line break before current measure — **M7** |
+| `Ctrl+Shift+M` | Collapse the selected rest-only measure column(s) to a multi-rest block, or expand a block under the cursor — **M7** |
 | `Ctrl+Alt+L` | Enter lyrics input mode for current note — **M4** (`Ctrl+L` is browser-reserved) |
 | `Escape` | Exit note input mode → selection mode |
 | `Enter` / `I` | Enter note input mode from selection mode |
 | `Space` | Play / pause — v2; in v1 the key is consumed (prevents page scroll) but does nothing |
 | `?` | Show keyboard shortcut reference overlay |
+
+#### Copy, cut, paste (M7)
+
+The clipboard holds a self-contained payload — not bare pitches — so a copied phrase carries its full musical meaning when pasted elsewhere.
+
+- **What gets copied:** the note run under the current selection (or the single note at the cursor when no range selection exists), together with every slur fully inside the run, every annotation anchored to a note inside the run, and every lyric syllable attached to a note inside the run (tagged by verse). Slurs that only partially overlap the run, or annotations/syllables outside it, are left out.
+- **Auto-expansion:** before building the payload, `Ctrl+C`/`Ctrl+X` widen the effective range outward so it never splits a tuplet group and never separates a `type:"dot"` note from its head note. The on-screen selection updates to show the expanded range that was actually copied.
+- **Paste (`Ctrl+V`) overwrites forward from the cursor**, using the same greedy tick-consuming rules as ordinary note entry (§3.4.1): existing notes/rests at the target are replaced or split, measure boundaries are crossed, and new measures are auto-appended at the end of the score if the payload runs past it. Pasted durations are written exactly as copied — no re-quantization. Every pasted note gets a fresh ID, and the copied slurs/annotations/syllables are re-attached to those fresh IDs. Before attaching them, any target-side slur, annotation, or syllable that referenced a note the paste is about to overwrite is removed first. A tuplet group in the payload is placed as one atomic unit; if it cannot legally fit at the target, the paste is rejected outright (toast + console log) rather than mangling the tuplet, and the score is left unchanged.
+- **Cut (`Ctrl+X`)** copies exactly as above, then replaces the (expanded) selection with rests, same as `Delete`. Copy and delete happen as one undo step.
+- **Clipboard storage:** the internal clipboard is the source of truth and lives outside the undoable score state, so copy/cut/paste never create their own undo entries beyond the score mutation paste/cut itself performs. It is best-effort mirrored to the system clipboard as JSON so a paste can survive a page reload or reach another browser tab; mirror failures (permission denied, foreign clipboard content) never block the internal clipboard from working and are surfaced via a toast plus a console log.
+
+#### Select all, duplicate measure (M7)
+
+- **`Ctrl+A`** selects every note in the cursor's part (all measures, the cursor's voice), keeping the single-part contiguous-selection model used elsewhere (§3.7) — it does not introduce cross-part selection.
+- **`Ctrl+D`** duplicates the cursor's entire measure column (every part) and inserts it immediately after. The duplicate carries fresh note IDs, `barlineEnd`, lyric syllables, slurs fully inside the measure, and annotations anchored in it — everything, that is, except `Measure.keyChange` and `timeSignatureChange`, which are point events and would corrupt the event stream if copied. Every later measure index, `Score.lineBreaks` entry, and annotation measure anchor shifts by one to make room.
 
 ### 3.9 Toolbar — Visual State
 
@@ -421,7 +438,7 @@ Multiple lyric lines (verse 1, verse 2) are supported — user adds, removes, an
 
 ### 3.11 Dynamics & Text Annotations
 
-Annotations float above the voice row, anchored to a specific note slot. M5 ships a **keyboard-first** annotation workflow (consistent with the keyboard-first note and lyrics input of M2–M4); mouse click-to-place and drag-to-reposition are deferred to v2 (see Non-Goals below).
+Annotations float above the voice row, anchored to a specific note slot. M5 ships a **keyboard-first** annotation workflow (consistent with the keyboard-first note and lyrics input of M2–M4); mouse click-to-place and drag-to-reposition are deferred to **M7.5** (see Non-Goals below).
 
 - **Annotation mode:** `Ctrl+Alt+K` enters a dedicated `annotation` editor mode at the slot under the current note cursor (mirrors lyrics-mode entry). `Enter` or `Escape` returns to `select` mode. This establishes a `Ctrl+Alt+<letter>` convention for mode entry (lyrics-mode entry migrates to `Ctrl+Alt+L` in a later milestone).
 - **Bands:** annotations live in two reserved bands above the staff (see §2.6). The cursor navigates between bands and slots:
@@ -431,7 +448,7 @@ Annotations float above the voice row, anchored to a specific note slot. M5 ship
 - **Text annotations:** `cresc.`, `decresc.`, `a tempo`, `rit.`, `unis.`, `div.`, free text — entered in the right panel's `annotation` editor (a text field plus preset buttons) with an italic toggle bound to `Annotation.italic`. This covers `text`, `modulationCue`, and `tempoChange` types.
 - **Tempo change:** a `tempoChange` annotation stores the bare tempo text in `value` (e.g. `"120"`); the renderer always prepends a `♩=` prefix (rendering `♩=120`). The prefix is presentation-only and is not stored.
 - **Modulation cue:** `[1=7]` style — entered as a free-text `modulationCue` annotation, no structural effect.
-- **Repositioning:** re-anchor to an adjacent slot via the arrow keys (free-pixel drag is deferred to v2).
+- **Repositioning:** re-anchor to an adjacent slot via the arrow keys (mouse drag-to-reposition, snapping to the same slot grid, arrives in M7.5; free-pixel `xOffset` positioning remains out of scope for v1 and is deferred to v2).
 - **Selecting & deleting:** navigating onto a slot that has an annotation selects it (tracked in `editorState.selectedAnnotationId`); `Delete` / `Backspace` removes the selected annotation.
 - **Key change:** `Ctrl+K` at a measure opens a dialog to set an inline key change. The dialog offers a combined key + `tonicMode` selector and writes `Measure.keyChange` — **not** an annotation. The inline label is `<mode>=<tonic>` where `<mode>` reflects the active `tonicMode` (e.g. `Do=E`, `La=C#`), rendered by the existing key-change label pass. `Ctrl+K` is captured via `preventDefault()` to override the browser default; the binding is provisional and may be rebound after testing.
 
@@ -450,10 +467,10 @@ The layout engine arranges measures into rows automatically. User sets a **maxim
 
 #### Manual line break
 
-`Ctrl+Shift+Enter` forces a line break **before** the current measure. Useful when phrase boundaries don't align with the default measure count.
+`Ctrl+Shift+Enter` forces a line break **before** the current measure — inserting the measure's index into `Score.lineBreaks` (removing it if already present, i.e. a toggle). A break targeting measure 0 is a no-op (there is nothing before the first measure to break). Useful when phrase boundaries don't align with the default measure count.
 
 - Stored as `<print new-system="yes"/>` in MusicXML — **fully supported, no extension needed**.
-- Shown as a small marker icon on the measure; click to remove.
+- Shown as a small `↵` marker icon near the measure's start barline, at the top of the row — a screen-only editing aid, excluded from print output and reserving no layout space. Click to remove is a mouse interaction, deferred to **M7.5** hit testing; in M7 the keyboard toggle is the only way to remove it.
 
 #### Measures per row
 
@@ -471,9 +488,10 @@ Global setting in Score Settings panel. Can also be overridden per-row by using 
 
 ### 3.15 Collapsed Multi-rest
 
-- The user **manually** selects a range of empty measures (all rests) and collapses them via right-click → "Collapse to multi-rest".
-- Visual: a thick horizontal bar spanning the collapsed measures, with the measure count above.
-- To expand: right-click the collapsed block → "Expand".
+- The user **manually** selects a range of empty measure columns (every part rest-only across the range, per §2.7) and collapses them to a multi-rest block.
+- **M7** (this milestone): reachable keyboard-first — a toolbar button and `Ctrl+Shift+M` collapse the current rest-only selection, or expand the block the cursor is currently on. The right-click context-menu path ("Collapse to multi-rest" / "Expand") is **M7.5**, alongside the rest of the mouse-driven editing UX.
+- Visual: a thick horizontal bar spanning the collapsed measures in every visible part's band, with the measure count above the top part's band; normal barlines remain at both edges of the block.
+- The cursor treats a collapsed block as a single navigation stop; any content-changing key pressed while on the block first expands it (its own undo step), then applies the edit normally.
 - MusicXML export: individual rest measures are written normally (or using `<measure-rest/>`).
 
 ### 3.16 Audio Playback (v2)
@@ -1254,8 +1272,8 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 | **M4 — Lyrics** | Lyrics input mode (`Ctrl+Alt+L`, canvas keystream, commit-and-advance over every slot incl. rests), per-part lyric bands, syllables centered on noteheads, distributed hyphen connectors + melisma extend lines, multi-verse with add/remove/select in the voice panel. Automatic measure width expansion for long lyrics. |
 | **M5 — Dynamics & annotations** | Keyboard-first `annotation` mode (`Ctrl+Alt+K`): dynamic marks (toolbar palette), text annotations + modulation cues + text-only tempo change (`♩=`) via the right-panel editor, two reserved annotation bands (full-width system + per-part), annotation render pass, select + `Delete`. Key change inline labels via `Ctrl+K` dialog writing `Measure.keyChange` (not an annotation). Mouse drag-to-reposition deferred to v2. |
 | **M6 — Multi-voice (SATB)** | Voice management (add/remove/rename/hide, no count cap, S/A/T/B/Dsc. naming defaults; added parts clone the measure skeleton — key changes, barlines, time signature changes — from existing parts; removal cleans up that part's slurs and annotations), Mode A layout, voice-aware cursor navigation, active voice row highlight on the canvas, measure duration validation (orange border flag). Shared lyrics dropped — manual carrier placement covers the SATB convention (§2.6). Part drag-and-drop reorder deferred to M7.5. |
-| **M7 — Layout control + editing conveniences** | Manual line breaks (`Ctrl+Shift+Enter`), measures-per-row setting, multi-rest collapse/expand (manual opt-in), bar number rendering. Also: copy/paste/cut (`Ctrl+C`/`V`/`X`), selection range (`Shift+←`/`→`), select-all (`Ctrl+A`), duplicate measure (`Ctrl+D`). |
-| **M7.5 — Mouse editing conveniences** | All mouse-driven editing UX, complementing the keyboard-first flows: part drag-and-drop reorder in the voice panel, click-to-select notes on the canvas, click-to-place and drag-to-reposition annotations. Detailed scope to be specced when this milestone is proposed. |
+| **M7 — Layout control + editing conveniences** | Bar numbers, `Shift+←/→` selection range, and the measures-per-row setting shipped in earlier milestones (M1/M3/M1 respectively) — this milestone is the remaining scope. Manual line-break toggle (`Ctrl+Shift+Enter`) + on-screen `↵` marker (layout-side consumption of `Score.lineBreaks` already existed). Full-fidelity clipboard (`Ctrl+C`/`V`/`X`): auto-expand to whole tuplet groups and note+dot runs, overwrite-paste via the entry engine, slur/annotation/lyric attachments carried and remapped, internal clipboard with best-effort system-clipboard mirror. Select-all (`Ctrl+A`). Duplicate measure (`Ctrl+D`), copying everything in the column except `keyChange`/`timeSignatureChange`. Multi-rest collapse/expand rendering + keyboard/toolbar command (`Ctrl+Shift+M`) for the measure-column model fields that existed unrendered since M1. |
+| **M7.5 — Mouse editing conveniences** | All mouse-driven editing UX, complementing the keyboard-first flows: part drag-and-drop reorder in the voice panel, click-to-select notes on the canvas, click-to-place and drag-to-reposition annotations, right-click context menu (insert/delete/duplicate measure, collapse/expand multi-rest, force/remove line break), click-to-remove line-break markers. Detailed scope to be specced when this milestone is proposed. |
 | **M8 — Import / Export** | MusicXML export (full, standard 4.0), MusicXML import (pitch → scale degree conversion), `.notangka` file format with versioning, PDF export via browser print. |
 | **M9 — Polish & release** | Keyboard shortcut overlay (`?`), error states, user feedback toasts, score setup dialog, print settings dialog. Deploy to Cloudflare Pages. |
 
@@ -1279,4 +1297,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.19 —*
+*— End of Specification v0.20 —*
