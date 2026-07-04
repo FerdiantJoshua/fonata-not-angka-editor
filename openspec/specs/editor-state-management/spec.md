@@ -63,7 +63,7 @@ The store SHALL be wrapped with zundo so that score history can be traversed wit
 - `activeAccidental: Accidental | null` — sticky accidental applied to the next entered note.
 - `activeOctaveShift: number` — sticky octave offset applied to the next entered note.
 - `activeArticulations: ArticulationMark[]` — sticky articulations applied to the next entered note.
-- `activePart: string | null` — which part row currently has keyboard focus.
+- `activePart: string | null` — which part row currently has keyboard focus. Kept in sync with `cursorPosition.partId` by every cursor-moving action (arrow/Tab navigation, note clicks, mode-entry placement) in addition to explicit voice-panel selection; it drives the active-voice highlight bar on the canvas.
 - `activeLyricLine: number` — index into the active part's `lyricLines` for lyrics-mode editing. Clamped to the part's verse count when the lyric cursor moves to another part.
 - `lyricDraft: string` — the in-progress syllable text being typed in lyrics mode. It lives in `editorState`, NOT in `score`, so per-keystroke edits create no undo history; it is committed into `Syllable.text` only on a commit-and-advance or on exit.
 - `selectedAnnotationId: string | null` — the id of the annotation currently selected for editing or deletion in `annotation` mode. It lives in `editorState`, NOT in `score`, so selecting an annotation creates no undo entry; only the underlying create/update/delete of `score.annotations` is undoable.

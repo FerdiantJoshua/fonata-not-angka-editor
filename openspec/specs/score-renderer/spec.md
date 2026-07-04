@@ -148,6 +148,7 @@ interface RowLayout {
   y: number                         // absolute SVG y of this system row top
   height: number                    // total height (all visible parts + spacing)
   partTops: Record<string, number>  // partId → absolute SVG y of that part's note row top
+  partContentTops: Record<string, number>  // partId → absolute SVG y of the part's visual content top (own annotation band + notes); for the first part this excludes the bar-number box row and the system annotation band
   measures: MeasureLayout[]
 }
 
@@ -779,7 +780,9 @@ after the lyric pass, memoized on `score.annotations` and the layout plan. The e
 
 ### Requirement: Active voice row highlight
 
-The cursor overlay pass SHALL render a colored left-border indicator for the active part (`editorState.activePart`): a short vertical bar (approximately 3px wide) in the part's `color`, placed at the left margin of each row, spanning vertically the active part's band within that row (from the part's top to the next part's top, or to the row content bottom for the last part). Hidden parts are never highlighted.
+The cursor overlay pass SHALL render a colored left-border indicator for the active part (`editorState.activePart`): a short vertical bar (approximately 3px wide) in the part's `color`, placed at the left margin of each row, spanning vertically the active part's band within that row (from the part's content top — `RowLayout.partContentTops` — to the next part's top, or to the row content bottom for the last part). Hidden parts are never highlighted.
+
+A part's content top is the top of its own annotation band when one is present in the row, else the top of its note content zone. For the top-most part this deliberately excludes the bar-number box row and the system annotation band, so the bar starts at that part's own dynamics rather than at the row top.
 
 The highlight is a transient editor overlay: it SHALL reserve no layout space, so changing the active part never reflows the score (same principle as the M5 annotation cursor).
 
@@ -787,6 +790,11 @@ The highlight is a transient editor overlay: it SHALL reserve no layout space, s
 
 - **WHEN** Alto is the active part and the score spans 3 rows
 - **THEN** each of the 3 rows shows a colored vertical bar at the left margin spanning Alto's band, in Alto's part color
+
+#### Scenario: Top-most part's bar excludes the bar-number box row
+
+- **WHEN** the top-most part (e.g. Soprano) is active in a row that has a bar-number box and system annotations
+- **THEN** the bar's top edge sits at Soprano's own annotation band (its dynamics), below the bar-number box and the system band — not at the row top
 
 #### Scenario: Switching parts moves the highlight without reflow
 

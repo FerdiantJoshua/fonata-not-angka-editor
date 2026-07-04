@@ -31,7 +31,7 @@ The result SHALL be exposed on the layout plan (e.g. a set of invalid `(partId, 
 
 ### Requirement: Orange border flag rendering
 
-The barline render pass SHALL draw an orange border rectangle around every flagged (part, measure) region: horizontally spanning the measure's layout extent (`MeasureLayout.x` to `x + width`), vertically spanning that part's band within the row (from the part's top to the next part's top, or to the row content bottom for the last part). The border SHALL be a stroke-only rectangle (no fill) so the underlying notation stays fully legible, and SHALL NOT affect layout geometry.
+The barline render pass SHALL draw an orange border rectangle around every flagged (part, measure) region: horizontally spanning the measure's layout extent (`MeasureLayout.x` to `x + width`), vertically spanning that part's band within the row (from the part's content top — `RowLayout.partContentTops`, which for the top-most part excludes the bar-number box row and the system annotation band — to the next part's top, or to the row content bottom for the last part). The border SHALL be a stroke-only rectangle (no fill) so the underlying notation stays fully legible, and SHALL NOT affect layout geometry.
 
 #### Scenario: Flagged measure shows an orange border
 

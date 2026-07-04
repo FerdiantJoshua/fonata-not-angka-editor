@@ -43,6 +43,27 @@ There SHALL be no upper limit on the number of parts. A newly added part SHALL b
 - **WHEN** the score already has S, A, T, B, Dsc. and the user adds a voice
 - **THEN** the new part is named `V6`, and adding another yields `V7`
 
+### Requirement: Voice color display and editing
+
+The voice panel SHALL derive every color indicator (row left border, collapsed-view accent) from `Part.color` — never from a name-based lookup — so renamed and custom-colored parts display correctly. Each voice row SHALL offer a color swatch that opens a color picker; picking a color writes it to `Part.color`, which immediately drives the panel indicators and the active-voice highlight bar on the canvas.
+
+Because `Part.color` may hold any CSS color (hex, or a `var(--voice-*)` reference whose value is an `oklch(...)` color), the picker's initial value SHALL be resolved to `#rrggbb` (e.g. via computed-style resolution plus canvas pixel readback); unresolvable values fall back to a neutral default.
+
+#### Scenario: Picking a color updates the part
+
+- **WHEN** the user picks `#9333ea` from the Alto row's color swatch
+- **THEN** `Part.color` becomes `#9333ea`, the Alto row border uses it, and the active-voice highlight bar renders in it when Alto is active
+
+#### Scenario: CSS-variable colors seed the picker
+
+- **WHEN** a part's color is `var(--voice-soprano)` (an `oklch(...)` value)
+- **THEN** the swatch opens the picker pre-set to the equivalent `#rrggbb` value
+
+#### Scenario: Renamed part keeps its color
+
+- **WHEN** a part named `S` with the soprano color is renamed to `Sopran 1`
+- **THEN** its border and swatch still show the same color (no name-based fallback to a default)
+
 ### Requirement: Remove voice — reference cleanup
 
 Removing a part SHALL also remove every `Slur` whose `partId` references the removed part and every `Annotation` whose `partId` references the removed part. System annotations (`partId: null`) SHALL be untouched. The last remaining part SHALL NOT be removable.

@@ -93,6 +93,8 @@ The handler SHALL support, per spec §3.3, §3.4, §3.6:
 
 `←` / `→` SHALL move the cursor one note left / right (across measure boundaries). `↑` / `↓` SHALL move to the part row above / below. `Tab` / `Shift+Tab` SHALL move to the first note of the next / previous measure. All moves clamp to valid positions.
 
+Every navigation move SHALL also set `editorState.activePart` to the part of the resulting cursor position, so the active-voice highlight always follows the cursor (it is not limited to voice-panel selection or lyrics-mode part switches).
+
 #### Scenario: Arrow moves the cursor
 
 - **WHEN** the user presses `→`
@@ -102,6 +104,11 @@ The handler SHALL support, per spec §3.3, §3.4, §3.6:
 
 - **WHEN** the user presses `Tab`
 - **THEN** the cursor moves to the first note of the next measure
+
+#### Scenario: Part navigation updates the active part
+
+- **WHEN** the cursor sits on Soprano and the user presses `↓` (or `Shift+↓`)
+- **THEN** the cursor moves to the Alto row and `editorState.activePart` becomes Alto, moving the active-voice highlight with it
 
 ### Requirement: Measure insert and delete keys
 

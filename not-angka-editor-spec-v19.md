@@ -1,6 +1,6 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.18  
+**Version:** 0.19  
 **Status:** Draft — under review  
 **Last updated:** 2026-07-04
 
@@ -461,10 +461,12 @@ Global setting in Score Settings panel. Can also be overridden per-row by using 
 
 ### 3.14 Multi-voice Editing
 
-- The active voice row is highlighted with a colored left border.
+- The active voice row is highlighted with a colored left border in the voice's `color`. The border spans the voice's own content band — starting at the voice's annotation band (its dynamics) when present, else its note content — so for the top-most voice it does not cover the bar-number box row or the system annotation band.
+- **The active voice always follows the cursor.** Any action that moves the cursor to another voice (arrow navigation, `Tab`, note clicks, lyrics/annotation part switches, voice-panel selection) updates the active voice and moves the highlight with it.
 - `↑` / `↓` moves between voice rows in note input mode.
 - Each voice is independently editable.
-- **Measure validation:** if a measure does not sum to the correct duration for the time signature, it is flagged with an orange border. Incomplete measures are valid during editing but flagged.
+- **Voice color is user-editable:** each voice row in the voice panel shows a color swatch that opens a color picker; the chosen color is stored on `Part.color` and drives the panel's border indicators and the canvas highlight. All color indicators derive from `Part.color` (never from the voice's name).
+- **Measure validation:** if a measure does not sum to the correct duration for the time signature, it is flagged with an orange border spanning that voice's band in the measure (same vertical extent as the active-voice highlight). Incomplete measures are valid during editing but flagged.
 - Barlines are always vertically aligned across all voices.
 
 ### 3.15 Collapsed Multi-rest
@@ -679,7 +681,7 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 interface Part {
   id: string;
   name: string;                      // e.g. "S", "A", "T", "B", "Dsc."
-  color: string;                     // hex color for left-border indicator and UI panels
+  color: string;                     // CSS color (hex or var(--voice-*)) for the left-border indicator, canvas active-voice highlight, and UI panels; user-editable via the voice panel's color picker
   visible: boolean;                  // false = hidden from canvas and print output
   measures: Measure[];
   lyricLines: LyricLine[];           // one per verse, default one empty line
@@ -1083,7 +1085,7 @@ Renders title, subtitle, lyricist, composer+composerLabel, arranger, key+time+te
 
 **Pass 7 — Cursor + Selection Highlight**
 
-Renders the cursor rect over the active note and a selection highlight over each note in `editorState.selection`. In input mode the cursor rect is a filled highlight; in select mode it is an outline. Selection highlight is a lighter tint, with the cursor note rendered on top with its distinct appearance. When `selection` is `null`, only the cursor rect is rendered (single-note cursor behavior).
+Renders the cursor rect over the active note and a selection highlight over each note in `editorState.selection`. In input mode the cursor rect is a filled highlight; in select mode it is an outline. Selection highlight is a lighter tint, with the cursor note rendered on top with its distinct appearance. When `selection` is `null`, only the cursor rect is rendered (single-note cursor behavior). The pass also renders the active-voice highlight bar (§3.14): a ~3px vertical bar in `editorState.activePart`'s color at the left margin of every row, spanning that voice's content band (from `RowLayout.partContentTops` to the next voice's top) — a transient overlay that reserves no layout space.
 
 **Pass 8 — Slur renderer**
 
@@ -1277,4 +1279,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.18 —*
+*— End of Specification v0.19 —*
