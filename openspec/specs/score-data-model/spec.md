@@ -72,7 +72,6 @@ interface Part {                         // renamed from Voice
   visible: boolean                       // false = hidden from canvas and print output
   measures: Measure[]
   lyricLines: LyricLine[]
-  sharedLyricsWith: string | null        // partId of the part whose lyrics this part displays
 }
 
 interface Measure {
@@ -145,6 +144,8 @@ interface UserViewState {
 }
 ```
 
+> **M6 change:** `Part.sharedLyricsWith` has been removed. Shared lyrics (S→A, T→B carrier convention) will not be implemented — the same printed result is achieved by entering lyrics only under the preferred carrier part. Previously persisted scores containing the field load unchanged; the extra key is ignored.
+
 #### Scenario: Model file is the single import source
 - **WHEN** any component or module needs a score data type
 - **THEN** it imports from `src/model`, never from `App.tsx` or any other file
@@ -168,6 +169,14 @@ interface UserViewState {
 #### Scenario: All fields present in a freshly constructed Score
 - **WHEN** a new Score is created programmatically
 - **THEN** it has `version: "1.0"`, `displaySettings` fully populated to defaults, and `lineBreaks: []`, `slurs: []`, `annotations: []`
+
+#### Scenario: No sharedLyricsWith anywhere
+- **WHEN** searching the model, App, and demo score for `sharedLyricsWith`
+- **THEN** no occurrence exists, and constructing a `Part` requires no shared-lyrics field
+
+#### Scenario: Stale persisted score loads cleanly
+- **WHEN** a localStorage score saved before M6 (containing `sharedLyricsWith`) is hydrated
+- **THEN** the score loads without error and the extra key has no effect
 
 ### Requirement: Dot is a fully independent Note type — no "dotted note" concept in the data model
 

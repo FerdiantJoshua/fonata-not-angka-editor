@@ -690,7 +690,7 @@ The layout engine SHALL reserve vertical space for lyrics **per part**, directly
 
 Derived row geometry SHALL be recomputed from the per-part bands: `partTops`, `partBaselines`, `rowContentBottom`, and barline spans (barlines run from the first visible part's top to `rowContentBottom`) all account for the inserted lyric height. Horizontal lyric handling is unchanged: `TickSlot` widths already incorporate syllable widths (see the existing layout requirements).
 
-This replaces the M1 simplification of a single row-bottom lyric block. A `displaySettings` hook MAY be reserved for a future mode that groups all parts' lyrics under the bottom-most part, but that mode is NOT implemented here (deferred to M6 alongside `sharedLyricsWith`).
+This replaces the M1 simplification of a single row-bottom lyric block. Per-part lyric bands are the **final** lyric placement model: the formerly reserved `displaySettings` hook for grouping all parts' lyrics under the bottom-most part has been dropped along with shared lyrics (M6 decision) — users achieve carrier-style layouts by entering lyrics only under the part of their choice.
 
 #### Scenario: Each part's lyrics sit under its own notes
 
@@ -776,4 +776,20 @@ after the lyric pass, memoized on `score.annotations` and the layout plan. The e
 
 - **WHEN** `ScoreCanvas` assembles the render passes
 - **THEN** the annotation pass output is included after the lyric pass, and key-change labels are still produced by their own pass
+
+### Requirement: Active voice row highlight
+
+The cursor overlay pass SHALL render a colored left-border indicator for the active part (`editorState.activePart`): a short vertical bar (approximately 3px wide) in the part's `color`, placed at the left margin of each row, spanning vertically the active part's band within that row (from the part's top to the next part's top, or to the row content bottom for the last part). Hidden parts are never highlighted.
+
+The highlight is a transient editor overlay: it SHALL reserve no layout space, so changing the active part never reflows the score (same principle as the M5 annotation cursor).
+
+#### Scenario: Active part shows the border in every row
+
+- **WHEN** Alto is the active part and the score spans 3 rows
+- **THEN** each of the 3 rows shows a colored vertical bar at the left margin spanning Alto's band, in Alto's part color
+
+#### Scenario: Switching parts moves the highlight without reflow
+
+- **WHEN** the user presses `↓` moving the cursor (and `activePart`) from Soprano to Alto
+- **THEN** the highlight moves to Alto's band and no slot position, row height, or page break changes
 
