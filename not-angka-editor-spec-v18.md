@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.17  
+**Version:** 0.18  
 **Status:** Draft — under review  
-**Last updated:** 2026-06-21
+**Last updated:** 2026-07-04
 
 ---
 
@@ -169,9 +169,9 @@ Each voice (S, A, T, B, Dsc., or custom) occupies its own horizontal row. Barlin
 A band reserves vertical space only when it actually contains an annotation in that row; empty bands reserve nothing, so entering or exiting `annotation` mode never reflows the score or changes pagination. The annotation cursor itself is a transient overlay that reserves no space (see §4.5 annotation pass).
 
 **Lyrics in multi-voice Mode A:**  
-When Soprano and Alto share the same lyrics (common in SATB choral), lyrics are written **only under Alto**. When Tenor and Bass share lyrics, written **only under Bass**. When lyrics differ between voices, each voice gets its own lyric row. This matches the reference score convention.
+Each part's verses render in a **per-part lyric band** directly beneath that part's own notes, pushing the next part down (see §4.2). When two voices sing the same text (common in SATB choral — S with A, T with B), the user simply enters the lyrics under whichever part they prefer as the carrier (e.g. only under Alto for S+A, only under Bass for T+B) and leaves the other part's verses empty. This reproduces the reference score convention without any dedicated shared-lyrics mechanism.
 
-> **Milestone note:** This shared-lyrics behavior is **deferred to M6** (multi-voice), together with the option to group all parts' lyrics under the bottom-most part. M4 ships **per-part lyric bands** only — each part's verses render directly beneath that part's own notes, pushing the next part down. A `displaySettings` hook is reserved for the future grouped-under-bottom-part mode but is not implemented in M4.
+> **Design note (M6):** an earlier draft reserved a `sharedLyricsWith` model field (S→A, T→B lyric sharing) and a `displaySettings` hook for grouping all parts' lyrics under the bottom-most part. Both were **removed** in M6: manual carrier placement achieves the same printed result with none of the model or renderer complexity.
 
 #### Mode B — Two voices per row (v2)
 
@@ -206,7 +206,7 @@ When creating a new score, a setup panel collects:
 | Tonal mode | Dropdown: Do (major), La (natural minor). Stored as `TonicMode`. Controls the prefix shown in the score header and key change labels. v1 implements Do and La; others reserved. |
 | Time signature | Dropdown: 2/4, 3/4, 4/4, 6/8, or custom |
 | Tempo | BPM number + optional text label (Tenderly, Andante, Driving, etc.) |
-| Number of voices | 1–5. Voice names editable (defaults: S, A, T, B, Dsc.) |
+| Number of voices | 1 or more — no upper limit. Voice names editable (defaults: S, A, T, B, Dsc., then V6, V7, … for additional voices) |
 | Initial bar count | Number of measures to create. Freely adjustable after setup. |
 
 > **Measure pre-population:** Every newly created measure — whether at score setup or via Ctrl+Enter — is automatically pre-populated with rests to fill the time signature. The rests use the denominator of the time signature as the unit: a 4/4 measure starts as `[0q, 0q, 0q, 0q]`, a 3/4 measure as `[0q, 0q, 0q]`, a 6/8 measure as `[0e, 0e, 0e, 0e, 0e, 0e]`. General rule: `numerator` rests each of duration `1/denominator`. This ensures the cursor always lands on a real element and the measure always has a defined structure from the moment it is created.
@@ -415,7 +415,7 @@ Multiple lyric lines (verse 1, verse 2) are supported — user adds, removes, an
 
 **Automatic spacing:** measure width expands when lyrics are long, preventing syllable overlap.
 
-**Multi-voice lyrics (deferred to M6):** In SATB Mode A, when S and A share the same text, lyrics are written **only under Alto**; T and B share text written **only under Bass** (configured per part via `sharedLyricsWith`). This shared-lyrics behavior — and the related option to group all parts' lyrics under the bottom-most part — is **deferred to M6** (multi-voice). In M4 each part renders its own `lyricLines` directly beneath its own notes; `sharedLyricsWith` stays in the model but is unhonored.
+**Multi-voice lyrics:** each part renders its own `lyricLines` directly beneath its own notes (per-part lyric bands, §4.2). There is **no shared-lyrics mechanism** — when two voices sing the same text (S with A, T with B), the user enters the lyrics under the preferred carrier part only and leaves the other part's verses empty, which reproduces the SATB convention directly (see §2.6). The formerly planned `sharedLyricsWith` field was removed in M6.
 
 **Lyrics on dot notes:** A `type: "dot"` Note can carry a syllable too. Common values are `-` (syllable dash) and `_` (melisma extender), but any text is accepted — the lyric data model (`Syllable.text`) is the same for notes and dots. Dot notes participate in melisma `_` extender behavior and in horizontal width calculations (the dot's TickSlot widens to fit its syllable).
 
@@ -683,8 +683,6 @@ interface Part {
   visible: boolean;                  // false = hidden from canvas and print output
   measures: Measure[];
   lyricLines: LyricLine[];           // one per verse, default one empty line
-  sharedLyricsWith: string | null;   // part ID of the part whose lyrics are displayed for this part
-                                     // if set, this part has no lyric rows of its own
 }
 ```
 
@@ -1251,10 +1249,11 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 | **M1 — Data model + renderer** ✅ | TypeScript data model defined. Custom SVG renderer displaying a hardcoded score: numerals, octave dots, overlines with beam grouping, barlines, bar number boxes. Overline algorithm spec written and implemented. No interaction. |
 | **M2 — Keyboard input (single voice)** ✅ | Cursor, note input mode, pitch shortcuts (`1`–`7`, `0`), duration shortcuts (`Shift+1`–`Shift+6`, `.`, `-`), cursor navigation (`←→`, `Tab`/`Shift+Tab`, `↑↓`), octave/accidental/articulation modifiers, measure insert/delete (`Ctrl+Enter`, `Ctrl+Backspace`), undo/redo (`Ctrl+Z`/`Ctrl+Shift+Z`), localStorage auto-save. Can write a single-voice melody. |
 | **M3 — Slur, ties, articulation** ✅ | Tie arcs across barlines, slur input (selection + shortcut), slur arc renderer (Bézier). Range selection (`Shift+←`/`→`). Accent, staccato, fermata. |
-| **M4 — Lyrics** | Lyrics input mode (`Ctrl+Alt+L`, canvas keystream, commit-and-advance over every slot incl. rests), per-part lyric bands, syllables centered on noteheads, distributed hyphen connectors + melisma extend lines, multi-verse with add/remove/select in the voice panel. Automatic measure width expansion for long lyrics. Shared lyrics (S→A, T→B) deferred to M6. |
+| **M4 — Lyrics** | Lyrics input mode (`Ctrl+Alt+L`, canvas keystream, commit-and-advance over every slot incl. rests), per-part lyric bands, syllables centered on noteheads, distributed hyphen connectors + melisma extend lines, multi-verse with add/remove/select in the voice panel. Automatic measure width expansion for long lyrics. |
 | **M5 — Dynamics & annotations** | Keyboard-first `annotation` mode (`Ctrl+Alt+K`): dynamic marks (toolbar palette), text annotations + modulation cues + text-only tempo change (`♩=`) via the right-panel editor, two reserved annotation bands (full-width system + per-part), annotation render pass, select + `Delete`. Key change inline labels via `Ctrl+K` dialog writing `Measure.keyChange` (not an annotation). Mouse drag-to-reposition deferred to v2. |
-| **M6 — Multi-voice (SATB)** | Voice management (up to 5 voices), Mode A layout, voice-aware cursor navigation, shared lyrics (S shares with A, T shares with B), measure duration validation. |
+| **M6 — Multi-voice (SATB)** | Voice management (add/remove/rename/hide, no count cap, S/A/T/B/Dsc. naming defaults; added parts clone the measure skeleton — key changes, barlines, time signature changes — from existing parts; removal cleans up that part's slurs and annotations), Mode A layout, voice-aware cursor navigation, active voice row highlight on the canvas, measure duration validation (orange border flag). Shared lyrics dropped — manual carrier placement covers the SATB convention (§2.6). Part drag-and-drop reorder deferred to M7.5. |
 | **M7 — Layout control + editing conveniences** | Manual line breaks (`Ctrl+Shift+Enter`), measures-per-row setting, multi-rest collapse/expand (manual opt-in), bar number rendering. Also: copy/paste/cut (`Ctrl+C`/`V`/`X`), selection range (`Shift+←`/`→`), select-all (`Ctrl+A`), duplicate measure (`Ctrl+D`). |
+| **M7.5 — Mouse editing conveniences** | All mouse-driven editing UX, complementing the keyboard-first flows: part drag-and-drop reorder in the voice panel, click-to-select notes on the canvas, click-to-place and drag-to-reposition annotations. Detailed scope to be specced when this milestone is proposed. |
 | **M8 — Import / Export** | MusicXML export (full, standard 4.0), MusicXML import (pitch → scale degree conversion), `.notangka` file format with versioning, PDF export via browser print. |
 | **M9 — Polish & release** | Keyboard shortcut overlay (`?`), error states, user feedback toasts, score setup dialog, print settings dialog. Deploy to Cloudflare Pages. |
 
@@ -1278,4 +1277,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.17 —*
+*— End of Specification v0.18 —*

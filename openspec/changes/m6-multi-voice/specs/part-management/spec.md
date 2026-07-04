@@ -1,0 +1,69 @@
+# part-management Delta Spec (m6-multi-voice)
+
+## ADDED Requirements
+
+### Requirement: Add voice — measure skeleton cloning
+
+Adding a part SHALL create a new `Part` whose `measures` mirror the structural attributes of the existing parts. For every measure index, the new part's measure SHALL copy `index`, `barlineEnd`, `keyChange`, `timeSignatureChange`, `collapsed`, and `collapseGroupSize` from the corresponding measure of `score.parts[0]`, and SHALL contain fresh rest-filled `notes` per the §3.1 pre-population rule (respecting each measure's effective time signature), with freshly generated note IDs.
+
+This preserves the cross-part invariant maintained by `setMeasureKeyChange`: score-wide measure attributes agree across all parts at every index.
+
+#### Scenario: New part inherits a key change
+
+- **WHEN** the score has a key change to Db on every part's measure 9, and the user adds a voice
+- **THEN** the new part's measure 9 has `keyChange: "Db"`
+
+#### Scenario: New part inherits barlines
+
+- **WHEN** measure 7 ends with a `repeatClose` barline and the last measure ends with `final`, and the user adds a voice
+- **THEN** the new part's measure 7 has `barlineEnd: "repeatClose"` and its last measure has `barlineEnd: "final"`
+
+#### Scenario: New part's notes are fresh rests
+
+- **WHEN** a voice is added to a 4/4 score whose existing parts contain music
+- **THEN** every measure of the new part contains exactly 4 quarter rests with note IDs that appear nowhere else in the score
+
+### Requirement: Add voice — naming defaults and no count cap
+
+There SHALL be no upper limit on the number of parts. A newly added part SHALL be named with the first unused name from the ordered defaults `S`, `A`, `T`, `B`, `Dsc.` (compared against existing part names); when all five are taken, the name SHALL fall back to `V<n>` (n chosen to avoid collisions with existing names). The part's `color` SHALL use the matching voice color CSS variable when the name is one of S/A/T/B, else the primary color.
+
+#### Scenario: Next unused SATB name
+
+- **WHEN** the score has parts named S and A and the user adds a voice
+- **THEN** the new part is named `T`
+
+#### Scenario: Gap in the defaults is filled
+
+- **WHEN** the score has parts named S, T, B and the user adds a voice
+- **THEN** the new part is named `A`
+
+#### Scenario: Sixth part and beyond
+
+- **WHEN** the score already has S, A, T, B, Dsc. and the user adds a voice
+- **THEN** the new part is named `V6`, and adding another yields `V7`
+
+### Requirement: Remove voice — reference cleanup
+
+Removing a part SHALL also remove every `Slur` whose `partId` references the removed part and every `Annotation` whose `partId` references the removed part. System annotations (`partId: null`) SHALL be untouched. The last remaining part SHALL NOT be removable.
+
+Editor state SHALL be repaired: if `cursorPosition.partId` or `activePart` referenced the removed part, they move to the nearest surviving visible part (same measure index, note index clamped); `selection` and `selectionAnchor` are cleared when they referenced the removed part.
+
+#### Scenario: Slurs and annotations on the removed part are dropped
+
+- **WHEN** the Alto part carries a slur and a `dynamic` annotation, and Alto is removed
+- **THEN** that slur and that annotation no longer exist in `score.slurs` / `score.annotations`
+
+#### Scenario: System annotations survive part removal
+
+- **WHEN** a `partId: null` annotation exists and any part is removed
+- **THEN** the annotation remains in `score.annotations`
+
+#### Scenario: Cursor moves off the removed part
+
+- **WHEN** the cursor sits on Tenor measure 3 note 2 and Tenor is removed
+- **THEN** the cursor lands on a surviving part at measure 3 with the note index clamped to that measure's note count, and `activePart` matches
+
+#### Scenario: Last part cannot be removed
+
+- **WHEN** the score has exactly one part and the user invokes Remove
+- **THEN** the score is unchanged
