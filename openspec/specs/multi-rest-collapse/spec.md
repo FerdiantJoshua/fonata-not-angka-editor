@@ -1,0 +1,72 @@
+# multi-rest-collapse Specification
+
+## Purpose
+TBD - created by archiving change m7-layout-editing-conveniences. Update Purpose after archive.
+## Requirements
+### Requirement: Collapse is a measure-column operation with an all-rest precondition
+`collapseMeasures(score, startIndex, count)` SHALL set `collapsed: true` on the measures `startIndex … startIndex+count-1` in **every** part, and `collapseGroupSize: count` on the first measure of the group in every part, only when the precondition holds:
+- every voice-1 note of every part in the range is a rest,
+- no measure in the range carries a `keyChange` or `timeSignatureChange`,
+- no measure in the range except the last has a non-`regular` `barlineEnd`.
+
+If the precondition fails, the mutation SHALL be a no-op and the user SHALL be informed with a toast. Per-part collapse (collapsing a range in one part while another part plays) SHALL NOT be possible — Mode A aligned barlines make it geometrically impossible.
+
+#### Scenario: Valid all-rest column collapses
+- **WHEN** the user collapses 6 measures that are rest-only in every part
+- **THEN** all 6 measures in every part have `collapsed: true` and the first has `collapseGroupSize: 6`
+
+#### Scenario: Range with a playing part is rejected
+- **WHEN** the user attempts to collapse a range where the Tenor part has notes
+- **THEN** the score is unchanged and a toast explains the range must be all rests in every part
+
+#### Scenario: Range containing a key change is rejected
+- **WHEN** a measure inside the range carries `keyChange`
+- **THEN** the collapse is rejected with a toast
+
+### Requirement: Expand clears the collapse flags
+`expandMeasures(score, startIndex)` SHALL clear `collapsed` and `collapseGroupSize` on every measure of the group containing `startIndex`, in every part, restoring normal rendering of the underlying rest measures (which were never removed from the model).
+
+#### Scenario: Expand restores individual measures
+- **WHEN** the user expands a 6-measure collapsed group
+- **THEN** all 6 rest measures render individually again and the model content is identical to before the collapse
+
+### Requirement: Collapsed group renders as a single fixed-width block
+The layout engine SHALL treat a collapsed group as one pseudo-measure of fixed width (a constant on the order of two base measure widths) that counts as one measure for row packing and never splits across rows. Hidden measures SHALL produce no TickSlots. The renderer SHALL draw, for each visible part band, a thick horizontal bar spanning the block interior, with the group's measure count displayed above the first part's band, and normal barlines at both edges. Bar numbering SHALL continue counting through the hidden measures.
+
+#### Scenario: Block renders with count
+- **WHEN** measures 10–15 are collapsed
+- **THEN** one block of fixed width renders with a thick bar per part and the number 6 above it, and the next row's bar-number box correctly shows the post-group measure number
+
+#### Scenario: No slots inside a block
+- **WHEN** a group is collapsed
+- **THEN** the layout plan contains no TickSlots for the hidden measures and no note, lyric, or annotation content renders inside the block
+
+### Requirement: Collapsed group interacts predictably with line breaks and validation
+For row packing, a collapsed group SHALL count as one measure toward `measuresPerRow`. A `Score.lineBreaks` entry pointing at a measure inside a group SHALL be treated as pointing at the group's first measure. `computeInvalidMeasures` SHALL skip collapsed measures.
+
+#### Scenario: Line break inside a group snaps to the group start
+- **WHEN** `lineBreaks` contains an index in the middle of a collapsed group
+- **THEN** the row break occurs before the whole block, not inside it
+
+### Requirement: Cursor treats a collapsed block as a single stop and edits auto-expand
+Horizontal cursor navigation SHALL land on a collapsed block exactly once (positioned at the group's first measure, first note) and the next step SHALL move past the entire group. Any content-changing key pressed while the cursor is on a collapsed block SHALL first expand the group (one undo step) and then apply the edit normally (a second undo step).
+
+#### Scenario: Arrow keys skip through the block
+- **WHEN** the cursor is on the note before a collapsed group and the user presses `→` twice
+- **THEN** the first press lands on the block (single stop) and the second lands on the first note after the group
+
+#### Scenario: Typing a pitch on the block expands first
+- **WHEN** the cursor is on a collapsed block and the user presses `3`
+- **THEN** the group expands, the pitch is entered at the group's first slot, and two undo steps exist (expand, then entry)
+
+### Requirement: Collapse and expand are reachable keyboard-first
+A keyboard shortcut (`Ctrl+Shift+M`) and a toolbar button SHALL trigger collapse when the current selection spans one or more complete rest-only measure columns, and expand when the cursor is on a collapsed block. The right-click context-menu path is deferred to M7.5.
+
+#### Scenario: Shortcut collapses the selected range
+- **WHEN** the selection covers measures 10–15 (all rest-only columns) and the user presses `Ctrl+Shift+M`
+- **THEN** the range collapses into one block
+
+#### Scenario: Shortcut expands from the block
+- **WHEN** the cursor is on a collapsed block and the user presses `Ctrl+Shift+M`
+- **THEN** the group expands
+
