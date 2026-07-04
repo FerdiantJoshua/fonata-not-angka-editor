@@ -56,7 +56,6 @@ export interface Part {
   visible: boolean
   measures: Measure[]
   lyricLines: LyricLine[]
-  sharedLyricsWith: string | null
 }
 
 export interface Measure {

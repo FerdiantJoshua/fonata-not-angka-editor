@@ -15,6 +15,7 @@ import { createMeasure } from "@/src/model"
 import {
   toggleSlurOnSelection, resolveNoteSequence, addVerse, removeVerse,
   upsertDynamic, createAnnotation, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
+  addPart, removePart,
 } from "@/src/model/mutations"
 
 const generateId = () => Math.random().toString(36).substring(2, 11)
@@ -99,32 +100,27 @@ export default function NotAngkaEditor() {
   }
 
   const handleVoiceAdd = () => {
-    const measureCount = score.parts[0]?.measures.length || 8
-    const newPart: Part = {
-      id: generateId(),
-      name: `V${score.parts.length + 1}`,
-      color: "var(--primary)",
-      visible: true,
-      measures: createEmptyMeasures(measureCount, score.timeSignature),
-      lyricLines: [],
-      sharedLyricsWith: null,
-    }
-    setScore({ ...score, parts: [...score.parts, newPart] })
+    const result = addPart(score)
+    setScore(result.score)
   }
 
   const handleVoiceRemove = (id: string) => {
-    if (score.parts.length <= 1) return
-    const nextParts = score.parts.filter((p) => p.id !== id)
-    setScore({ ...score, parts: nextParts })
-    if (editorState.activePart === id) {
-      setEditorState({ activePart: nextParts[0]?.id ?? null })
-    }
+    const result = removePart(score, id, editorState)
+    setScore(result.score)
+    setEditorState(result.editorState)
   }
 
   const handleVoiceRename = (id: string, name: string) => {
     setScore({
       ...score,
       parts: score.parts.map((p) => p.id === id ? { ...p, name } : p),
+    })
+  }
+
+  const handleVoiceColorChange = (id: string, color: string) => {
+    setScore({
+      ...score,
+      parts: score.parts.map((p) => p.id === id ? { ...p, color } : p),
     })
   }
 
@@ -247,7 +243,6 @@ export default function NotAngkaEditor() {
         visible: true,
         measures: createEmptyMeasures(measureCount, { numerator, denominator }),
         lyricLines: [],
-        sharedLyricsWith: null,
       }
     })
     setScore({
@@ -340,6 +335,7 @@ export default function NotAngkaEditor() {
           onVoiceAdd={handleVoiceAdd}
           onVoiceRemove={handleVoiceRemove}
           onVoiceRename={handleVoiceRename}
+          onVoiceColorChange={handleVoiceColorChange}
           onVoiceReorder={handleVoiceReorder}
           onVerseAdd={handleVerseAdd}
           onVerseRemove={handleVerseRemove}

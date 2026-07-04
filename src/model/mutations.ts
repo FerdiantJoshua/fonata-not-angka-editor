@@ -1,5 +1,5 @@
 import type {
-  Score, Note, Duration, Accidental, ArticulationMark, Slur, Syllable, Annotation, AnnotationType,
+  Score, Part, Note, Duration, Accidental, ArticulationMark, Slur, Syllable, Annotation, AnnotationType,
 } from "./types"
 import { DEFAULT_DIVISION } from "./constants"
 import { createMeasure } from "./factory"
@@ -1134,4 +1134,123 @@ export function setSyllable(
     }),
   }))
   return { score: newScore }
+}
+
+// ── Part management (M6) ────────────────────────────────────────────────────
+
+const PART_NAME_DEFAULTS = ["S", "A", "T", "B", "Dsc."]
+
+const PART_COLOR_MAP: Record<string, string> = {
+  S: "var(--voice-soprano)",
+  A: "var(--voice-alto)",
+  T: "var(--voice-tenor)",
+  B: "var(--voice-bass)",
+}
+
+function nextPartName(existingNames: string[]): string {
+  const used = new Set(existingNames)
+  for (const name of PART_NAME_DEFAULTS) {
+    if (!used.has(name)) return name
+  }
+  let n = existingNames.length + 1
+  while (used.has(`V${n}`)) n++
+  return `V${n}`
+}
+
+// Walks timeSignatureChange marks (on parts[0], the score-wide SSOT copy) from
+// measure 0 up to measureIndex to find the meter in effect there.
+function effectiveTimeSignatureAt(
+  score: Score,
+  measureIndex: number,
+): { numerator: number; denominator: number } {
+  const source = score.parts[0]
+  let timeSignature = score.timeSignature
+  if (!source) return timeSignature
+  for (let i = 0; i <= measureIndex; i++) {
+    const change = source.measures[i]?.timeSignatureChange
+    if (change) timeSignature = change
+  }
+  return timeSignature
+}
+
+// Appends a new Part whose measures mirror the structural attributes (barlineEnd,
+// keyChange, timeSignatureChange, collapsed, collapseGroupSize) of score.parts[0],
+// with fresh rest-filled notes. No part-count cap.
+export function addPart(score: Score): { score: Score; newPartId: string } {
+  const source = score.parts[0]
+  const id = makeId()
+  const name = nextPartName(score.parts.map((p) => p.name))
+  const color = PART_COLOR_MAP[name] ?? "var(--primary)"
+
+  const measures = source
+    ? source.measures.map((m) => {
+        const timeSignature = effectiveTimeSignatureAt(score, m.index)
+        const fresh = createMeasure(m.index, timeSignature, m.barlineEnd)
+        return {
+          ...fresh,
+          timeSignatureChange: m.timeSignatureChange,
+          keyChange: m.keyChange,
+          collapsed: m.collapsed,
+          collapseGroupSize: m.collapseGroupSize,
+        }
+      })
+    : []
+
+  const newPart: Part = {
+    id,
+    name,
+    color,
+    visible: true,
+    measures,
+    lyricLines: [],
+  }
+
+  return { score: { ...score, parts: [...score.parts, newPart] }, newPartId: id }
+}
+
+// Removes a part along with its slurs and part-anchored annotations (system
+// partId:null annotations are untouched), and repairs editor state that
+// referenced the removed part. No-op when partId is the sole remaining part.
+export function removePart(
+  score: Score,
+  partId: string,
+  editorState: EditorState,
+): { score: Score; editorState: EditorState } {
+  if (score.parts.length <= 1) return { score, editorState }
+
+  const nextParts = score.parts.filter((p) => p.id !== partId)
+  const nextScore: Score = {
+    ...score,
+    parts: nextParts,
+    slurs: score.slurs.filter((s) => s.partId !== partId),
+    annotations: score.annotations.filter((a) => a.partId !== partId),
+  }
+
+  const referencedRemovedPart = (pos: CursorPosition | null | undefined): boolean =>
+    !!pos && pos.partId === partId
+
+  let nextEditorState = editorState
+
+  if (editorState.activePart === partId || referencedRemovedPart(editorState.cursorPosition)) {
+    const visibleParts = nextParts.filter((p) => p.visible)
+    const fallback = visibleParts[0] ?? nextParts[0]
+    const measureIndex = editorState.cursorPosition?.measureIndex ?? 0
+    const measure = fallback?.measures[measureIndex]
+    const noteIndex = measure ? clamp(editorState.cursorPosition?.noteIndex ?? 0, 0, measure.notes.length - 1) : 0
+
+    nextEditorState = {
+      ...nextEditorState,
+      activePart: fallback?.id ?? null,
+      cursorPosition: fallback ? { partId: fallback.id, measureIndex, noteIndex } : null,
+    }
+  }
+
+  if (
+    (editorState.selection && editorState.selection.length > 0 && editorState.activePart === partId) ||
+    referencedRemovedPart(editorState.selectionAnchor)
+  ) {
+    nextEditorState = { ...nextEditorState, selection: null, selectionAnchor: null }
+  }
+
+  return { score: nextScore, editorState: nextEditorState }
 }

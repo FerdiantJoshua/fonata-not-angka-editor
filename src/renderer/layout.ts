@@ -48,6 +48,7 @@ export interface RowLayout {
   height: number         // total height including all parts + lyric lines + spacing
   measures: MeasureLayout[]
   partTops: Record<string, number>      // partId → absolute SVG y (top of part's allocated space)
+  partContentTops: Record<string, number> // partId → absolute SVG y of the part's visual content top (its annotation band + note content). For the first part this excludes the bar-number box row and the system annotation band, unlike partTops.
   partBaselines: Record<string, number> // partId → absolute SVG y of the numeral baseline
   partLyricTops: Record<string, number> // partId → absolute SVG y baseline of that part's verse 0 (verse v = + v*LYRIC_LINE_H). Absent for parts with no lyric lines.
   partAnnotationTops: Record<string, number> // partId → absolute SVG y baseline of that part's annotation band (M5). Absent for parts with no annotations in the row.
@@ -64,6 +65,7 @@ export interface LayoutPlan {
   canvasHeight: number
   partOrder: string[]   // visible partIds in display order
   headerHeight: number  // height reserved for score header
+  invalidMeasures: Set<string>  // `${partId}:${measureIndex}` pairs whose voice-1 notes don't sum to the measure's expected tick total (M6)
 }
 
 // ── Internal pipeline types ─────────────────────────────────────────────────
@@ -97,6 +99,7 @@ interface PartHeightBudgets {
 
 interface RowPositions {
   partTops: Record<string, number>
+  partContentTops: Record<string, number>
   partBaselines: Record<string, number>
   partLyricTops: Record<string, number>
   partAnnotationTops: Record<string, number>
@@ -366,6 +369,40 @@ function buildPrelimMeasures(
   return result
 }
 
+// ── Phase 1b: measure duration validation (M6) ──────────────────────────────
+
+// Walks each part's timeSignatureChange marks (score-wide SSOT is duplicated across
+// parts) to find the meter in effect at every measure, and flags (part, measure)
+// pairs whose voice-1 notes don't sum to that meter's expected tick total.
+function computeInvalidMeasures(
+  score: Score,
+  visibleParts: Part[],
+  prelimMeasures: PrelimMeasure[],
+): Set<string> {
+  const invalid = new Set<string>()
+  const source = score.parts[0]
+  let timeSignature = score.timeSignature
+
+  for (const pm of prelimMeasures) {
+    const change = source?.measures[pm.measureIndex]?.timeSignatureChange
+    if (change) timeSignature = change
+    const expectedTicks = timeSignature.numerator * (4 * pm.division / timeSignature.denominator)
+
+    for (const part of visibleParts) {
+      const m = part.measures[pm.measureIndex]
+      if (!m) continue
+      const actualTicks = m.notes
+        .filter((n) => n.voice === 1)
+        .reduce((sum, n) => sum + computeNoteTicks(n, pm.division), 0)
+      if (Math.round(actualTicks) !== Math.round(expectedTicks)) {
+        invalid.add(`${part.id}:${pm.measureIndex}`)
+      }
+    }
+  }
+
+  return invalid
+}
+
 // ── Phase 2: pack measures into rows ────────────────────────────────────────
 
 function packMeasuresIntoRows(
@@ -546,6 +583,7 @@ function computeRowPositions(
     : null
 
   const partTops: Record<string, number> = {}
+  const partContentTops: Record<string, number> = {}
   const partBaselines: Record<string, number> = {}
   const partLyricTops: Record<string, number> = {}
   const partAnnotationTops: Record<string, number> = {}
@@ -560,6 +598,10 @@ function computeRowPositions(
     const boxPad = isFirst ? maxAbove[part.id] - firstPartNaturalAbove : 0
 
     partTops[part.id] = partY
+    // Visual content top: below the bar-number box row + system band (folded into boxPad
+    // for the first part; boxPad is 0 for all other parts). This is where the part's own
+    // annotation band starts when present, else the top of the note content zone.
+    partContentTops[part.id] = partY + boxPad
     if (aboveBand > 0) {
       // Annotation baseline of the first (topmost) stacked annotation.
       partAnnotationTops[part.id] = partY + boxPad + ascent
@@ -596,6 +638,7 @@ function computeRowPositions(
 
   return {
     partTops,
+    partContentTops,
     partBaselines,
     partLyricTops,
     partAnnotationTops,
@@ -681,6 +724,7 @@ export function computeLayout(
   const maxRowWidth = canvasWidth - displaySettings.margins.left - displaySettings.margins.right - labelColWidth
 
   const prelimMeasures = buildPrelimMeasures(visibleParts, numMeasures, displaySettings, measureText)
+  const invalidMeasures = computeInvalidMeasures(score, visibleParts, prelimMeasures)
   const rowGroups = packMeasuresIntoRows(prelimMeasures, score.lineBreaks, score.measuresPerRow, maxRowWidth)
 
   const rows: RowLayout[] = []
@@ -711,6 +755,7 @@ export function computeLayout(
       height: thisRowH,
       measures: measureLayouts,
       partTops: positions.partTops,
+      partContentTops: positions.partContentTops,
       partBaselines: positions.partBaselines,
       partLyricTops: positions.partLyricTops,
       partAnnotationTops: positions.partAnnotationTops,
@@ -726,7 +771,7 @@ export function computeLayout(
 
   const canvasHeight = rowY + displaySettings.margins.bottom
 
-  return { rows, canvasWidth, canvasHeight, partOrder, headerHeight: headerH }
+  return { rows, canvasWidth, canvasHeight, partOrder, headerHeight: headerH, invalidMeasures }
 }
 
 // ── assertTickAlignment ──────────────────────────────────────────────────────

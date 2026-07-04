@@ -352,6 +352,7 @@ export function useKeyboardHandler(store: StoreSlice) {
               setEditorState({
                 mode: "input",
                 cursorPosition: { partId: activePart.id, measureIndex: 0, noteIndex: 0 },
+                activePart: activePart.id,
               })
             }
           } else {
@@ -401,7 +402,8 @@ export function useKeyboardHandler(store: StoreSlice) {
           if (cursorPosition) {
             const collapsed = collapseSelection(editorState)
             const direction = e.key === "ArrowUp" ? "up" : "down"
-            setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, direction) })
+            const newPos = moveCursor(score, cursorPosition, direction)
+            setEditorState({ ...collapsed, cursorPosition: newPos, activePart: newPos.partId })
           }
           return
         }
@@ -453,7 +455,8 @@ export function useKeyboardHandler(store: StoreSlice) {
           e.preventDefault()
           if (cursorPosition) {
             const collapsed = collapseSelection(editorState)
-            setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "right") })
+            const newPos = moveCursor(score, cursorPosition, "right")
+            setEditorState({ ...collapsed, cursorPosition: newPos, activePart: newPos.partId })
           }
           return
         }
@@ -461,7 +464,8 @@ export function useKeyboardHandler(store: StoreSlice) {
           e.preventDefault()
           if (cursorPosition) {
             const collapsed = collapseSelection(editorState)
-            setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "left") })
+            const newPos = moveCursor(score, cursorPosition, "left")
+            setEditorState({ ...collapsed, cursorPosition: newPos, activePart: newPos.partId })
           }
           return
         }
@@ -469,7 +473,8 @@ export function useKeyboardHandler(store: StoreSlice) {
           e.preventDefault()
           if (cursorPosition) {
             const collapsed = collapseSelection(editorState)
-            setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "up") })
+            const newPos = moveCursor(score, cursorPosition, "up")
+            setEditorState({ ...collapsed, cursorPosition: newPos, activePart: newPos.partId })
           }
           return
         }
@@ -477,7 +482,8 @@ export function useKeyboardHandler(store: StoreSlice) {
           e.preventDefault()
           if (cursorPosition) {
             const collapsed = collapseSelection(editorState)
-            setEditorState({ ...collapsed, cursorPosition: moveCursor(score, cursorPosition, "down") })
+            const newPos = moveCursor(score, cursorPosition, "down")
+            setEditorState({ ...collapsed, cursorPosition: newPos, activePart: newPos.partId })
           }
           return
         }
@@ -488,7 +494,7 @@ export function useKeyboardHandler(store: StoreSlice) {
             const newPos = e.shiftKey
               ? moveToPrevMeasure(score, cursorPosition)
               : moveToNextMeasure(score, cursorPosition)
-            setEditorState({ ...collapsed, cursorPosition: newPos })
+            setEditorState({ ...collapsed, cursorPosition: newPos, activePart: newPos.partId })
           }
           return
         }

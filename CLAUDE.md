@@ -42,11 +42,11 @@ src/
     index.ts                                  — single re-export point; always import from here, never individual files
 
   renderer/
-    layout.ts                                 — Pass 1: computeLayout(), computeDivision(), TickSlot, NoteLayout, LayoutPlan; also exports numeralCapH(), noteVisualTopY(), OVERLINE_BOTTOM_GAP/STROKE_WIDTH/INTER_GAP
+    layout.ts                                 — Pass 1: computeLayout(), computeDivision(), TickSlot, NoteLayout, LayoutPlan; also exports numeralCapH(), noteVisualTopY(), OVERLINE_BOTTOM_GAP/STROKE_WIDTH/INTER_GAP; M6: computeInvalidMeasures() → LayoutPlan.invalidMeasures (per-(part,measure) tick-sum completeness, timeSignatureChange-aware)
     note-renderer.tsx                         — Pass 2: renderNotes() → SVG elements + MeasureOverlineData[]
     overline-renderer.tsx                     — Pass 3: renderOverlines() → overline <line> elements + tuplet brackets + articulationAnchors Map
     articulation-renderer.tsx                 — Pass 4: renderArticulations() → accent/staccato/fermata above overline anchors
-    barline-renderer.tsx                      — Pass 5: renderBarlines() → barlines (span partTops[first] to rowContentBottom) + bar number boxes
+    barline-renderer.tsx                      — Pass 5: renderBarlines() → barlines (span partTops[first] to rowContentBottom) + bar number boxes; M6: orange stroke-only border over flagged LayoutPlan.invalidMeasures regions
     header-renderer.tsx                       — Pass 6: renderHeader(), renderFooter(), renderKeyChangeLabels(), renderPartLabels(), formatKeyLabel()
 
   components/editor/
@@ -57,13 +57,13 @@ src/
 
   model/
     factory.ts                                — createMeasure(index, timeSignature, barlineEnd): pre-populates notes with rests per §3.1
-    mutations.ts                              — pure (score, …) → { score, newCursor } functions: M2b note entry + navigation; M3 additions: resolveNoteSequence, extendSelection, collapseSelection, toggleSlurOnSelection
+    mutations.ts                              — pure (score, …) → { score, newCursor } functions: M2b note entry + navigation; M3 additions: resolveNoteSequence, extendSelection, collapseSelection, toggleSlurOnSelection; M6 additions: addPart, removePart
 
   hooks/
     useKeyboardHandler.ts                     — global keydown handler for all M2/M3 shortcuts; M3 adds: Shift+←/→ (range selection), Shift+↑/↓ (collapse + part nav), Ctrl+Shift+S (slur toggle); collapse-on-note-entry for pitch keys and plain navigation
 
   renderer/
-    cursor-renderer.tsx                       — Pass 7: renderCursor() → cursor rect over the active note (filled in input mode, outline in select mode); M3: also renders light selection highlight rects for all notes in editorState.selection
+    cursor-renderer.tsx                       — Pass 7: renderCursor() → cursor rect over the active note (filled in input mode, outline in select mode); M3: also renders light selection highlight rects for all notes in editorState.selection; M6: renders a transient colored left-margin bar spanning editorState.activePart's band in every row
     slur-renderer.tsx                         — Pass 8: renderSlurs() → Bézier arc paths for all Score.slurs; same-row arcs above slurBandTop; row-split arcs clamped to row content edges
     lyric-renderer.tsx                        — Pass 9: renderLyrics() → syllable text, hyphen connectors, extend lines (M4)
     annotation-renderer.tsx                   — Pass 10: renderAnnotations() → dynamics/text/modulationCue/tempoChange glyphs in system + per-part bands; selection highlight + transient annotation cursor (M5)
@@ -121,6 +121,33 @@ openspec/                                — OpenSpec change management director
 - **WYSIWYG.** The canvas must render identically in print mode.
 - **Model import rule.** All imports of score data types come from `@/src/model` (the index). Never import from individual files like `@/src/model/types`.
 - **Variable naming — use full names in code and specs.** The user has renamed short variables to full names for readability: `noteLayout` (not `nl`), `fontSize` (not `fs`), `displaySettings` (not `ds`). Use full names in all new code and spec text. Exceptions: `r` for radius, `i`/`j`/`k` for loop indices, and other universally obvious abbreviations.
+
+## M6 Implementation Status (m6-multi-voice)
+
+**All tasks complete. Archive pending.**
+
+### What was built (M6 — Multi-voice hardening)
+
+- **Spec bumped v17 → v18** (`not-angka-editor-spec-v18.md`). Shared lyrics (`sharedLyricsWith`, S→A/T→B carrier convention) removed entirely from spec text and code — manual lyric placement under the preferred carrier part achieves the same printed result. §3.1 voice count is now unbounded (defaults S, A, T, B, Dsc., then V6, V7, …); §8 M6 row rewritten to the implemented scope; a new §8 milestone row inserted between M7 and M8 for **mouse editing conveniences** (part drag-and-drop reorder, click-to-select, click-to-place/drag annotations — scope to be specced when that milestone is proposed).
+- **`src/model/types.ts`**: `Part.sharedLyricsWith` deleted. Removed from both construction sites in `src/App.tsx` and both demo-score parts.
+- **`src/model/mutations.ts`** (M6 additions): `addPart(score) → { score, newPartId }` — clones the measure skeleton (`index`, `barlineEnd`, `keyChange`, `timeSignatureChange`, `collapsed`, `collapseGroupSize`) from `score.parts[0]` for every measure, with fresh rest-filled notes (fresh `makeId()` IDs) built via `createMeasure` against each measure's *effective* time signature (walks `timeSignatureChange` marks from measure 0, not just the score-level default). Naming: first unused of `["S","A","T","B","Dsc."]`, else `V<n>` where `n = existing part count + 1`, bumped past collisions. Color: the matching `--voice-*` CSS var for S/A/T/B, else `var(--primary)`. `removePart(score, partId, editorState) → { score, editorState }` — filters the part, drops its slurs and part-anchored annotations (`partId: null` system annotations untouched), and repairs `cursorPosition`/`activePart` to the nearest surviving visible part (same measure index, note index clamped); clears `selection`/`selectionAnchor` when they belonged to the removed part. No-ops when `partId` is the sole remaining part.
+- **`src/App.tsx`**: `handleVoiceAdd`/`handleVoiceRemove` now delegate entirely to `addPart`/`removePart` (pure store plumbing only, no inline part construction/filtering).
+- **`src/renderer/layout.ts`**: `computeInvalidMeasures()` (Phase 1b) computes, per `(part, measure)`, whether voice-1 notes sum to the expected tick total (`numerator × 4 × division / denominator`) for the *effective* time signature at that measure (walks `timeSignatureChange` marks even though layout doesn't otherwise render them, so mid-score meter changes never false-positive). Exposed as `LayoutPlan.invalidMeasures: Set<string>` keyed `` `${partId}:${measureIndex}` ``.
+- **`src/renderer/barline-renderer.tsx`** (Pass 5): draws a stroke-only orange (`#f59e0b`) rectangle over each flagged part-band region (measure's x-extent, that part's vertical band in the row). Purely a visual flag — never affects layout geometry, and incomplete measures remain fully editable.
+- **`src/renderer/cursor-renderer.tsx`** (Pass 7): renders a ~3px-wide colored left-margin bar (`part.color`) spanning `editorState.activePart`'s band in every row. Transient overlay — reserves no layout space, so switching the active part via `↑`/`↓` or the voice panel never reflows the score. Skipped when the active part is hidden or `activePart` is `null`.
+- **`src/components/editor/ScoreCanvas.tsx`**: `editorState` prop type widened to include `activePart`; the existing `cursorElements` memo already depended on the whole `editorState` object, so no new memoization wiring was needed for the highlight to update correctly.
+
+### Verification notes (M6)
+
+- Manually verified against the real demo score (via an isolated browser context, so no localStorage state was touched): adding a voice after the measure-index-9 `keyChange: "Db"` correctly inherits the key change and barlines; removing Alto (which carries the `ann-cresc` text annotation) correctly dropped that annotation while system/other-part annotations (`unis.`, `rit.`) survived; adding voices past Dsc. produced `V8` (not `V6`) because the demo score's pre-existing "Soprano"/"Alto" full names plus 5 added abbreviated defaults meant 7 parts existed at that point — `V<n> = part count + 1` is exactly per design, just easy to misread if you assume a from-scratch SATB score.
+- **Found (not fixed): a pre-existing tick-sum bug in `src/model/demo-score.ts`.** Both Soprano's and Alto's measure at array index 9 (the one with `keyChange: "Db"`) sum to 510 ticks, not the 480 a 4/4 measure expects — the last note in each (`s9-8`/`a9-8`) is an `"eighth"` (60 ticks) where the measure's own inline comment implies a `"sixteenth"` (30 ticks) was intended. This has existed since M1 and was invisible until the M6 validation flag could catch it; the new orange-border flag correctly identifies it. Left as-is pending a decision on whether to fix the fixture data (out of scope for M6).
+- Synthetic fixture checks (via a throwaway `tsx` script, not committed) confirmed: a complete 4/4 measure is never flagged, an under-full measure is flagged, and a measure under a `timeSignatureChange` to 3/4 whose notes correctly sum to 3 beats is *not* falsely flagged.
+
+### Known limitations / deferred (M6)
+
+- **Part drag-and-drop reorder** — deferred to the new "mouse editing conveniences" milestone (§8, between M7 and M8). `onVoiceReorder` plumbing in `src/App.tsx`/`components/editor/voice-panel.tsx` is unchanged (the grip handle remains decorative).
+- **Measure validation is currently unreachable via keyboard note entry alone** — the tick-based entry engine keeps measures complete by construction, so in practice the flag only guards future import/structural-edit paths (or pre-existing data bugs, as found above) rather than everyday editing mistakes.
+- **Voice count cap removed** — no upper limit on `addPart`; extremely tall multi-part rows on one A4 page are a pre-existing pagination concern independent of this change.
 
 ## M5 Implementation Status (m5-dynamics-annotations)
 

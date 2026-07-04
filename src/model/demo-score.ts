@@ -435,7 +435,6 @@ export const DEMO_SCORE: Score = {
       visible: true,
       measures: sopranoMeasures,
       lyricLines: sopranoLyrics,
-      sharedLyricsWith: null,
     },
     {
       id: "part-alto",
@@ -444,7 +443,6 @@ export const DEMO_SCORE: Score = {
       visible: true,
       measures: altoMeasures,
       lyricLines: [],
-      sharedLyricsWith: null,
     },
   ],
   layoutMode: "onePerRow",

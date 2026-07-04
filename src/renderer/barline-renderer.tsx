@@ -15,6 +15,8 @@ const BAR_NUM_BOX_INNER_SHRINK = 2  // px narrower than BAR_NUMBER_BOX_WIDTH (vi
 const BAR_NUM_BOX_STROKE = 0.5
 const BAR_NUM_TEXT_Y_NUDGE = 1      // px vertical nudge for bar number text centering
 const BAR_NUM_FONT_SCALE = 0.65
+const INVALID_MEASURE_COLOR = "#f59e0b"     // orange — measure duration validation flag (M6)
+const INVALID_MEASURE_STROKE_WIDTH = 1.5
 
 function rowTop(row: RowLayout): number {
   return row.barlineTop
@@ -122,6 +124,34 @@ function drawBarNumberBox(
   ]
 }
 
+// Stroke-only orange rectangle over each flagged (part, measure) region (M6 §3.14).
+// Purely a visual flag — never affects layout geometry.
+function drawInvalidMeasureBorders(plan: LayoutPlan, row: RowLayout): React.ReactElement[] {
+  const elements: React.ReactElement[] = []
+  for (const measure of row.measures) {
+    for (let i = 0; i < plan.partOrder.length; i++) {
+      const partId = plan.partOrder[i]
+      const key = `${partId}:${measure.measureIndex}`
+      if (!plan.invalidMeasures.has(key)) continue
+      // partContentTops excludes the bar-number box row + system annotation band for
+      // the first part, so the flag hugs the part's own content.
+      const top = row.partContentTops[partId]
+      if (top === undefined) continue
+      const nextPartId = plan.partOrder[i + 1]
+      const bottom = nextPartId !== undefined ? row.partTops[nextPartId] : row.rowContentBottom
+      elements.push(
+        <rect
+          key={`invalid-${key}-r${row.rowIndex}`}
+          x={measure.x} y={top}
+          width={measure.width} height={bottom - top}
+          fill="none" stroke={INVALID_MEASURE_COLOR} strokeWidth={INVALID_MEASURE_STROKE_WIDTH}
+        />
+      )
+    }
+  }
+  return elements
+}
+
 export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactElement[] {
   const elements: React.ReactElement[] = []
   const ds = score.displaySettings
@@ -162,6 +192,8 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
         />
       )
     }
+
+    elements.push(...drawInvalidMeasureBorders(plan, row))
   }
 
   return elements

@@ -30,6 +30,7 @@ interface VoicePanelProps {
   onVoiceAdd: () => void
   onVoiceRemove: (id: string) => void
   onVoiceRename: (id: string, name: string) => void
+  onVoiceColorChange: (id: string, color: string) => void
   onVoiceReorder: (fromIndex: number, toIndex: number) => void
   onVerseAdd: (partId: string) => void
   onVerseRemove: (partId: string, verseIndex: number) => void
@@ -38,11 +39,34 @@ interface VoicePanelProps {
   onToggleCollapse: () => void
 }
 
-const voiceColorMap: Record<string, string> = {
-  S: "var(--voice-soprano)",
-  A: "var(--voice-alto)",
-  T: "var(--voice-tenor)",
-  B: "var(--voice-bass)",
+// Resolve any CSS color (hex, rgb, var(--voice-*) with oklch values, …) to #rrggbb
+// so it can seed a native <input type="color"> (which only accepts 6-digit hex).
+function resolveColorToHex(color: string): string {
+  if (/^#[0-9a-fA-F]{6}$/.test(color)) return color
+  if (typeof document === "undefined") return "#1a1a1a"
+  try {
+    // Step 1: resolve var() / relative colors against the document.
+    const probe = document.createElement("span")
+    probe.style.color = color
+    document.body.appendChild(probe)
+    const computed = getComputedStyle(probe).color
+    probe.remove()
+    // Step 2: paint a 1×1 canvas and read the pixel back. Unlike fillStyle
+    // serialization, this normalizes modern color spaces (oklch, …) to sRGB bytes.
+    const canvas = document.createElement("canvas")
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })
+    if (ctx) {
+      ctx.fillStyle = computed
+      ctx.fillRect(0, 0, 1, 1)
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+      const hex = (n: number) => n.toString(16).padStart(2, "0")
+      return `#${hex(r)}${hex(g)}${hex(b)}`
+    }
+  } catch {
+    // fall through
+  }
+  return "#1a1a1a"
 }
 
 export function VoicePanel({
@@ -54,6 +78,7 @@ export function VoicePanel({
   onVoiceAdd,
   onVoiceRemove,
   onVoiceRename,
+  onVoiceColorChange,
   onVerseAdd,
   onVerseRemove,
   onVerseSelect,
@@ -101,7 +126,7 @@ export function VoicePanel({
                   : "text-muted-foreground hover:bg-secondary"
               )}
               style={{
-                borderLeft: activePartId === part.id ? `3px solid ${voiceColorMap[part.name] || "var(--primary)"}` : undefined,
+                borderLeft: activePartId === part.id ? `3px solid ${part.color}` : undefined,
               }}
             >
               {part.name.charAt(0)}
@@ -144,11 +169,20 @@ export function VoicePanel({
                   : "hover:bg-sidebar-accent/50"
               )}
               style={{
-                borderLeft: `3px solid ${voiceColorMap[part.name] || "var(--primary)"}`,
+                borderLeft: `3px solid ${part.color}`,
               }}
             >
               {/* Drag Handle */}
               <GripVertical className="h-3.5 w-3.5 cursor-grab text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+
+              {/* Color Swatch / Picker */}
+              <input
+                type="color"
+                value={resolveColorToHex(part.color)}
+                onChange={(e) => onVoiceColorChange(part.id, e.target.value)}
+                title="Change voice color"
+                className="h-4 w-4 shrink-0 cursor-pointer rounded-sm border border-border bg-transparent p-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-sm [&::-webkit-color-swatch]:border-0"
+              />
 
               {/* Part Name */}
               {editingPartId === part.id ? (

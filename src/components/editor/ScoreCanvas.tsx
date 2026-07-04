@@ -17,7 +17,7 @@ export interface ScoreCanvasProps {
   displaySettings: ScoreDisplaySettings
   zoom: number
   selectedNoteId: string | null
-  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activeLyricLine" | "lyricDraft" | "selectedAnnotationId" | "annotationBand">
+  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activeLyricLine" | "lyricDraft" | "selectedAnnotationId" | "annotationBand" | "activePart">
   onNoteClick: (partId: string, measureIndex: number, noteId: string) => void
 }
 
