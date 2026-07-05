@@ -1,7 +1,7 @@
 # Exploration: M7 (Layout control + editing conveniences) & M7.5 (Mouse editing conveniences)
 
-Status: **All 15 decisions made — ready for spec v20 refinement turn + the two OpenSpec proposals**
-Last updated: 2026-07-04
+Status: **M7 shipped & archived. All 23 decisions made (M7.5 questions resolved 2026-07-05) — ready for the v20 → v21 spec refinement turn + the m7.5-mouse-editing proposal**
+Last updated: 2026-07-05
 
 ## What We're Exploring
 
@@ -42,6 +42,10 @@ Scoping M7 and M7.5 from `not-angka-editor-spec-v19.md` §8, ahead of an OpenSpe
 - Tick-entry engine (`src/model/mutations.ts`) keeps measures complete by construction — paste semantics should probably reuse its greedy consume model.
 - Selection model is a contiguous note-ID range within ONE part (`selectionAnchor` + `selection: string[]`).
 
+### M7 outcome (2026-07-05 update)
+
+All of the "genuinely remaining" M7 items above shipped in change `2026-07-04-m7-layout-editing-conveniences` (archived): internal clipboard + system mirror, `Ctrl+A`/`C`/`X`/`V`/`D`, `Ctrl+Shift+Enter` line-break toggle + `↵` marker, measure-column collapse/expand (`Ctrl+Shift+M` + toolbar, thick-bar block rendering, single-navigation-stop + auto-expand-on-edit). Spec bumped to v20. Inconsistencies 1–5 below were fixed in v20; **inconsistency 6 (§5.2 annotation-zone click) was NOT — see 7 below.**
+
 ## Inconsistencies Found (proposed fixes)
 
 | # | Inconsistency | Proposed fix |
@@ -52,10 +56,15 @@ Scoping M7 and M7.5 from `not-angka-editor-spec-v19.md` §8, ahead of an OpenSpe
 | 4 | §3.15 multi-rest collapse is specced **only** via right-click context menu (mouse), yet sits in M7 while M7.5 claims "all mouse-driven editing UX" | Decide the M7/M7.5 boundary: e.g. M7 = model + rendering + keyboard/toolbar command; M7.5 = context menu. Pending user preference |
 | 5 | Copy/paste/cut listed in §3.8 with zero behavioral spec | Write full semantics in the change (see open questions) |
 | 6 | §5.2 "Click in annotation zone: place an annotation" predates M5's keyboard annotation mode; unclear what clicking an *existing* annotation does, or which type a bare click places | Spec: click existing annotation → select it (enter annotation mode); click empty band space → enter annotation mode at that slot (placement then via toolbar palette), rather than placing a default-type annotation blind — pending confirmation |
+| 7 | **Still open in v20** — §5.2 line 1175 still reads "Click in annotation zone: place an annotation"; the fix proposed in #6 (and Decision 14's lyric-syllable click) never landed because the v20 bump only covered the M7-scope sections | Fold into the M7.5 spec refinement turn (v20 → v21) |
+| 8 | §5.2 context menu (line 1176) still says "insert measure, delete measure, collapse rests, force line break, **etc.**" while §8's M7.5 row carries the full Decision-15 list (adds duplicate measure, expand, remove line break) | Align §5.2 to the §8 enumeration; drop the "etc." |
+| 9 | §4.5 line 1126: "each rendered note element **tracks its bounding box** so mouse clicks can resolve to a specific note" — implies DOM-side bbox tracking; the agreed design is a pure inverse-lookup function over `LayoutPlan` (`NoteLayout.slotX/slotWidth/topY`, `RowLayout.partTops`), no DOM measurement | Reword §4.5 to the LayoutPlan hit-test function |
+| 10 | §3.7 line 334: "click the slur arc and press `Delete`" implies a *selected slur* state, but `EditorState` has no such concept (`selection` is note IDs; `Delete` on notes converts them to rests — dangerously wrong if reused) | Needs a decision: dedicated `selectedSlurId` state (analogous to `selectedAnnotationId`) vs. select-the-covered-notes + contextual Delete — **open question** |
+| 11 | §5.2 predates M7's collapsed multi-rest blocks and `↵` line-break markers — no click behavior is defined for either (only §3.13 assigns marker click-to-remove to M7.5, with no interaction detail) | Spec in M7.5: block click/double-click semantics, marker removal gesture — **open questions** |
 
 ## Open Questions
 
-*(none — all resolved; see Decisions Made)*
+*(none — all resolved; see Decisions Made 16–23)*
 
 ## Decisions Made
 
@@ -76,6 +85,22 @@ Scoping M7 and M7.5 from `not-angka-editor-spec-v19.md` §8, ahead of an OpenSpe
 | 13 | Marquee drag-select | **Out of M7.5 scope** — `Shift+Click` covers range selection; revisit post-v1 | Keeps hit-testing surface small |
 | 14 | Clicking a lyric syllable | **Enters lyrics mode** at that slot/verse (mouse twin of `Ctrl+Alt+L`) — new spec addition to §5.2 | Natural mouse complement; currently unspecced |
 | 15 | Context menu contents (M7.5) | Insert measure after, delete measure, duplicate measure, collapse/expand multi-rest, force/remove line break | Resolves the spec's "etc." |
+| 16 | Slur-arc click model (2026-07-05) | **New `EditorState.selectedSlurId` field**, mirroring `selectedAnnotationId`; `Delete` branches on it *before* the note delete-to-rest path and removes only the slur | Matches §3.7 wording exactly; keeps note-Delete semantics untouched |
+| 17 | Annotation-zone click (2026-07-05) | **Mouse selects/edits EXISTING annotations only** — click an annotation glyph → select it + enter annotation mode. **No click-to-create**: bands reserve no vertical space when unpopulated, so "empty band space" is usually unclickable; creation stays keyboard-first (`Ctrl+Alt+K` + palette) | User decision — resolves inconsistency 6/7 more conservatively than the original proposal; §5.2 line 1175 and the §8 M7.5 row's "click-to-place" must be rewritten to select/edit-only |
+| 18 | Collapsed-block double click (2026-07-05) | **Expand the block** (one undo step) — mouse twin of `Ctrl+Shift+M` on the block; single click selects it (cursor on group head, keyboard single-stop equivalent) | Entering input mode on a collapsed block is meaningless without expanding first |
+| 19 | Shift+Click across parts (2026-07-05) | **Ignore + toast** ("cross-part selection not supported yet"); selection unchanged | Matches keyboard (Shift+arrows can't cross parts); user intends to support cross-part selection later, toast keeps the limitation discoverable |
+| 20 | Empty-measure-space click target (2026-07-05) | Cursor lands on the **slot whose x-range contains the click** in the clicked part's band; clicks past the last note snap to the measure's last note; enters input mode per §5.2 | Feels like clicking "into" the music; pure LayoutPlan lookup |
+| 21 | `↵` marker removal gesture (2026-07-05) | **Immediate toggle-off on plain click** (undoable) | Marker is tiny + screen-only; misclick cost is one Ctrl+Z |
+| 22 | Annotation drag re-band (2026-07-05) | **Yes** — drag is the full mouse twin of arrow-key re-anchoring: horizontal = slot snap, vertical = band (system ↔ part) | One consistent gesture |
+| 23 | Rest double click (2026-07-05) | **Same as note** — enter input mode at that position | Rests are ordinary cursor stops in the entry engine |
+| 24 | Score-header click (2026-07-05, new scope) | Clicking the score header block (title/subtitle/composer/key line, Pass 6 region above the first row) **re-selects score settings** (`panelMode: "score"`) in the right panel | User request — score settings shows on load but becomes unreachable once `panelMode` switches to note/annotation/lyrics; the M7.5 hit-test must return a `header` region. Today's stub makes it worse: ANY canvas click fires `onNoteClick("", -1, "")` → `handleNoteClick` sets `panelMode:"note"`, `activePart:""`, `cursorPosition:null` (`src/App.tsx:96`, `ScoreCanvas.tsx:137`); the never-wired `handleCanvasClick` (`src/App.tsx:107`) was presumably meant to do this and is dead code — fold its intent into the hit-test's region dispatch |
+
+## Bug Found During Exploration (2026-07-05) — toolbar Undo/Redo crash
+
+`Uncaught TypeError: can't access property "score", state is undefined` when the top-bar Undo menu item is clicked.
+
+- **Root cause:** `src/App.tsx:312` passes zundo's raw `undo`/`redo` straight into `onUndo`/`onRedo`, and `components/editor/top-bar.tsx:117/122` binds them as `onClick={onUndo}` — so the click handler calls `undo(mouseEvent)`. zundo's signature is `undo(steps: number = 1)`; the MouseEvent makes the internal `pastStates` index arithmetic produce `NaN`, an `undefined` past state gets applied, and the store's `equality: (a, b) => a.score === b.score` (`useEditorStore.ts:111`) dereferences `.score` on `undefined` → crash. Keyboard `Ctrl+Z` works because `useKeyboardHandler` calls `undo()` with no arguments.
+- **Fix:** ✅ applied 2026-07-05, same session — `onUndo={() => undo()}` / `onRedo={() => redo()}` in `src/App.tsx` (outside any OpenSpec change; not part of M7.5 scope).
 
 ## Risks & Unknowns
 
@@ -93,6 +118,9 @@ Scoping M7 and M7.5 from `not-angka-editor-spec-v19.md` §8, ahead of an OpenSpe
 
 ## Next Steps
 
-1. Spec refinement turn: bump `not-angka-editor-spec-v19.md` → v20 fixing inconsistencies 1–6 and folding in Decisions 1–15.
-2. Create OpenSpec change **m7-layout-editing-conveniences** (clipboard engine, Ctrl+A, Ctrl+D, line-break toggle, collapse model+rendering+keyboard/toolbar command).
-4. After M7 lands: create OpenSpec change **m7.5-mouse-editing** (hit testing over LayoutPlan, click/double-click/Shift+Click, slur-arc click, annotation click/drag re-anchor, right-click context menu, voice-panel drag reorder).
+1. ~~Spec refinement turn v19 → v20~~ ✅ done (M7-scope sections only).
+2. ~~Create + implement OpenSpec change **m7-layout-editing-conveniences**~~ ✅ done, archived 2026-07-04.
+3. ~~Resolve the M7.5 open questions with the user~~ ✅ done 2026-07-05 (Decisions 16–23).
+4. Spec refinement turn v20 → v21: fix inconsistencies 7–11 + fold in Decisions 16–23 (rewrite §5.2 including annotation click = select/edit-only, §4.5 hit-testing wording → LayoutPlan function, §3.7 slur-click via `selectedSlurId`, add lyric-syllable click per Decision 14, collapsed-block + `↵`-marker mouse behavior, cross-part Shift+Click reject+toast). Note: §8 M7.5 row's "click-to-place annotations" wording must also change per Decision 17.
+5. Create OpenSpec change **m7.5-mouse-editing** (hit testing over LayoutPlan, click/double-click/Shift+Click, slur-arc click via `selectedSlurId`, annotation click-select + drag re-anchor/re-band, lyric-syllable click, header-click → score settings (Decision 24, replacing the `onNoteClick("", -1, "")` stub + dead `handleCanvasClick`), right-click context menu, click-to-remove line-break marker, voice-panel drag reorder).
+6. ~~Quick standalone fix: the toolbar Undo/Redo crash~~ ✅ fixed directly 2026-07-05 (see Bug Found section).
