@@ -36,6 +36,24 @@ export const BAR_NUMBER_BOX_TOP_MARGIN = 2     // px — gap from row top to bar
 // Score font — CSS variable so it can be swapped during development
 export const SCORE_FONT = "'EB Garamond', 'Libre Baskerville', 'Cambria', serif"
 
+// Part defaults — shared by addPart (mutations) and the new-score dialog (App.tsx).
+// Canonical fifth default is "Dsc." (with the period), per spec §3.1.
+export const PART_NAME_DEFAULTS = ["S", "A", "T", "B", "Dsc."]
+
+export const PART_COLOR_MAP: Record<string, string> = {
+  S: "var(--voice-soprano)",
+  A: "var(--voice-alto)",
+  T: "var(--voice-tenor)",
+  B: "var(--voice-bass)",
+}
+
+export const PART_COLOR_FALLBACK = "var(--primary)"
+
+// Octave clamps. MAX_OCTAVE bounds a note's stored octave (dots above/below the
+// numeral); MAX_OCTAVE_SHIFT bounds the entry-state active octave shift (toolbar).
+export const MAX_OCTAVE = 4
+export const MAX_OCTAVE_SHIFT = 2
+
 // Toast reject messages
 export const COLLAPSE_REJECT_MESSAGE: Record<string, string> = {
   "not-all-rest": "Every part must be rest-only across the selected measures.",

@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react"
+import { useMemo } from "react"
 import { TopBar } from "@/components/editor/top-bar"
 import { Toolbar } from "@/components/editor/toolbar"
 import { VoicePanel } from "@/components/editor/voice-panel"
@@ -9,26 +9,17 @@ import { NewScoreDialog, NewScoreSettings } from "@/components/editor/new-score-
 import { KeyChangeDialog } from "@/components/editor/key-change-dialog"
 import { useEditorStore, useTemporalStore } from "@/src/store/useEditorStore"
 import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
-import { nameToKeySignature } from "@/src/model/key-mapping"
 import type { Part, Score, ScoreDisplaySettings, ArticulationMark, AnnotationType, DynamicValue, TonicMode } from "@/src/model"
-import { createMeasure } from "@/src/model"
+import { nameToKeySignature, PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK, MAX_OCTAVE_SHIFT } from "@/src/model"
+import { createMeasure, makeId, partById, noteAtCursor } from "@/src/model/accessors"
 import {
   toggleSlurOnSelection, resolveNoteSequence, addVerse, removeVerse,
   upsertDynamic, createAnnotation, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
-  addPart, removePart, collapseMeasures, expandMeasures,
+  addPart, removePart, collapseMeasures, expandMeasures, resolveCollapseAction,
 } from "@/src/model/mutations"
 import { Toaster } from "@/components/ui/toaster"
 import { toast } from "@/hooks/use-toast"
-import { COLLAPSE_REJECT_MESSAGE } from "./model/constants"
-
-const generateId = () => Math.random().toString(36).substring(2, 11)
-
-const voiceColors: Record<string, string> = {
-  S: "var(--voice-soprano)",
-  A: "var(--voice-alto)",
-  T: "var(--voice-tenor)",
-  B: "var(--voice-bass)",
-}
+import { COLLAPSE_REJECT_MESSAGE } from "@/src/model"
 
 function createEmptyMeasures(
   count: number,
@@ -51,54 +42,43 @@ export default function NotAngkaEditor() {
   const isSlurActive = useMemo(() => {
     const { selection, activePart } = editorState
     if (!selection || selection.length < 2 || !activePart) return false
+    const seq = resolveNoteSequence(score, activePart, 1)
+    const indexById = new Map(seq.map((id, i) => [id, i]))
     return score.slurs.some((slur) => {
       if (slur.partId !== activePart) return false
-      const seq = resolveNoteSequence(score, activePart, 1)
-      const startIdx = seq.indexOf(slur.startNoteId)
-      const endIdx = seq.indexOf(slur.endNoteId)
+      const startIdx = indexById.get(slur.startNoteId) ?? -1
+      const endIdx = indexById.get(slur.endNoteId) ?? -1
       if (startIdx < 0 || endIdx < 0) return false
       return selection.every((noteId) => {
-        const idx = seq.indexOf(noteId)
+        const idx = indexById.get(noteId) ?? -1
         return idx >= startIdx && idx <= endIdx
       })
     })
   }, [editorState.selection, editorState.activePart, score.slurs, score])
 
-  // Multi-rest collapse/expand toolbar state — mirrors the Ctrl+Shift+M keyboard logic.
-  const collapseState = useMemo((): "collapse" | "expand" | "disabled" => {
-    const { cursorPosition, selection } = editorState
-    if (cursorPosition) {
-      const part = score.parts.find((p) => p.id === cursorPosition.partId)
-      if (part?.measures[cursorPosition.measureIndex]?.collapsed) return "expand"
-    }
-    if (selection && selection.length > 0) return "collapse"
-    return "disabled"
-  }, [editorState.cursorPosition, editorState.selection, score.parts])
+  // Multi-rest collapse/expand toolbar state — same command resolution as the
+  // Ctrl+Shift+M keyboard shortcut (resolveCollapseAction in the model layer).
+  const collapseAction = useMemo(() => resolveCollapseAction(score, editorState), [score, editorState])
+  const collapseState: "collapse" | "expand" | "disabled" =
+    collapseAction.kind === "expand" ? "expand"
+    : collapseAction.kind === "collapse" ? "collapse"
+    : "disabled"
 
   const handleCollapseToggle = () => {
-    const { cursorPosition, selection, selectionAnchor, activePart } = editorState
-    if (cursorPosition) {
-      const part = score.parts.find((p) => p.id === cursorPosition.partId)
-      if (part?.measures[cursorPosition.measureIndex]?.collapsed) {
-        setScore(expandMeasures(score, cursorPosition.measureIndex).score)
-        return
-      }
-    }
-    const partId = selectionAnchor?.partId ?? activePart
-    const part = score.parts.find((p) => p.id === partId)
-    if (!part || !selection || selection.length === 0) return
-    const selectionSet = new Set(selection)
-    const measureIdxs = part.measures.filter((m) => m.notes.some((n) => selectionSet.has(n.id))).map((m) => m.index)
-    if (measureIdxs.length === 0) return
-    const start = Math.min(...measureIdxs)
-    const end = Math.max(...measureIdxs)
-    const result = collapseMeasures(score, start, end - start + 1)
-    if (result.rejected) {
-      toast({ title: "Can't collapse", description: COLLAPSE_REJECT_MESSAGE[result.rejected], variant: "destructive" })
+    const action = resolveCollapseAction(score, editorState)
+    if (action.kind === "expand") {
+      setScore(expandMeasures(score, action.measureIndex).score)
       return
     }
-    setScore(result.score)
-    setEditorState({ selection: null, selectionAnchor: null })
+    if (action.kind === "collapse") {
+      const result = collapseMeasures(score, action.startIndex, action.count)
+      if (result.rejected) {
+        toast({ title: "Can't collapse", description: COLLAPSE_REJECT_MESSAGE[result.rejected], variant: "destructive" })
+        return
+      }
+      setScore(result.score)
+      setEditorState({ selection: null, selectionAnchor: null })
+    }
   }
 
   const handleDurationChange = (duration: typeof editorState.activeDuration) =>
@@ -114,8 +94,7 @@ export default function NotAngkaEditor() {
   }
 
   const handleNoteClick = (partId: string, measureIndex: number, noteId: string) => {
-    const part = score.parts.find((p) => p.id === partId)
-    const measure = part?.measures[measureIndex]
+    const measure = partById(score, partId)?.measures[measureIndex]
     const noteIndex = measure?.notes.findIndex((n) => n.id === noteId) ?? -1
     setEditorState({
       selection: [noteId],
@@ -180,7 +159,7 @@ export default function NotAngkaEditor() {
   const handleVerseRemove = (partId: string, verseIndex: number) => {
     const result = removeVerse(score, partId, verseIndex)
     setScore(result.score)
-    const count = result.score.parts.find((p) => p.id === partId)?.lyricLines.length ?? 0
+    const count = partById(result.score, partId)?.lyricLines.length ?? 0
     setEditorState({ activeLyricLine: Math.max(0, Math.min(editorState.activeLyricLine, count - 1)) })
   }
 
@@ -198,9 +177,9 @@ export default function NotAngkaEditor() {
 
   const handleZoomChange = (zoom: number) => setUiState({ zoom })
 
-  const handleNotePropertyChange = (_property: string, _value: unknown) => {
-    // M2b+: implement note mutations through canonical model
-  }
+  // Placeholder until the properties panel gets write access to notes (future milestone);
+  // note edits currently go through the keyboard mutations only.
+  const handleNotePropertyChange = (_property: string, _value: unknown) => {}
 
   // ── Annotation handlers (M5) ──────────────────────────────────────────────
   const selectedAnnotation =
@@ -210,7 +189,7 @@ export default function NotAngkaEditor() {
   const annotationSlot = (): { partId: string | null; measureIndex: number; noteId: string | null } | null => {
     const pos = editorState.cursorPosition
     if (editorState.mode !== "annotation" || !pos) return null
-    const note = score.parts.find((p) => p.id === pos.partId)?.measures[pos.measureIndex]?.notes[pos.noteIndex]
+    const note = noteAtCursor(score, pos)
     const partId = editorState.annotationBand === "system" ? null : pos.partId
     return { partId, measureIndex: pos.measureIndex, noteId: note?.id ?? null }
   }
@@ -272,14 +251,13 @@ export default function NotAngkaEditor() {
 
   const handleCreateScore = (settings: NewScoreSettings) => {
     const measureCount = 8
-    const partNames = ["S", "A", "T", "B", "Dsc"]
     const [numerator, denominator] = settings.timeSignature.split("/").map(Number)
     const parts: Part[] = Array.from({ length: settings.voiceCount }, (_, i) => {
-      const name = partNames[i] || `V${i + 1}`
+      const name = PART_NAME_DEFAULTS[i] ?? `V${i + 1}`
       return {
-        id: generateId(),
+        id: makeId(),
         name,
-        color: voiceColors[name] || "var(--primary)",
+        color: PART_COLOR_MAP[name] ?? PART_COLOR_FALLBACK,
         visible: true,
         measures: createEmptyMeasures(measureCount, { numerator, denominator }),
         lyricLines: [],
@@ -299,7 +277,7 @@ export default function NotAngkaEditor() {
     setUiState({ newScoreDialogOpen: false })
   }
 
-  const noteProperties = useCallback(() => {
+  const noteProperties = useMemo(() => {
     if (!selectedNoteId) return null
     for (const part of score.parts) {
       for (const measure of part.measures) {
@@ -319,14 +297,14 @@ export default function NotAngkaEditor() {
       }
     }
     return null
-  }, [selectedNoteId, score])()
+  }, [selectedNoteId, score])
 
   return (
     <div className="flex h-screen flex-col bg-background">
       <TopBar
         filename={score.title || "Untitled Score"}
         onNewFile={() => setUiState({ newScoreDialogOpen: true })}
-        onOpenFile={() => {}}
+        onOpenFile={() => {}}   /* M8: file open/save + MusicXML import/export */
         onSaveFile={() => {}}
         onExportPdf={() => window.print()}
         onExportMusicXml={() => {}}
@@ -342,14 +320,14 @@ export default function NotAngkaEditor() {
       <Toolbar
         activeDuration={editorState.activeDuration}
         onDurationChange={handleDurationChange}
-        onDot={() => {}}
+        onDot={() => {}}   /* dot/tie entry is keyboard-only ("." / "-"); toolbar buttons are display placeholders */
         onTie={() => {}}
         tieActive={false}
         activeAccidental={editorState.activeAccidental}
         onAccidentalChange={(accidental) => setEditorState({ activeAccidental: accidental })}
         octaveShift={editorState.activeOctaveShift}
-        onOctaveUp={() => setEditorState({ activeOctaveShift: Math.min(editorState.activeOctaveShift + 1, 2) })}
-        onOctaveDown={() => setEditorState({ activeOctaveShift: Math.max(editorState.activeOctaveShift - 1, -2) })}
+        onOctaveUp={() => setEditorState({ activeOctaveShift: Math.min(editorState.activeOctaveShift + 1, MAX_OCTAVE_SHIFT) })}
+        onOctaveDown={() => setEditorState({ activeOctaveShift: Math.max(editorState.activeOctaveShift - 1, -MAX_OCTAVE_SHIFT) })}
         activeArticulations={editorState.activeArticulations}
         onArticulationToggle={handleArticulationToggle}
         onSlurToggle={() => {

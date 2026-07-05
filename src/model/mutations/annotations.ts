@@ -1,0 +1,122 @@
+import type { Score, Annotation, AnnotationType } from "../types"
+import { makeId } from "../accessors/id"
+
+// ── Annotation mutations (M5) ───────────────────────────────────────────────────
+// All pure: return a new Score, never mutate in place. Annotations live in
+// score.annotations and are anchored by { partId, measureIndex, noteId }. The
+// `keyChange` type does NOT exist — key changes are written via setMeasureKeyChange.
+
+export interface CreateAnnotationOptions {
+  partId: string | null
+  measureIndex: number
+  noteId: string | null
+  type: AnnotationType
+  value: string
+  italic?: boolean
+}
+
+export function createAnnotation(score: Score, opts: CreateAnnotationOptions): { score: Score; id: string } {
+  const id = makeId()
+  const annotation: Annotation = {
+    id,
+    partId: opts.partId,
+    measureIndex: opts.measureIndex,
+    noteId: opts.noteId,
+    type: opts.type,
+    value: opts.value,
+    italic: opts.italic ?? false,
+  }
+  return { score: { ...score, annotations: [...score.annotations, annotation] }, id }
+}
+
+// Replace the value of an existing dynamic at the same { partId, measureIndex, noteId },
+// else create a new dynamic annotation. Returns the affected annotation's id.
+export function upsertDynamic(
+  score: Score,
+  slot: { partId: string | null; measureIndex: number; noteId: string | null },
+  value: string,
+): { score: Score; id: string } {
+  const existing = score.annotations.find(
+    (a) =>
+      a.type === "dynamic" &&
+      a.partId === slot.partId &&
+      a.measureIndex === slot.measureIndex &&
+      a.noteId === slot.noteId,
+  )
+  if (existing) {
+    return {
+      score: {
+        ...score,
+        annotations: score.annotations.map((a) => (a.id === existing.id ? { ...a, value } : a)),
+      },
+      id: existing.id,
+    }
+  }
+  return createAnnotation(score, { ...slot, type: "dynamic", value, italic: false })
+}
+
+export function updateAnnotation(
+  score: Score,
+  id: string,
+  patch: { value?: string; italic?: boolean },
+): { score: Score } {
+  return {
+    score: {
+      ...score,
+      annotations: score.annotations.map((a) =>
+        a.id !== id
+          ? a
+          : {
+              ...a,
+              value: patch.value ?? a.value,
+              italic: patch.italic ?? a.italic,
+            },
+      ),
+    },
+  }
+}
+
+export function deleteAnnotation(score: Score, id: string): { score: Score } {
+  return { score: { ...score, annotations: score.annotations.filter((a) => a.id !== id) } }
+}
+
+// Find the annotation anchored at a slot, optionally filtered by type.
+// partId null = system band (above all parts).
+export function findAnnotationAtSlot(
+  score: Score,
+  partId: string | null,
+  measureIndex: number,
+  noteId: string | null,
+  type?: AnnotationType,
+): Annotation | undefined {
+  for (let i = score.annotations.length - 1; i >= 0; i--) {
+    const a = score.annotations[i];
+    if (
+      a.partId === partId &&
+      a.measureIndex === measureIndex &&
+      a.noteId === noteId &&
+      (type === undefined || a.type === type)
+    ) {
+      return a;
+    }
+  }
+  return undefined;
+}
+
+// Write or clear Measure.keyChange at a measure index across every part (measures are
+// mirrored across parts). Never touches score.annotations.
+export function setMeasureKeyChange(
+  score: Score,
+  measureIndex: number,
+  keyName: string | null,
+): { score: Score } {
+  return {
+    score: {
+      ...score,
+      parts: score.parts.map((p) => ({
+        ...p,
+        measures: p.measures.map((m, i) => (i === measureIndex ? { ...m, keyChange: keyName } : m)),
+      })),
+    },
+  }
+}

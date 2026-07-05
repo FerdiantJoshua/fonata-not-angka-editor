@@ -55,12 +55,30 @@ src/
   store/
     useEditorStore.ts                         — Zustand store: score, editorState, uiState + setScore/setEditorState/setUiState; zundo temporal wrapper (partialize: score only, limit: 100); useTemporalStore() hook for undo/redo/canUndo/canRedo; localStorage auto-save (2s debounce) + hydration on load
 
-  model/
-    factory.ts                                — createMeasure(index, timeSignature, barlineEnd): pre-populates notes with rests per §3.1
-    mutations.ts                              — pure (score, …) → { score, newCursor } functions: M2b note entry + navigation; M3 additions: resolveNoteSequence, extendSelection, collapseSelection, toggleSlurOnSelection; M6 additions: addPart, removePart
+  model/                                      — restructured into subfolders (2026-07-05, post-refactor): root = data (types/constants/key-mapping/validation/demo-score) + index; accessors/ = non-mutating helpers & construction; mutations/ = pure score mutations
+    accessors/
+      index.ts                                — barrel; import path "@/src/model/accessors"
+      access.ts                               — partById(), measureAtCursor(), noteAtCursor() read helpers
+      ticks.ts                                — single source of tick arithmetic: DURATION_DENOMINATOR, durationTicks(), noteTicks() (unrounded, entry engine), computeNoteTicks() (rounded, layout engine)
+      id.ts                                   — makeId(prefix = "n"), the ONLY id generator
+      factory.ts                              — createMeasure(index, timeSignature, barlineEnd): pre-populates notes with rests per §3.1 (via makeRest)
+      note-factory.ts                         — makeRest(), makeDot(), remapNoteIds(), greedyFill() (shared engine behind rest/dot/pitch-and-dot fills)
+    clipboard.ts                              — the M7 internal-clipboard singleton (setClipboard/getClipboard/readClipboardForPaste); STATEFUL, so it lives at the model root (import path "@/src/model/clipboard"), not inside accessors/
+    mutations/
+      index.ts                                — barrel; import path "@/src/model/mutations" (unchanged from before the split)
+      entry.ts                                — placeSequence (decomposed: buildConsumeChain/trimChain/distributeSequence/validateDotAndTupletPlacement; copy-on-write clone — untouched parts/measures keep reference identity), insert note/rest/dot, deleteAtCursor, per-note toggles
+      navigation.ts                           — moveCursor, moveToNext/PrevMeasure, groupHeadAndSize, resolveNoteSequence, noteIdToCursorPosition, stepInSequence, cursorSlotStep (+ annotationCursorStep/lyricCursorStep aliases)
+      selection.ts                            — extendSelection, collapseSelection, toggleSlurOnSelection
+      annotations.ts                          — annotation CRUD, findAnnotationAtSlot, setMeasureKeyChange (M5)
+      lyrics.ts                               — ensureFirstVerse, addVerse, removeVerse, setSyllable (M4)
+      parts.ts                                — addPart (single forward time-signature walk), removePart (M6)
+      clipboard-ops.ts                        — normalizeSelectionForClipboard, buildClipboardPayload (map-based), remapIds, detachNotes, pasteAtCursor, cutSelection (single-pass) (M7)
+      measure-ops.ts                          — insert/delete/duplicate measure, shiftMeasureIndicesForInsert/ForDelete, toggleLineBreak, resolveCollapseAction (shared by Ctrl+Shift+M and toolbar), collapseMeasures/expandMeasures
+      measure-ops.test.ts                     — vitest: deleteMeasureAtCursor bookkeeping scenarios + placeSequence structural-sharing check
 
   hooks/
-    useKeyboardHandler.ts                     — global keydown handler for all M2/M3 shortcuts; M3 adds: Shift+←/→ (range selection), Shift+↑/↓ (collapse + part nav), Ctrl+Shift+S (slur toggle); collapse-on-note-entry for pitch keys and plain navigation; post-M6: every cursor-moving key also syncs editorState.activePart to the cursor's part
+    useKeyboardHandler.ts                     — global keydown handling for all M2–M7 shortcuts. Since the 2026-07-05 refactor: module-level exported handlers (handleGlobalKey / handleAnnotationModeKey / handleLyricsModeKey / handleNoteEntryModeKey / dispatchKeyDown) taking a KeyContext — unit-testable without React; the hook registers ONE window listener (useEffect []) reading the latest store slice through a ref; plain-arrow navigation is one NAV_DIRECTION-map block; / and \ accidental toggles share a branch
+    useKeyboardHandler.test.ts                — vitest: per-mode representative keys, arrow-map navigation, Ctrl+Shift+M dispatch
 
   renderer/
     cursor-renderer.tsx                       — Pass 7: renderCursor() → cursor rect over the active note (filled in input mode, outline in select mode); M3: also renders light selection highlight rects for all notes in editorState.selection; M6: renders a transient colored left-margin bar spanning editorState.activePart's band in every row (top edge = RowLayout.partContentTops, so the top-most part's bar starts at its own dynamics band, not the bar-number box)
@@ -119,7 +137,7 @@ openspec/                                — OpenSpec change management director
 - **Code beats archived specs on naming/shape gaps.** When the implementation and an archived capability spec disagree on a field name, field presence, or interface shape, treat the code as SSOT. Archived specs are not always kept in sync with implementation detail changes. Flag the gap in CLAUDE.md rather than silently propagating the stale spec name into new delta specs.
 - **Score canvas is a pure SVG renderer.** It takes props and renders SVG — no internal state for score data.
 - **WYSIWYG.** The canvas must render identically in print mode.
-- **Model import rule.** All imports of score data types come from `@/src/model` (the index). Never import from individual files like `@/src/model/types`.
+- **Model import rule.** Sanctioned import paths since the 2026-07-05 subfolder restructure: `@/src/model` (types, constants, key-mapping, validation, DEMO_SCORE), `@/src/model/accessors` (stateless read helpers, tick math, id, factories), `@/src/model/mutations` (all pure score mutations), and `@/src/model/clipboard` (the one stateful singleton, kept at the root on purpose). Never import individual files beneath the accessors/mutations barrels (e.g. `@/src/model/types`, `@/src/model/mutations/entry`). Known grandfathered exception: `useEditorStore.ts` imports `@/src/model/demo-score` directly.
 - **Variable naming — use full names in code and specs.** The user has renamed short variables to full names for readability: `noteLayout` (not `nl`), `fontSize` (not `fs`), `displaySettings` (not `ds`). Use full names in all new code and spec text. Exceptions: `r` for radius, `i`/`j`/`k` for loop indices, and other universally obvious abbreviations.
 
 ## Post-M6 Refinements (2026-07-04, after the M6 archive)
@@ -130,6 +148,20 @@ Spec bumped v18 → v19 (`not-angka-editor-spec-v19.md`); living capability spec
 - **`RowLayout.partContentTops`** (`src/renderer/layout.ts`): partId → the part's visual content top (its own annotation band + note content). Equals `partTops` for non-first parts; for the first part it excludes the bar-number box row and the system annotation band. Consumed by the active-part highlight bar (Pass 7) and the invalid-measure orange border (Pass 5), so neither covers the bar-number box for the top-most part.
 - **Voice color editing** (`components/editor/voice-panel.tsx` + `src/App.tsx`): each voice row has a color swatch (`<input type="color">`) writing to `Part.color` via `handleVoiceColorChange`; all panel border indicators now derive from `Part.color` (the old name-keyed `voiceColorMap` is gone — it silently broke for renamed parts). `resolveColorToHex()` seeds the picker: computed-style probe + 1×1 canvas **pixel readback** — required because Chrome keeps `oklch(...)` unresolved through both `getComputedStyle().color` and canvas `fillStyle` serialization.
 - **Demo score regenerated** (`src/model/demo-score.ts`, mirrors `sample/demo-score-sample.json`): 31 measures × 4 parts (S/A/T/B). M0–M20 = original feature coverage + M6 fixtures (Soprano M15 deliberately under-full, Alto M16 deliberately over-full, M17 `timeSignatureChange` to 3/4 with valid content, M18 back to 4/4); M21–M30 = "Bagimu Negeri" appended (Tenor/Bass carry it; their M0–M20 are rest-filled skeletons). Soprano has 2 verses. The file is generated from the sample JSON — keep both in sync when editing either.
+
+## Code-Quality Consolidation Refactor (2026-07-05, refactor-code-quality-consolidation)
+
+**All 7 task groups complete (32/32). Not yet archived.** Behavior-preserving except one deliberate fix (below). `pnpm build` clean, `pnpm test` 18/18, full in-browser QA sweep against the demo score passed (entry, modifiers, selection/slur, clipboard, duplicate, line break, collapse-reject toast, lyrics mode, annotation mode, measure delete, undo-to-baseline).
+
+- **mutations.ts is now a pure re-export barrel** over 8 concern modules (`entry`, `navigation`, `selection`, `annotations`, `lyrics`, `parts`, `clipboard-ops`, `measure-ops`) plus shared foundations (`ticks`, `id`, `access`, `note-factory`) — see the file map above. No import site changed.
+- **Behavior fix — `deleteMeasureAtCursor` bookkeeping** (spec delta in the change's `specs/score-mutations/spec.md`): now shifts `Score.lineBreaks` and `Annotation.measureIndex` down past the deleted measure (entries AT the deleted index are dropped), and detaches slurs/annotations/lyric syllables referencing the deleted measure's notes. Previously the model went silently inconsistent (note-anchored annotations still *rendered* correctly because annotation-renderer resolves by `noteId`, which masked it) — annotation-mode selection via `findAnnotationAtSlot`, cross-row band reservation, `noteId:null` anchors, and lineBreaks all read the stale index.
+- **`placeSequence` is copy-on-write**: only the cursor part (and auto-appended measures) is cloned; untouched parts/measures keep reference identity (unit-tested), improving ScoreCanvas memo hits. zundo semantics unchanged.
+- **Keyboard handler**: module-level exported per-mode handlers over a `KeyContext`; single window listener via ref (no re-subscribe per keystroke); `resolveCollapseAction` (measure-ops) is the single collapse/expand command shared by Ctrl+Shift+M and the toolbar button.
+- **"Dsc" vs "Dsc." inconsistency fixed** — `PART_NAME_DEFAULTS`/`PART_COLOR_MAP`/`PART_COLOR_FALLBACK` in constants.ts are the single source (canonical `"Dsc."`); `handleCreateScore` consumes them.
+- **Constants**: `MAX_OCTAVE` (±4, note pitch) vs `MAX_OCTAVE_SHIFT` (±2, entry state) both in constants.ts; `ANNOTATION_STACK_STEP_EXTRA` exported from layout.ts and imported by annotation-renderer (the "must match" comment pair is gone); header-height offsets in layout.ts are named constants (still a budget mirroring header-renderer, not shared coordinates).
+- **Vitest introduced** (`pnpm test`, `vitest.config.ts` standalone with the `@` alias only, environment node): 18 tests across `useKeyboardHandler.test.ts` and `measure-ops.test.ts`. Test fixtures build scores via `createMeasure` — they import only types from the store module (importing its runtime would execute zustand + localStorage hydration in node).
+- **`.claude/launch.json`** now pins vite to port 5180 with `--strictPort` (5173/5174 were occupied by user-run dev servers; the preview tooling needs the port it assigns to match the port vite binds).
+- Removed: `greedyRestFill`'s redundant whole/half loops (identical output via the quarter ladder), layout.ts's unused `SCORE_FONT` re-export, `App.tsx`'s `useCallback(...)()` `noteProperties` (now `useMemo`), per-slur `resolveNoteSequence` recomputation in `isSlurActive`.
 
 ## M7 Implementation Status (m7-layout-editing-conveniences)
 

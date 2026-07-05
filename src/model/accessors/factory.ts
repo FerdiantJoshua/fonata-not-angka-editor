@@ -1,9 +1,5 @@
-import type { Measure, Note, Duration, BarlineType } from "./types"
-
-let _idCounter = 0
-function makeId(): string {
-  return `n${Date.now().toString(36)}${(++_idCounter).toString(36)}`
-}
+import type { Measure, Note, Duration, BarlineType } from "../types"
+import { makeRest } from "./note-factory"
 
 function denominatorToDuration(denominator: number): { duration: Duration; multiplier: number } {
   switch (denominator) {
@@ -24,18 +20,7 @@ export function createMeasure(
   const { duration, multiplier } = denominatorToDuration(timeSignature.denominator)
   const count = timeSignature.numerator * multiplier
 
-  const notes: Note[] = Array.from({ length: count }, () => ({
-    id: makeId(),
-    type: "rest" as const,
-    degree: null,
-    octave: 0,
-    accidental: null,
-    duration,
-    voice: 1,
-    tuplet: null,
-    tied: false,
-    articulations: [],
-  }))
+  const notes: Note[] = Array.from({ length: count }, () => makeRest(duration))
 
   return {
     index,

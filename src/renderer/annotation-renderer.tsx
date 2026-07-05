@@ -1,7 +1,7 @@
 import type { Score, Annotation } from "@/src/model"
 import { SCORE_FONT, MEASURE_LEFT_PAD } from "@/src/model"
 import type { LayoutPlan, RowLayout, NoteLayout, MeasureLayout } from "./layout"
-import { ANNOTATION_FONT_SCALE } from "./layout"
+import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA } from "./layout"
 import type { EditorState } from "@/src/store/useEditorStore"
 
 // ── Tunable visual constants ───────────────────────────────────────────────────
@@ -121,7 +121,8 @@ export function renderAnnotations(
       groupSizeMap.set(a.id, groupCount.get(key) ?? 1)
     }
   }
-  const STACK_STEP = fontSize + 2
+  // Layout reserves band height with the same step (computeAnnotationBandMetrics).
+  const STACK_STEP = fontSize + ANNOTATION_STACK_STEP_EXTRA
 
   // Row-wide max depth per (rowIndex, partId or system): the layout allocates band height based on
   // the deepest co-located stack in the row. Single annotations must anchor to the BOTTOM

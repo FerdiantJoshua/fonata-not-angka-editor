@@ -1,0 +1,23 @@
+// Pure re-export barrel. The mutation engine was split by concern (2026-07-05);
+// every import site keeps using "@/src/model/mutations" unchanged.
+//
+//   entry.ts         — tick-consume placement engine (placeSequence), note/rest/dot
+//                      insertion, delete-to-rest, per-note toggles
+//   navigation.ts    — cursor movement, collapsed-block stops, note-sequence
+//                      resolution, cursorSlotStep (+ annotation/lyric aliases)
+//   selection.ts     — range selection + slur toggle
+//   annotations.ts   — annotation CRUD + Measure.keyChange writes (M5)
+//   lyrics.ts        — verse management + syllable commits (M4)
+//   parts.ts         — addPart / removePart (M6)
+//   clipboard-ops.ts — copy-range normalization, payload build, paste, cut (M7)
+//   measure-ops.ts   — measure insert/delete/duplicate, line breaks,
+//                      multi-rest collapse/expand (M2b + M7)
+
+export * from "./entry"
+export * from "./navigation"
+export * from "./selection"
+export * from "./annotations"
+export * from "./lyrics"
+export * from "./parts"
+export * from "./clipboard-ops"
+export * from "./measure-ops"

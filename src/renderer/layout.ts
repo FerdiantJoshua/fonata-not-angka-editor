@@ -1,4 +1,5 @@
-import type { Score, Note, Duration, Part, Annotation } from "@/src/model"
+import type { Score, Note, Part, Annotation } from "@/src/model"
+import { computeNoteTicks } from "@/src/model/accessors"
 import {
   DEFAULT_DIVISION,
   BASE_NOTE_WIDTH,
@@ -8,7 +9,6 @@ import {
   BAR_NUMBER_BOX_HEIGHT_EXTRA,
   BAR_NUMBER_BOX_TOP_MARGIN,
   OVERLINE_COUNT,
-  SCORE_FONT,
 } from "@/src/model"
 
 // ── Public interfaces ───────────────────────────────────────────────────────
@@ -127,22 +127,10 @@ interface RowPositions {
 export function numeralCapH(fontSize: number): number { return fontSize * 0.75 }
 
 // ── Duration helpers ────────────────────────────────────────────────────────
+// Tick arithmetic lives in the shared model module (src/model/accessors/ticks.ts);
+// re-exported here because the layout pipeline is this function's main consumer.
 
-const DURATION_DENOMINATOR: Record<Duration, number> = {
-  whole: 1, half: 2, quarter: 4, eighth: 8, sixteenth: 16, thirtysecond: 32,
-}
-
-function baseTicks(dur: Duration, division: number): number {
-  return (4 * division) / DURATION_DENOMINATOR[dur]
-}
-
-export function computeNoteTicks(note: Note, division: number): number {
-  const base = baseTicks(note.duration, division)
-  if (note.tuplet !== null) {
-    return Math.round((base * note.tuplet.ratio.normal) / note.tuplet.ratio.actual)
-  }
-  return base
-}
+export { computeNoteTicks }
 
 // ── computeDivision ─────────────────────────────────────────────────────────
 
@@ -196,14 +184,27 @@ function slotMinWidth(note: Note, fontSize: number): number {
 }
 
 // ── Header height estimate ───────────────────────────────────────────────────
+// These constants approximate the vertical space header-renderer.tsx actually draws
+// into (title, subtitle, attribution, key/time/tempo lines). They are a height
+// *budget*, not shared drawing coordinates — keep them in sync with that renderer
+// when its vertical rhythm changes.
+
+const HEADER_TITLE_FONT_SCALE = 2.2      // title block height as a fontSize multiple
+const HEADER_TITLE_GAP = 12              // px — initial top pad + gap after title
+const HEADER_SUBTITLE_FONT_SCALE = 1.4
+const HEADER_SUBTITLE_GAP = 6
+const HEADER_ATTRIBUTION_FONT_SCALE = 0.9  // composer/lyricist/arranger line
+const HEADER_KEYLINE_FONT_SCALE = 1.2      // key/time/tempo line
+const HEADER_KEYLINE_GAP = 8
+const HEADER_BOTTOM_GAP = 10             // px — gap before the first row
 
 function estimateHeaderHeight(score: Score): number {
-  const fs = score.displaySettings.fontSize
-  let h = fs * 2.2 + 12   // HEADER_INITIAL_Y_PAD + title text + gap
-  if (score.subtitle) h += fs * 1.4 + 6
-  if (score.lyricist || score.composer || score.arranger) h += fs * 0.9  // attr line + gaps
-  h += fs * 1.2 + 8        // key/time/tempo line
-  h += 10                  // gap before first row
+  const fontSize = score.displaySettings.fontSize
+  let h = fontSize * HEADER_TITLE_FONT_SCALE + HEADER_TITLE_GAP
+  if (score.subtitle) h += fontSize * HEADER_SUBTITLE_FONT_SCALE + HEADER_SUBTITLE_GAP
+  if (score.lyricist || score.composer || score.arranger) h += fontSize * HEADER_ATTRIBUTION_FONT_SCALE
+  h += fontSize * HEADER_KEYLINE_FONT_SCALE + HEADER_KEYLINE_GAP
+  h += HEADER_BOTTOM_GAP
   return Math.ceil(h)
 }
 
@@ -223,6 +224,7 @@ const TUPLET_HEIGHT_NO_OVERLINES = 12     // px — tuplet bracket budget when n
 const ARTICULATION_ABOVE_GAP = 2   // px — layout gap above overlines before first articulation
 const ARTICULATION_STEP_H = 8      // px — layout height reserved per articulation symbol
 export const ANNOTATION_FONT_SCALE = 0.85   // annotation text size relative to score fontSize (shared with renderer)
+export const ANNOTATION_STACK_STEP_EXTRA = 2  // px added to annotation font size per stacked slot (shared with annotation-renderer)
 const ANNOTATION_BAND_BOTTOM_GAP = 6        // px gap below annotation text before the next content
 const PART_ANNOTATION_TOP_GAP = 4           // px gap between bar-number box bottom and the first part's annotation band top
 export const LYRIC_LINE_H = 14            // px — height per lyric text line (verse spacing)
@@ -507,8 +509,7 @@ function computeAnnotationBandMetrics(
   const annFontSize = fontSize * ANNOTATION_FONT_SCALE
   const bandH = annFontSize + ANNOTATION_BAND_BOTTOM_GAP
   const ascent = annFontSize
-  // Must match STACK_STEP in annotation-renderer.tsx
-  const stackStepH = annFontSize + 2
+  const stackStepH = annFontSize + ANNOTATION_STACK_STEP_EXTRA
 
   // Per-part max stack depth
   const partDepths: Record<string, number> = {}
@@ -861,5 +862,3 @@ export function assertTickAlignment(plan: LayoutPlan): void {
   }
 }
 
-// Re-export SCORE_FONT for renderers that need it
-export { SCORE_FONT }

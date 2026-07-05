@@ -37,6 +37,12 @@ export {
   BAR_NUMBER_BOX_HEIGHT_EXTRA,
   BAR_NUMBER_BOX_TOP_MARGIN,
   SCORE_FONT,
+  PART_NAME_DEFAULTS,
+  PART_COLOR_MAP,
+  PART_COLOR_FALLBACK,
+  MAX_OCTAVE,
+  MAX_OCTAVE_SHIFT,
+  COLLAPSE_REJECT_MESSAGE,
 } from "./constants"
 
 export {
@@ -54,5 +60,3 @@ export {
 } from "./validation"
 
 export { DEMO_SCORE } from "./demo-score"
-
-export { createMeasure } from "./factory"
