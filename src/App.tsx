@@ -309,8 +309,8 @@ export default function NotAngkaEditor() {
         onExportPdf={() => window.print()}
         onExportMusicXml={() => {}}
         onImportMusicXml={() => {}}
-        onUndo={undo}
-        onRedo={redo}
+        onUndo={() => undo()}   /* zundo's undo/redo take an optional steps count — the click MouseEvent must not leak into it */
+        onRedo={() => redo()}
         canUndo={canUndo}
         canRedo={canRedo}
         onShowShortcuts={() => setUiState({ shortcutsModalOpen: true })}
