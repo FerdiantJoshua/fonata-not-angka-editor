@@ -1,6 +1,7 @@
 import type { Score } from "@/src/model"
 import { BAR_NUMBER_BOX_WIDTH, BAR_NUMBER_BOX_HEIGHT_EXTRA, BAR_NUMBER_BOX_TOP_MARGIN, SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, MeasureLayout, RowLayout } from "./layout"
+import { lineBreakHitValue } from "./hit-testing"
 
 // ── Module constants ─────────────────────────────────────────────────────────
 
@@ -214,11 +215,11 @@ function drawLineBreakMarkers(plan: LayoutPlan, score: Score, ds: Score["display
   for (const row of plan.rows) {
     for (const measure of row.measures) {
       const count = measure.isCollapsedBlock ? (measure.collapsedCount ?? 1) : 1
-      let matches = false
+      let matchedIndex = -1
       for (let i = 0; i < count; i++) {
-        if (lineBreakSet.has(measure.measureIndex + i)) { matches = true; break }
+        if (lineBreakSet.has(measure.measureIndex + i)) { matchedIndex = measure.measureIndex + i; break }
       }
-      if (!matches) continue
+      if (matchedIndex < 0) continue
       elements.push(
         <text
           key={`linebreak-m${measure.measureIndex}`}
@@ -227,6 +228,8 @@ function drawLineBreakMarkers(plan: LayoutPlan, score: Score, ds: Score["display
           y={row.y + ds.fontSize * LINE_BREAK_MARKER_Y_SCALE}
           fontSize={ds.fontSize * LINE_BREAK_MARKER_FONT_SCALE}
           fill="#6b7280"
+          data-hit={lineBreakHitValue(matchedIndex)}
+          style={{ cursor: "pointer" }}
         >
           ↵
         </text>

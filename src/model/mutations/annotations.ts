@@ -80,6 +80,24 @@ export function deleteAnnotation(score: Score, id: string): { score: Score } {
   return { score: { ...score, annotations: score.annotations.filter((a) => a.id !== id) } }
 }
 
+// Re-anchors an existing annotation to a new slot/band — the mutation behind mouse
+// drag-to-reposition (M7.5 §3.11): horizontal = slot (noteId/measureIndex), vertical =
+// band (partId null for system, else that part). One undo step, applied on drop only.
+export function reanchorAnnotation(
+  score: Score,
+  id: string,
+  target: { partId: string | null; measureIndex: number; noteId: string | null },
+): { score: Score } {
+  return {
+    score: {
+      ...score,
+      annotations: score.annotations.map((a) =>
+        a.id === id ? { ...a, partId: target.partId, measureIndex: target.measureIndex, noteId: target.noteId } : a
+      ),
+    },
+  }
+}
+
 // Find the annotation anchored at a slot, optionally filtered by type.
 // partId null = system band (above all parts).
 export function findAnnotationAtSlot(

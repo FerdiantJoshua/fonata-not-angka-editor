@@ -3,6 +3,7 @@ import { SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, RowLayout, NoteLayout } from "./layout"
 import { LYRIC_LINE_H } from "./layout"
 import { resolveNoteSequence } from "@/src/model/mutations"
+import { lyricHitValue } from "./hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
 
 // ── Tunable visual constants ───────────────────────────────────────────────────
@@ -112,6 +113,21 @@ export function renderLyrics(
           v === editorState.activeLyricLine &&
           entry.id === cursorNoteId
         const text = isActive ? editorState.lyricDraft : textOf(i)
+
+        // Invisible hit target spanning the slot, so an empty (untyped) slot is still
+        // clickable to enter lyrics mode there (M7.5 §5.2 — "including an empty slot").
+        elements.push(
+          <rect
+            key={`lyrhit-${part.id}-${v}-${entry.id}`}
+            x={entry.nl.slotX}
+            y={baseline - fontSize}
+            width={entry.nl.slotWidth}
+            height={fontSize + 4}
+            fill="transparent"
+            data-hit={lyricHitValue(part.id, v, entry.id)}
+            style={{ cursor: "pointer" }}
+          />
+        )
 
         if (text !== "") {
           elements.push(

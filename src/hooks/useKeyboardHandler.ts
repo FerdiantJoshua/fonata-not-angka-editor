@@ -35,6 +35,7 @@ import {
   collapseMeasures,
   expandMeasures,
   resolveCollapseAction,
+  removeSlurById,
 } from "@/src/model/mutations"
 import { setClipboard, getClipboard, readClipboardForPaste } from "@/src/model/clipboard"
 import { partById, measureAtCursor, noteAtCursor } from "@/src/model/accessors"
@@ -405,7 +406,17 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
   }
   if (e.key === "Escape") {
     e.preventDefault()
-    setEditorState({ mode: "select" })
+    setEditorState({ mode: "select", selectedSlurId: null })
+    return
+  }
+
+  // ── Selected slur: Delete/Backspace removes it (M7.5) ────────────────────
+  // Runs before the note delete-to-rest path below — a selected slur takes priority
+  // over whatever the cursor happens to be sitting on.
+  if (editorState.selectedSlurId && (e.key === "Delete" || e.key === "Backspace")) {
+    e.preventDefault()
+    setScore(removeSlurById(score, editorState.selectedSlurId).score)
+    setEditorState({ selectedSlurId: null })
     return
   }
 

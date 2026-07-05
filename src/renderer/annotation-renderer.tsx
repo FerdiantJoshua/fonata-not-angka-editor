@@ -2,6 +2,7 @@ import type { Score, Annotation } from "@/src/model"
 import { SCORE_FONT, MEASURE_LEFT_PAD } from "@/src/model"
 import type { LayoutPlan, RowLayout, NoteLayout, MeasureLayout } from "./layout"
 import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA } from "./layout"
+import { annotationHitValue } from "./hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
 
 // ── Tunable visual constants ───────────────────────────────────────────────────
@@ -197,6 +198,8 @@ export function renderAnnotations(
         fontWeight={bold ? "bold" : "normal"}
         fontStyle={italic ? "italic" : "normal"}
         fill={ANNOTATION_TEXT_FILL}
+        data-hit={annotationHitValue(a.id)}
+        style={{ cursor: "pointer" }}
       >
         {text}
       </text>,

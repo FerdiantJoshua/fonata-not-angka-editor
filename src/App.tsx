@@ -1,12 +1,13 @@
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import { TopBar } from "@/components/editor/top-bar"
 import { Toolbar } from "@/components/editor/toolbar"
 import { VoicePanel } from "@/components/editor/voice-panel"
 import { PropertiesPanel } from "@/components/editor/properties-panel"
-import { ScoreCanvas } from "@/src/components/editor/ScoreCanvas"
+import { ScoreCanvas, type ScoreCanvasProps } from "@/src/components/editor/ScoreCanvas"
 import { KeyboardShortcutsModal } from "@/components/editor/keyboard-shortcuts-modal"
 import { NewScoreDialog, NewScoreSettings } from "@/components/editor/new-score-dialog"
 import { KeyChangeDialog } from "@/components/editor/key-change-dialog"
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { useEditorStore, useTemporalStore } from "@/src/store/useEditorStore"
 import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
 import type { Part, Score, ScoreDisplaySettings, ArticulationMark, AnnotationType, DynamicValue, TonicMode } from "@/src/model"
@@ -16,10 +17,14 @@ import {
   toggleSlurOnSelection, resolveNoteSequence, addVerse, removeVerse,
   upsertDynamic, createAnnotation, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
   addPart, removePart, collapseMeasures, expandMeasures, resolveCollapseAction,
+  toggleLineBreak, noteIdToCursorPosition, reorderParts, reanchorAnnotation,
+  insertMeasureAfterCursor, deleteMeasureAtCursor, duplicateMeasure, measureHasNonRest,
 } from "@/src/model/mutations"
+import type { HitRegion } from "@/src/renderer/hit-testing"
 import { Toaster } from "@/components/ui/toaster"
 import { toast } from "@/hooks/use-toast"
 import { COLLAPSE_REJECT_MESSAGE } from "@/src/model"
+import type { CursorPosition } from "@/src/store/useEditorStore"
 
 function createEmptyMeasures(
   count: number,
@@ -35,6 +40,10 @@ export default function NotAngkaEditor() {
   const { undo, redo, canUndo, canRedo } = useTemporalStore()
 
   useKeyboardHandler({ score, editorState, setScore, setEditorState, setUiState, undo, redo })
+
+  // Right-click context menu region (M7.5): stashed as (partId, measureIndex) identifiers,
+  // not object references, and re-validated through accessors before any item mutates.
+  const [contextMenuTarget, setContextMenuTarget] = useState<{ partId: string; measureIndex: number } | null>(null)
 
   const selectedNoteId = editorState.selection?.[0] ?? null
 
@@ -93,21 +102,194 @@ export default function NotAngkaEditor() {
     })
   }
 
-  const handleNoteClick = (partId: string, measureIndex: number, noteId: string) => {
-    const measure = partById(score, partId)?.measures[measureIndex]
-    const noteIndex = measure?.notes.findIndex((n) => n.id === noteId) ?? -1
+  // ── Canvas mouse interaction (M7.5) ───────────────────────────────────────
+  // Single App-level dispatcher: ScoreCanvas stays a pure renderer that only reports
+  // hits (region + gesture); all state transitions live here (design D3).
+
+  const handleShiftClickNote = (region: Extract<HitRegion, { kind: "note" }>) => {
+    const anchor = editorState.selectionAnchor ?? editorState.cursorPosition
+    if (!anchor) {
+      handleNoteRegionHit(region, "click")
+      return
+    }
+    if (anchor.partId !== region.partId) {
+      toast({ title: "Can't extend selection", description: "Selection must stay within one voice", variant: "destructive" })
+      return
+    }
+    const anchorNote = noteAtCursor(score, anchor)
+    const clickNote = partById(score, region.partId)?.measures[region.measureIndex]?.notes[region.noteIndex]
+    if (!anchorNote || !clickNote) return
+    const seq = resolveNoteSequence(score, anchor.partId, anchorNote.voice)
+    const anchorIdx = seq.indexOf(anchorNote.id)
+    const clickIdx = seq.indexOf(clickNote.id)
+    if (anchorIdx < 0 || clickIdx < 0) return
+    const from = Math.min(anchorIdx, clickIdx)
+    const to = Math.max(anchorIdx, clickIdx)
     setEditorState({
-      selection: [noteId],
-      activePart: partId,
-      cursorPosition: noteIndex >= 0 ? { partId, measureIndex, noteIndex } : null,
+      selectionAnchor: anchor,
+      cursorPosition: { partId: region.partId, measureIndex: region.measureIndex, noteIndex: region.noteIndex },
+      selection: seq.slice(from, to + 1),
+      activePart: region.partId,
     })
     setUiState({ panelMode: "note" })
   }
 
-  const handleCanvasClick = () => {
-    setEditorState({ selection: null })
-    setUiState({ panelMode: "score" })
+  const handleNoteRegionHit = (region: Extract<HitRegion, { kind: "note" }>, gesture: "click" | "dblclick") => {
+    setEditorState({
+      cursorPosition: { partId: region.partId, measureIndex: region.measureIndex, noteIndex: region.noteIndex },
+      activePart: region.partId,
+      mode: gesture === "dblclick" ? "input" : "select",
+      selection: null,
+      selectionAnchor: null,
+    })
+    setUiState({ panelMode: "note" })
   }
+
+  const handleLyricRegionHit = (region: Extract<HitRegion, { kind: "lyric" }>) => {
+    const pos = noteIdToCursorPosition(score, region.partId, region.noteId)
+    if (!pos) return
+    const draft = partById(score, region.partId)?.lyricLines[region.verseIndex]?.syllables[region.noteId]?.text ?? ""
+    setEditorState({
+      mode: "lyrics",
+      cursorPosition: pos,
+      activePart: region.partId,
+      activeLyricLine: region.verseIndex,
+      lyricDraft: draft,
+      selection: null,
+      selectionAnchor: null,
+    })
+  }
+
+  const handleAnnotationRegionHit = (region: Extract<HitRegion, { kind: "annotation" }>) => {
+    const ann = score.annotations.find((a) => a.id === region.annotationId)
+    if (!ann) return
+    const partId = ann.partId ?? editorState.cursorPosition?.partId ?? score.parts.find((p) => p.visible)?.id ?? score.parts[0]?.id
+    let cursorPosition = editorState.cursorPosition
+    if (partId) {
+      const measure = partById(score, partId)?.measures[ann.measureIndex]
+      if (measure) {
+        const noteIndex = ann.noteId ? measure.notes.findIndex((n) => n.id === ann.noteId) : 0
+        cursorPosition = { partId, measureIndex: ann.measureIndex, noteIndex: Math.max(0, noteIndex) }
+      }
+    }
+    setEditorState({
+      mode: "annotation",
+      selectedAnnotationId: ann.id,
+      annotationBand: ann.partId === null ? "system" : "part",
+      cursorPosition,
+      activePart: ann.partId ?? editorState.activePart,
+    })
+    setUiState({ panelMode: "annotation" })
+  }
+
+  const handleCanvasHit: ScoreCanvasProps["onHit"] = (region, gesture) => {
+    if (gesture.kind === "contextmenu") {
+      if (region.kind === "note" || region.kind === "collapsedBlock") {
+        setContextMenuTarget({ partId: region.partId, measureIndex: region.measureIndex })
+      } else {
+        setContextMenuTarget(null)
+      }
+      return
+    }
+    switch (region.kind) {
+      case "note":
+        if (gesture.kind === "click" && gesture.shiftKey) {
+          handleShiftClickNote(region)
+        } else {
+          handleNoteRegionHit(region, gesture.kind === "dblclick" ? "dblclick" : "click")
+        }
+        return
+      case "collapsedBlock":
+        if (gesture.kind === "dblclick") {
+          setScore(expandMeasures(score, region.measureIndex).score)
+          return
+        }
+        setEditorState({
+          cursorPosition: { partId: region.partId, measureIndex: region.measureIndex, noteIndex: 0 },
+          activePart: region.partId,
+          mode: "select",
+          selection: null,
+          selectionAnchor: null,
+        })
+        setUiState({ panelMode: "note" })
+        return
+      case "header":
+        setEditorState({ selection: null, selectionAnchor: null })
+        setUiState({ panelMode: "score" })
+        return
+      case "slur":
+        setEditorState({ selectedSlurId: region.slurId })
+        return
+      case "annotation":
+        handleAnnotationRegionHit(region)
+        return
+      case "lyric":
+        handleLyricRegionHit(region)
+        return
+      case "lineBreak":
+        setScore(toggleLineBreak(score, region.measureIndex).score)
+        return
+      case "deadSpace":
+        return
+    }
+  }
+
+  // ── Right-click context menu items (M7.5) ────────────────────────────────
+  // Re-validates the stashed (partId, measureIndex) through accessors before mutating —
+  // a no-op + toast if the score changed under the menu (design D6 / Risks).
+  function validContextTarget(): { partId: string; measureIndex: number } | null {
+    if (!contextMenuTarget) return null
+    const measure = partById(score, contextMenuTarget.partId)?.measures[contextMenuTarget.measureIndex]
+    return measure ? contextMenuTarget : null
+  }
+
+  function withValidTarget(fn: (t: { partId: string; measureIndex: number }) => void) {
+    const t = validContextTarget()
+    if (!t) {
+      toast({ title: "Can't do that", description: "That measure no longer exists.", variant: "destructive" })
+      return
+    }
+    fn(t)
+  }
+
+  const handleContextInsertAfter = () => withValidTarget((t) => {
+    const result = insertMeasureAfterCursor(score, { partId: t.partId, measureIndex: t.measureIndex, noteIndex: 0 })
+    setScore(result.score)
+  })
+
+  const handleContextDelete = () => withValidTarget((t) => {
+    const hasContent = measureHasNonRest(score, t.partId, t.measureIndex)
+    if (hasContent && !window.confirm("Delete this measure? It contains notes.")) return
+    const result = deleteMeasureAtCursor(score, { partId: t.partId, measureIndex: t.measureIndex, noteIndex: 0 })
+    setScore(result.score)
+  })
+
+  const handleContextDuplicate = () => withValidTarget((t) => {
+    const result = duplicateMeasure(score, t.measureIndex)
+    setScore(result.score)
+  })
+
+  const handleContextCollapseExpand = () => withValidTarget((t) => {
+    const measure = partById(score, t.partId)!.measures[t.measureIndex]
+    if (measure.collapsed) {
+      setScore(expandMeasures(score, t.measureIndex).score)
+      return
+    }
+    const result = collapseMeasures(score, t.measureIndex, 1)
+    if (result.rejected) {
+      toast({ title: "Can't collapse", description: COLLAPSE_REJECT_MESSAGE[result.rejected], variant: "destructive" })
+      return
+    }
+    setScore(result.score)
+  })
+
+  const handleContextLineBreak = () => withValidTarget((t) => {
+    setScore(toggleLineBreak(score, t.measureIndex).score)
+  })
+
+  const contextTargetMeasure = contextMenuTarget
+    ? partById(score, contextMenuTarget.partId)?.measures[contextMenuTarget.measureIndex]
+    : undefined
 
   const handleVoiceSelect = (id: string) => setEditorState({ activePart: id })
 
@@ -143,11 +325,8 @@ export default function NotAngkaEditor() {
     })
   }
 
-  const handleVoiceReorder = (fromIndex: number, toIndex: number) => {
-    const nextParts = [...score.parts]
-    const [removed] = nextParts.splice(fromIndex, 1)
-    nextParts.splice(toIndex, 0, removed)
-    setScore({ ...score, parts: nextParts })
+  const handleVoiceReorder = (partId: string, toIndex: number) => {
+    setScore(reorderParts(score, partId, toIndex).score)
   }
 
   const handleVerseAdd = (partId: string) => {
@@ -226,6 +405,13 @@ export default function NotAngkaEditor() {
     if (!selectedAnnotation) return
     setScore(deleteAnnotation(score, selectedAnnotation.id).score)
     setEditorState({ selectedAnnotationId: null })
+  }
+
+  const handleAnnotationReanchor = (
+    annotationId: string,
+    target: { partId: string | null; measureIndex: number; noteId: string | null },
+  ) => {
+    setScore(reanchorAnnotation(score, annotationId, target).score)
   }
 
   // ── Key change dialog (M5) ────────────────────────────────────────────────
@@ -364,14 +550,39 @@ export default function NotAngkaEditor() {
           onToggleCollapse={() => setUiState({ leftPanelCollapsed: !uiState.leftPanelCollapsed })}
         />
 
-        <ScoreCanvas
-          score={score}
-          displaySettings={score.displaySettings}
-          zoom={uiState.zoom}
-          selectedNoteId={selectedNoteId}
-          editorState={editorState}
-          onNoteClick={handleNoteClick}
-        />
+        <ContextMenu>
+          <ContextMenuTrigger className="contents">
+            <ScoreCanvas
+              score={score}
+              displaySettings={score.displaySettings}
+              zoom={uiState.zoom}
+              selectedNoteId={selectedNoteId}
+              editorState={editorState}
+              onHit={handleCanvasHit}
+              onAnnotationReanchor={handleAnnotationReanchor}
+            />
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            <ContextMenuItem disabled={!contextMenuTarget} onSelect={handleContextInsertAfter}>
+              Insert measure after
+            </ContextMenuItem>
+            <ContextMenuItem disabled={!contextMenuTarget} onSelect={handleContextDelete}>
+              Delete measure
+            </ContextMenuItem>
+            <ContextMenuItem disabled={!contextMenuTarget} onSelect={handleContextDuplicate}>
+              Duplicate measure
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem disabled={!contextMenuTarget} onSelect={handleContextCollapseExpand}>
+              {contextTargetMeasure?.collapsed ? "Expand multi-rest" : "Collapse to multi-rest"}
+            </ContextMenuItem>
+            <ContextMenuItem disabled={!contextMenuTarget} onSelect={handleContextLineBreak}>
+              {contextMenuTarget && score.lineBreaks.includes(contextMenuTarget.measureIndex)
+                ? "Remove line break"
+                : "Force line break"}
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
 
         <PropertiesPanel
           mode={uiState.panelMode}

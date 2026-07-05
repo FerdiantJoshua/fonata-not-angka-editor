@@ -47,6 +47,7 @@ export interface EditorState {
   lyricDraft: string           // in-progress syllable text; lives outside `score` (no undo entries)
   selectedAnnotationId: string | null  // selected annotation in annotation mode; outside `score` (no undo entries)
   annotationBand: "system" | "part"    // which band the annotation cursor occupies; "system" → partId:null on create
+  selectedSlurId: string | null        // slur selected by arc click (M7.5); outside `score` (no undo entries)
 }
 
 export interface UiState {
@@ -87,6 +88,7 @@ export const useEditorStore = create<EditorStore>()(
         lyricDraft: "",
         selectedAnnotationId: null,
         annotationBand: "part",
+        selectedSlurId: null,
       },
       uiState: {
         leftPanelCollapsed: false,
@@ -100,7 +102,21 @@ export const useEditorStore = create<EditorStore>()(
       },
       setScore: (score) => set({ score }),
       setEditorState: (patch) =>
-        set((state) => ({ editorState: { ...state.editorState, ...patch } })),
+        set((state) => {
+          const prev = state.editorState
+          const next = { ...prev, ...patch }
+          // selectedSlurId is transient (M7.5): clear it on any cursor move, selection
+          // change, or mode change, unless the caller is explicitly setting it itself.
+          const clearsSlur =
+            prev.selectedSlurId !== null &&
+            !("selectedSlurId" in patch) &&
+            (
+              ("cursorPosition" in patch && patch.cursorPosition !== prev.cursorPosition) ||
+              ("selection" in patch && patch.selection !== prev.selection) ||
+              ("mode" in patch && patch.mode !== prev.mode)
+            )
+          return { editorState: clearsSlur ? { ...next, selectedSlurId: null } : next }
+        }),
       setUiState: (patch) =>
         set((state) => ({ uiState: { ...state.uiState, ...patch } })),
     }),

@@ -102,3 +102,13 @@ export function toggleSlurOnSelection(
   }
   return { score: { ...score, slurs: [...score.slurs, newSlur] } }
 }
+
+// ── removeSlurById ────────────────────────────────────────────────────────────
+// Mouse path for slur removal (M7.5): the slur-arc click sets `selectedSlurId`, and
+// Delete/Backspace calls this before the note delete-to-rest path — removes only the
+// slur, leaving the underlying notes untouched.
+
+export function removeSlurById(score: Score, slurId: string): { score: Score } {
+  if (!score.slurs.some((s) => s.id === slurId)) return { score }
+  return { score: { ...score, slurs: score.slurs.filter((s) => s.id !== slurId) } }
+}

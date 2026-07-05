@@ -1,9 +1,13 @@
 import type { Score } from "@/src/model"
 import type { LayoutPlan, NoteLayout, RowLayout } from "./layout"
 import { OVERLINE_BOTTOM_GAP, OVERLINE_STROKE_WIDTH, OVERLINE_INTER_GAP } from "./layout"
+import { DATA_HIT_ATTR, slurHitValue } from "./hit-testing"
+import type { EditorState } from "@/src/store/useEditorStore"
 
 const SLUR_STROKE_COLOR = "#1a1a1a"
+const SLUR_SELECTED_COLOR = "rgba(59, 130, 246, 0.9)"
 const SLUR_STROKE_WIDTH = 0.75
+const SLUR_HIT_CORRIDOR_WIDTH = 6  // px — invisible widened stroke for a forgiving click target (M7.5)
 const ARC_HEIGHT_MIN = 6    // px minimum arc height
 const ARC_HEIGHT_MAX = 20   // px maximum arc height
 const ARC_HEIGHT_SCALE = 0.08  // scales linearly with horizontal span
@@ -55,7 +59,37 @@ function resolveNote(
   return null
 }
 
-export function renderSlurs(plan: LayoutPlan, score: Score): React.ReactElement[] {
+// Renders one visible arc `<path>` plus an invisible widened hit-corridor `<path>`
+// sharing the same `d`, both carrying the slur's `data-hit` value (M7.5 §4.5 / D1).
+function renderArcWithHitCorridor(key: string, d: string, slurId: string, selected: boolean): React.ReactElement[] {
+  const hitValue = slurHitValue(slurId)
+  return [
+    <path
+      key={`${key}-hit`}
+      d={d}
+      fill="none"
+      stroke="transparent"
+      strokeWidth={SLUR_HIT_CORRIDOR_WIDTH}
+      data-hit={hitValue}
+      style={{ cursor: "pointer" }}
+    />,
+    <path
+      key={key}
+      d={d}
+      fill="none"
+      stroke={selected ? SLUR_SELECTED_COLOR : SLUR_STROKE_COLOR}
+      strokeWidth={selected ? SLUR_STROKE_WIDTH + 0.5 : SLUR_STROKE_WIDTH}
+      data-hit={hitValue}
+      style={{ cursor: "pointer" }}
+    />,
+  ]
+}
+
+export function renderSlurs(
+  plan: LayoutPlan,
+  score: Score,
+  editorState?: Pick<EditorState, "selectedSlurId">,
+): React.ReactElement[] {
   if (score.slurs.length === 0) return []
 
   const elements: React.ReactElement[] = []
@@ -67,23 +101,16 @@ export function renderSlurs(plan: LayoutPlan, score: Score): React.ReactElement[
 
     const { noteLayout: startNl, rowLayout: startRow } = startInfo
     const { noteLayout: endNl,   rowLayout: endRow   } = endInfo
+    const selected = editorState?.selectedSlurId === slur.id
 
     if (startRow.rowIndex === endRow.rowIndex) {
       // Same row: single arc. Use the higher (smaller Y) of the two anchor points
       // so the arc clears both notes' overlines.
       const baselineY = Math.min(noteSlurAnchorY(startNl), noteSlurAnchorY(endNl))
       const d = buildArcPath(startNl.x, endNl.x, baselineY, Math.abs(endNl.x - startNl.x))
-      elements.push(
-        <path
-          key={`slur-${slur.id}`}
-          d={d}
-          fill="none"
-          stroke={SLUR_STROKE_COLOR}
-          strokeWidth={SLUR_STROKE_WIDTH}
-        />
-      )
+      elements.push(...renderArcWithHitCorridor(`slur-${slur.id}`, d, slur.id, selected))
     } else {
-      elements.push(...renderSplitSlur(slur.id, slur.partId, startNl, endNl, startRow, endRow, plan))
+      elements.push(...renderSplitSlur(slur.id, slur.partId, startNl, endNl, startRow, endRow, plan, selected))
     }
   }
 
@@ -98,6 +125,7 @@ function renderSplitSlur(
   startRow: RowLayout,
   endRow: RowLayout,
   plan: LayoutPlan,
+  selected: boolean,
 ): React.ReactElement[] {
   const elements: React.ReactElement[] = []
 
@@ -107,28 +135,22 @@ function renderSplitSlur(
   const startAnchorY = noteSlurAnchorY(startNl)
   const lastStartMeasure = startRow.measures[startRow.measures.length - 1]
   const rowRightEdge = lastStartMeasure ? lastStartMeasure.x + lastStartMeasure.width : startNl.x
-  elements.push(
-    <path
-      key={`slur-${slurId}-start`}
-      d={buildAsymmetricArcPath(startNl.x, startAnchorY, rowRightEdge, startAnchorY - SLUR_RISE)}
-      fill="none"
-      stroke={SLUR_STROKE_COLOR}
-      strokeWidth={SLUR_STROKE_WIDTH}
-    />
-  )
+  elements.push(...renderArcWithHitCorridor(
+    `slur-${slurId}-start`,
+    buildAsymmetricArcPath(startNl.x, startAnchorY, rowRightEdge, startAnchorY - SLUR_RISE),
+    slurId,
+    selected,
+  ))
 
   // End-row: dome arc from row left edge (elevated by SLUR_RISE) down to the end note.
   const endAnchorY = noteSlurAnchorY(endNl)
   const rowLeftEdge = endRow.contentX
-  elements.push(
-    <path
-      key={`slur-${slurId}-end`}
-      d={buildAsymmetricArcPath(rowLeftEdge, endAnchorY - SLUR_RISE, endNl.x, endAnchorY)}
-      fill="none"
-      stroke={SLUR_STROKE_COLOR}
-      strokeWidth={SLUR_STROKE_WIDTH}
-    />
-  )
+  elements.push(...renderArcWithHitCorridor(
+    `slur-${slurId}-end`,
+    buildAsymmetricArcPath(rowLeftEdge, endAnchorY - SLUR_RISE, endNl.x, endAnchorY),
+    slurId,
+    selected,
+  ))
 
   // Interior rows (3+ row spans): shallow dome arc near the overline level of that row.
   // Use 30% from partTop toward partBaseline — avoids sticking to the very top of above-space.
@@ -142,15 +164,12 @@ function renderSplitSlur(
       : partTop + 8
     const lastMeasure = interiorRow.measures[interiorRow.measures.length - 1]
     const rightEdge = lastMeasure ? lastMeasure.x + lastMeasure.width : interiorRow.contentX
-    elements.push(
-      <path
-        key={`slur-${slurId}-row${ri}`}
-        d={buildArcPath(interiorRow.contentX, rightEdge, interiorAnchorY, Math.abs(rightEdge - interiorRow.contentX))}
-        fill="none"
-        stroke={SLUR_STROKE_COLOR}
-        strokeWidth={SLUR_STROKE_WIDTH}
-      />
-    )
+    elements.push(...renderArcWithHitCorridor(
+      `slur-${slurId}-row${ri}`,
+      buildArcPath(interiorRow.contentX, rightEdge, interiorAnchorY, Math.abs(rightEdge - interiorRow.contentX)),
+      slurId,
+      selected,
+    ))
   }
 
   return elements

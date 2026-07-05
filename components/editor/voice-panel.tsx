@@ -31,7 +31,7 @@ interface VoicePanelProps {
   onVoiceRemove: (id: string) => void
   onVoiceRename: (id: string, name: string) => void
   onVoiceColorChange: (id: string, color: string) => void
-  onVoiceReorder: (fromIndex: number, toIndex: number) => void
+  onVoiceReorder: (partId: string, toIndex: number) => void
   onVerseAdd: (partId: string) => void
   onVerseRemove: (partId: string, verseIndex: number) => void
   onVerseSelect: (partId: string, verseIndex: number) => void
@@ -79,6 +79,7 @@ export function VoicePanel({
   onVoiceRemove,
   onVoiceRename,
   onVoiceColorChange,
+  onVoiceReorder,
   onVerseAdd,
   onVerseRemove,
   onVerseSelect,
@@ -87,6 +88,8 @@ export function VoicePanel({
 }: VoicePanelProps) {
   const [editingPartId, setEditingPartId] = useState<string | null>(null)
   const [editValue, setEditValue] = useState("")
+  const [draggingPartId, setDraggingPartId] = useState<string | null>(null)
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
 
   const handleStartEdit = (part: Part) => {
     setEditingPartId(part.id)
@@ -157,16 +160,51 @@ export function VoicePanel({
       </div>
 
       {/* Part List */}
-      <div className="flex-1 overflow-y-auto p-2">
+      <div
+        className="flex-1 overflow-y-auto p-2"
+        onDragLeave={(e) => {
+          // Only clear when the pointer actually leaves the list (not just moving
+          // between child rows, which also fire dragleave).
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOverIndex(null)
+        }}
+        onDrop={() => setDraggingPartId(null)}
+      >
         <div className="flex flex-col gap-1">
           {parts.map((part, index) => (
             <div key={part.id} className="flex flex-col">
+            {dragOverIndex === index && draggingPartId && draggingPartId !== part.id && (
+              <div className="mx-2 h-0.5 rounded bg-primary" />
+            )}
             <div
+              draggable
+              onDragStart={(e) => {
+                setDraggingPartId(part.id)
+                e.dataTransfer.effectAllowed = "move"
+              }}
+              onDragOver={(e) => {
+                if (!draggingPartId) return
+                e.preventDefault()
+                e.dataTransfer.dropEffect = "move"
+                setDragOverIndex(index)
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                if (draggingPartId && draggingPartId !== part.id) {
+                  onVoiceReorder(draggingPartId, index)
+                }
+                setDraggingPartId(null)
+                setDragOverIndex(null)
+              }}
+              onDragEnd={() => {
+                setDraggingPartId(null)
+                setDragOverIndex(null)
+              }}
               className={cn(
                 "group flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors",
                 activePartId === part.id
                   ? "bg-sidebar-accent"
-                  : "hover:bg-sidebar-accent/50"
+                  : "hover:bg-sidebar-accent/50",
+                draggingPartId === part.id && "opacity-40"
               )}
               style={{
                 borderLeft: `3px solid ${part.color}`,

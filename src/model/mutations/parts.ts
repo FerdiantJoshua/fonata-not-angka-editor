@@ -101,3 +101,20 @@ export function removePart(
 
   return { score: nextScore, editorState: nextEditorState }
 }
+
+// Reorders parts by splicing score.parts only (M7.5). Part IDs are stable, so
+// cursorPosition/selection/activePart/slurs/annotations/lyrics all remain valid without
+// repair — layout consequences (bar-number box, system band, band stacking order) follow
+// array order automatically on the next render.
+export function reorderParts(score: Score, partId: string, toIndex: number): { score: Score } {
+  const fromIndex = score.parts.findIndex((p) => p.id === partId)
+  if (fromIndex < 0) return { score }
+  const clampedTo = Math.max(0, Math.min(toIndex, score.parts.length - 1))
+  if (fromIndex === clampedTo) return { score }
+
+  const nextParts = [...score.parts]
+  const [moved] = nextParts.splice(fromIndex, 1)
+  nextParts.splice(clampedTo, 0, moved)
+
+  return { score: { ...score, parts: nextParts } }
+}

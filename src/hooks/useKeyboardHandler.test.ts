@@ -62,6 +62,7 @@ function makeEditorState(patch: Partial<EditorState> = {}): EditorState {
     lyricDraft: "",
     selectedAnnotationId: null,
     annotationBand: "part",
+    selectedSlurId: null,
     ...patch,
   }
 }
@@ -213,6 +214,45 @@ describe("annotation mode", () => {
     dispatchKeyDown(ctx)
     expect(ctx.setEditorState).toHaveBeenCalledWith({ mode: "select" })
     expect(ctx.setUiState).toHaveBeenCalledWith({ panelMode: "score" })
+  })
+})
+
+// ── Selected slur (M7.5) ─────────────────────────────────────────────────────
+
+describe("selected slur Delete branch", () => {
+  it("Delete removes the selected slur instead of converting the cursor note to a rest", () => {
+    const score = makeScore([makePart("p1", "S", 1)])
+    const notes = score.parts[0].measures[0].notes
+    score.slurs = [{ id: "slur-1", partId: "p1", startNoteId: notes[0].id, endNoteId: notes[1].id, direction: "above" }]
+    const ctx = makeContext({
+      e: makeKey("Delete"),
+      score,
+      editorState: makeEditorState({
+        mode: "select",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+        selectedSlurId: "slur-1",
+      }),
+    })
+    dispatchKeyDown(ctx)
+    expect(ctx.setScore).toHaveBeenCalledOnce()
+    const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
+    expect(newScore.slurs).toHaveLength(0)
+    // The cursor note itself must be untouched — still a rest (delete-to-rest never ran).
+    expect(newScore.parts[0].measures[0].notes[0].type).toBe("rest")
+    expect(ctx.setEditorState).toHaveBeenCalledWith({ selectedSlurId: null })
+  })
+
+  it("Delete without a selected slur falls through to delete-to-rest as before", () => {
+    const ctx = makeContext({
+      e: makeKey("Delete"),
+      editorState: makeEditorState({
+        mode: "select",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+        selectedSlurId: null,
+      }),
+    })
+    dispatchKeyDown(ctx)
+    expect(ctx.setScore).toHaveBeenCalledOnce()
   })
 })
 
