@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Selected-slur key handling
-When `EditorState.selectedSlurId` is set:
+When `EditorState.selectedSlurId` is set, the system SHALL handle `Delete`/`Backspace`/`Escape` as follows:
 - `Delete`/`Backspace` SHALL remove that slur from `Score.slurs` (one undo step) and clear the selection. This branch SHALL run **before** the existing note delete-to-rest path, which is unchanged when no slur is selected.
 - `Escape` SHALL clear `selectedSlurId` without any score change.
 - Any cursor-moving key SHALL clear `selectedSlurId` as a side effect of the cursor change (per the editor-state-management delta).

@@ -1,9 +1,10 @@
-# Delta Spec: mouse-editing (NEW capability)
+# mouse-editing Specification
 
-## ADDED Requirements
-
+## Purpose
+TBD - created by archiving change m7-5-mouse-editing. Update Purpose after archive.
+## Requirements
 ### Requirement: Single click selects, double click enters input mode
-On the score canvas:
+On the score canvas, the system SHALL handle note/rest clicks as follows:
 - A single click on a note or rest SHALL move the cursor to it, set `mode: "select"`, set `activePart` to the clicked part, collapse any existing selection, and set `panelMode: "note"`.
 - A double click on a note or rest SHALL additionally enter `mode: "input"` at that position. Single-click effects apply first and compose with the upgrade — no click-delay debouncing.
 - A click on empty measure space SHALL move the cursor to the slot under the click x (clamped to the measure's last note per canvas-hit-testing) and enter `mode: "input"`.
@@ -66,3 +67,4 @@ Clicking a `↵` line-break marker SHALL immediately toggle that manual line bre
 #### Scenario: Remove a line break by clicking its marker
 - **WHEN** the user clicks the `↵` marker at a measure's start barline
 - **THEN** the entry is removed from `Score.lineBreaks`, the rows reflow, and `Ctrl+Z` restores it
+
