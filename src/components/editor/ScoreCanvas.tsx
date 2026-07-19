@@ -45,6 +45,14 @@ export function ScoreCanvas({
 }: ScoreCanvasProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [dragState, setDragState] = useState<AnnotationDragState | null>(null)
+  // `setPointerCapture` (called on every annotation pointerdown, not just drags — see
+  // handlePointerDown) can redirect the browser's native "click" event target to the
+  // capturing element (the <svg> root) instead of the original annotation glyph, which
+  // makes closest("[data-hit]") miss and fall through to the imprecise geometric
+  // hitTest() fallback. handlePointerUp dispatches the click itself in that case and
+  // sets this flag so the native click that still follows doesn't double-dispatch (or
+  // worse, override the just-applied selection with a stale geometric guess).
+  const suppressNextClickRef = useRef(false)
   // Can use this if we want to enable responsive width
   //
   // const containerRef = useRef<HTMLDivElement>(null)
@@ -169,6 +177,10 @@ export function ScoreCanvas({
   }
 
   function handleClick(e: React.MouseEvent<SVGSVGElement>) {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false
+      return
+    }
     const region = resolveEventRegion(e)
     if (region) onHit(region, { kind: "click", shiftKey: e.shiftKey })
   }
@@ -240,6 +252,12 @@ export function ScoreCanvas({
         const target = resolveAnnotationDropTarget(p.x, p.y, plan, score)
         if (target && onAnnotationReanchor) onAnnotationReanchor(dragState.annotationId, target)
       }
+    } else {
+      // Below the drag threshold: treat this as an ordinary click-select on the
+      // annotation, dispatched directly (see suppressNextClickRef above) rather than
+      // relying on the native "click" event to still target the right element.
+      suppressNextClickRef.current = true
+      onHit({ kind: "annotation", annotationId: dragState.annotationId }, { kind: "click", shiftKey: e.shiftKey })
     }
     setDragState(null)
   }
@@ -257,7 +275,7 @@ export function ScoreCanvas({
   return (
     <div
       // ref={containerRef}
-      className="flex-1 overflow-auto bg-[var(--score-canvas)]"
+      className="flex-1 overflow-auto bg-[var(--score-canvas)] select-none"
     >
       <svg
         ref={svgRef}

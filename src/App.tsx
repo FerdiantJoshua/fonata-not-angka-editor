@@ -7,17 +7,19 @@ import { ScoreCanvas, type ScoreCanvasProps } from "@/src/components/editor/Scor
 import { KeyboardShortcutsModal } from "@/components/editor/keyboard-shortcuts-modal"
 import { NewScoreDialog, NewScoreSettings } from "@/components/editor/new-score-dialog"
 import { KeyChangeDialog } from "@/components/editor/key-change-dialog"
+import { TimeSignatureDialog } from "@/components/editor/time-signature-dialog"
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { useEditorStore, useTemporalStore } from "@/src/store/useEditorStore"
 import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
 import type { Part, Score, ScoreDisplaySettings, ArticulationMark, AnnotationType, DynamicValue, TonicMode } from "@/src/model"
 import { nameToKeySignature, PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK, MAX_OCTAVE_SHIFT } from "@/src/model"
-import { createMeasure, makeId, partById, noteAtCursor } from "@/src/model/accessors"
+import { createMeasure, makeId, partById, noteAtCursor, effectiveTimeSignatures } from "@/src/model/accessors"
 import {
   toggleSlurOnSelection, resolveNoteSequence, addVerse, removeVerse,
   upsertDynamic, createAnnotation, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
+  setMeasureTimeSignatureChange,
   addPart, removePart, collapseMeasures, expandMeasures, resolveCollapseAction,
-  toggleLineBreak, noteIdToCursorPosition, reorderParts, reanchorAnnotation,
+  toggleLineBreak, toggleLineBreakAfterMeasure, noteIdToCursorPosition, reorderParts, reanchorAnnotation,
   insertMeasureAfterCursor, deleteMeasureAtCursor, duplicateMeasure, measureHasNonRest,
 } from "@/src/model/mutations"
 import type { HitRegion } from "@/src/renderer/hit-testing"
@@ -45,7 +47,12 @@ export default function NotAngkaEditor() {
   // not object references, and re-validated through accessors before any item mutates.
   const [contextMenuTarget, setContextMenuTarget] = useState<{ partId: string; measureIndex: number } | null>(null)
 
-  const selectedNoteId = editorState.selection?.[0] ?? null
+  // The note whose properties the right panel shows: the first note of a range selection,
+  // else the note at the plain cursor (a single click with no range selection still shows
+  // that note's properties).
+  const selectedNoteId =
+    editorState.selection?.[0] ??
+    (editorState.cursorPosition ? noteAtCursor(score, editorState.cursorPosition)?.id ?? null : null)
 
   // Slur button is active when all selected notes are inside an existing slur on activePart
   const isSlurActive = useMemo(() => {
@@ -230,6 +237,15 @@ export default function NotAngkaEditor() {
         setScore(toggleLineBreak(score, region.measureIndex).score)
         return
       case "deadSpace":
+        setEditorState({
+          mode: "select",
+          cursorPosition: null,
+          selection: null,
+          selectionAnchor: null,
+          selectedAnnotationId: null,
+          selectedSlurId: null,
+        })
+        setUiState({ panelMode: "none" })
         return
     }
   }
@@ -275,16 +291,38 @@ export default function NotAngkaEditor() {
       setScore(expandMeasures(score, t.measureIndex).score)
       return
     }
-    const result = collapseMeasures(score, t.measureIndex, 1)
+    // Honor an active multi-measure selection when the clicked measure lies inside it
+    // (design D6) — otherwise fall back to the single right-clicked measure. Mirrors the
+    // range math in resolveCollapseAction's collapse branch, scoped to the clicked part.
+    let startIndex = t.measureIndex
+    let count = 1
+    const { selection } = editorState
+    if (selection && selection.length > 0) {
+      const part = partById(score, t.partId)!
+      const selectionSet = new Set(selection)
+      const measureIdxs = part.measures
+        .filter((m) => m.notes.some((n) => selectionSet.has(n.id)))
+        .map((m) => m.index)
+      if (measureIdxs.length > 0) {
+        const start = Math.min(...measureIdxs)
+        const end = Math.max(...measureIdxs)
+        if (t.measureIndex >= start && t.measureIndex <= end) {
+          startIndex = start
+          count = end - start + 1
+        }
+      }
+    }
+    const result = collapseMeasures(score, startIndex, count)
     if (result.rejected) {
       toast({ title: "Can't collapse", description: COLLAPSE_REJECT_MESSAGE[result.rejected], variant: "destructive" })
       return
     }
     setScore(result.score)
+    if (count > 1) setEditorState({ selection: null, selectionAnchor: null })
   })
 
   const handleContextLineBreak = () => withValidTarget((t) => {
-    setScore(toggleLineBreak(score, t.measureIndex).score)
+    setScore(toggleLineBreakAfterMeasure(score, t.measureIndex).score)
   })
 
   const contextTargetMeasure = contextMenuTarget
@@ -435,6 +473,29 @@ export default function NotAngkaEditor() {
     setUiState({ keyChangeDialogOpen: false, keyChangeMeasureIndex: null })
   }
 
+  // ── Time signature change dialog (M7.5-fix, spec §2.4/§4.3) ─────────────────
+  const timeSignatureMeasureIndex = uiState.timeSignatureMeasureIndex
+  const currentTimeSignatureChange =
+    timeSignatureMeasureIndex !== null
+      ? score.parts[0]?.measures[timeSignatureMeasureIndex]?.timeSignatureChange ?? null
+      : null
+  const effectiveTimeSignatureAtDialog =
+    timeSignatureMeasureIndex !== null
+      ? effectiveTimeSignatures(score)[timeSignatureMeasureIndex] ?? score.timeSignature
+      : score.timeSignature
+
+  const handleTimeSignatureConfirm = (ts: { numerator: number; denominator: number }) => {
+    if (timeSignatureMeasureIndex === null) return
+    setScore(setMeasureTimeSignatureChange(score, timeSignatureMeasureIndex, ts).score)
+    setUiState({ timeSignatureDialogOpen: false, timeSignatureMeasureIndex: null })
+  }
+
+  const handleTimeSignatureClear = () => {
+    if (timeSignatureMeasureIndex === null) return
+    setScore(setMeasureTimeSignatureChange(score, timeSignatureMeasureIndex, null).score)
+    setUiState({ timeSignatureDialogOpen: false, timeSignatureMeasureIndex: null })
+  }
+
   const handleCreateScore = (settings: NewScoreSettings) => {
     const measureCount = 8
     const [numerator, denominator] = settings.timeSignature.split("/").map(Number)
@@ -577,9 +638,9 @@ export default function NotAngkaEditor() {
               {contextTargetMeasure?.collapsed ? "Expand multi-rest" : "Collapse to multi-rest"}
             </ContextMenuItem>
             <ContextMenuItem disabled={!contextMenuTarget} onSelect={handleContextLineBreak}>
-              {contextMenuTarget && score.lineBreaks.includes(contextMenuTarget.measureIndex)
+              {contextMenuTarget && score.lineBreaks.includes(contextMenuTarget.measureIndex + 1)
                 ? "Remove line break"
-                : "Force line break"}
+                : "Force line break after this bar"}
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
@@ -619,6 +680,15 @@ export default function NotAngkaEditor() {
         tonicMode={score.tonicMode}
         onConfirm={handleKeyChangeConfirm}
         onClear={handleKeyChangeClear}
+      />
+      <TimeSignatureDialog
+        open={uiState.timeSignatureDialogOpen}
+        onOpenChange={(open) => setUiState({ timeSignatureDialogOpen: open })}
+        measureIndex={timeSignatureMeasureIndex}
+        currentTimeSignatureChange={currentTimeSignatureChange}
+        effectiveTimeSignature={effectiveTimeSignatureAtDialog}
+        onConfirm={handleTimeSignatureConfirm}
+        onClear={handleTimeSignatureClear}
       />
       <Toaster />
     </div>

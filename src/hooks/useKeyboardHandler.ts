@@ -31,18 +31,19 @@ import {
   pasteAtCursor,
   cutSelection,
   duplicateMeasure,
-  toggleLineBreak,
   collapseMeasures,
   expandMeasures,
   resolveCollapseAction,
   removeSlurById,
+  toggleLineBreakAfterMeasure,
+  toggleTupletOnSelection,
 } from "@/src/model/mutations"
 import { setClipboard, getClipboard, readClipboardForPaste } from "@/src/model/clipboard"
-import { partById, measureAtCursor, noteAtCursor } from "@/src/model/accessors"
+import { partById, measureAtCursor, noteAtCursor, annotationsAtSlot } from "@/src/model/accessors"
 import { toast } from "@/hooks/use-toast"
 import type { EditorStore, CursorPosition } from "@/src/store/useEditorStore"
 import type { Score } from "@/src/model"
-import { COLLAPSE_REJECT_MESSAGE } from "@/src/model"
+import { COLLAPSE_REJECT_MESSAGE, TUPLET_REJECT_MESSAGE } from "@/src/model"
 
 type StoreSlice = Pick<EditorStore, "score" | "editorState" | "setScore" | "setEditorState" | "setUiState"> & {
   undo: () => void
@@ -136,6 +137,14 @@ export function handleGlobalKey(ctx: KeyContext): boolean {
     return true
   }
 
+  // Ctrl+Shift+K — open time-signature-change dialog at the cursor measure (M7.5-fix
+  // spec §2.4/§4.3). Provisional binding (user prefers Ctrl+T, browser-reserved new-tab).
+  if (e.ctrlKey && e.shiftKey && !e.altKey && (e.code === "KeyK" || e.key === "k" || e.key === "K") && mode !== "lyrics") {
+    e.preventDefault()
+    setUiState({ timeSignatureDialogOpen: true, timeSignatureMeasureIndex: cursorPosition?.measureIndex ?? 0 })
+    return true
+  }
+
   return false
 }
 
@@ -156,12 +165,17 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
   const band = editorState.annotationBand
   const annPartId = band === "system" ? null : cursorPosition.partId
 
-  // Delete / Backspace — remove the selected annotation.
+  // Delete / Backspace — remove the selected annotation, then reselect whatever
+  // remains at the same slot/band (top-of-stack) so repeated deletes don't force
+  // a cursor round-trip to pick the next annotation back up.
   if (e.key === "Delete" || e.key === "Backspace") {
     e.preventDefault()
     if (editorState.selectedAnnotationId) {
-      setScore(deleteAnnotation(score, editorState.selectedAnnotationId).score)
-      setEditorState({ selectedAnnotationId: null })
+      const newScore = deleteAnnotation(score, editorState.selectedAnnotationId).score
+      setScore(newScore)
+      const curNote = noteAtCursor(newScore, cursorPosition)
+      const remaining = findAnnotationAtSlot(newScore, annPartId, cursorPosition.measureIndex, curNote?.id ?? null)
+      setEditorState({ selectedAnnotationId: remaining?.id ?? null })
     }
     return
   }
@@ -173,6 +187,23 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
     const newNote = noteAtCursor(score, newPos)
     const ann = findAnnotationAtSlot(score, annPartId, newPos.measureIndex, newNote?.id ?? null)
     setEditorState({ cursorPosition: newPos, selectedAnnotationId: ann?.id ?? null })
+    return
+  }
+
+  // Alt+↑ / Alt+↓ — cycle selection through co-located (stacked) annotations at the
+  // current slot/band, with wrap-around. Band never changes (design D3). Guarded before
+  // the plain-arrow band-navigation branch below.
+  if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    e.preventDefault()
+    const curNote = noteAtCursor(score, cursorPosition)
+    const stack = annotationsAtSlot(score, annPartId, cursorPosition.measureIndex, curNote?.id ?? null)
+    if (stack.length === 0) return
+    const curIdx = stack.findIndex((a) => a.id === editorState.selectedAnnotationId)
+    const delta = e.key === "ArrowUp" ? 1 : -1
+    const nextIdx = curIdx === -1
+      ? (e.key === "ArrowUp" ? stack.length - 1 : 0)
+      : (curIdx + delta + stack.length) % stack.length
+    setEditorState({ selectedAnnotationId: stack[nextIdx].id })
     return
   }
 
@@ -506,7 +537,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
   if (e.ctrlKey && e.shiftKey && e.key === "Enter") {
     e.preventDefault()
     if (cursorPosition) {
-      const result = toggleLineBreak(score, cursorPosition.measureIndex)
+      const result = toggleLineBreakAfterMeasure(score, cursorPosition.measureIndex)
       setScore(result.score)
     }
     return
@@ -678,6 +709,36 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
       const result = deleteAtCursor(scoreForEdit(), cursorPosition)
       setScore(result.score)
       setEditorState({ cursorPosition: result.newCursor })
+      return
+    }
+  }
+
+  // ── Tuplet toggle: Alt+2–Alt+7 (M7.5-fix spec §3.5) ──────────────────────
+  // Ctrl+2–Ctrl+7 are Chrome/Edge browser-chrome tab-switching accelerators that cannot
+  // be intercepted via preventDefault from page JS (spike finding — see spec §3.5 note);
+  // Alt+<digit> is the pre-agreed fallback. Selection-first: falls back to the cursor's
+  // own note when nothing is selected (also covers "cursor on an existing tuplet member").
+  if (e.altKey && !e.ctrlKey && !e.shiftKey && cursorPosition) {
+    const digit = Number(e.key)
+    if (digit >= 2 && digit <= 7) {
+      e.preventDefault()
+      const selection =
+        editorState.selection && editorState.selection.length > 0
+          ? editorState.selection
+          : (() => {
+              const n = noteAtCursor(score, cursorPosition)
+              return n ? [n.id] : []
+            })()
+      if (selection.length > 0) {
+        const partId = editorState.selectionAnchor?.partId ?? cursorPosition.partId
+        const result = toggleTupletOnSelection(score, selection, partId, digit)
+        if (result.rejected) {
+          toast({ title: "Can't apply tuplet", description: TUPLET_REJECT_MESSAGE[result.rejected], variant: "destructive" })
+        } else {
+          setScore(result.score)
+          if (result.warning) toast({ title: "Tuplet applied", description: result.warning.message, variant: "warning" })
+        }
+      }
       return
     }
   }

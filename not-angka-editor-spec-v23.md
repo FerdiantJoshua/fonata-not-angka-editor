@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.21  
+**Version:** 0.23  
 **Status:** Draft — under review  
-**Last updated:** 2026-07-05
+**Last updated:** 2026-07-18
 
 ---
 
@@ -135,7 +135,7 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
 | Final barline | Thin + thick bar at the very end. |
 | Repeat open | `\|:` at start of repeated section. |
 | Repeat close | `:\|` at end. |
-| Time signature | Fraction (e.g. `4/4`, `3/4`, `6/8`) at score start; repeated inline when a time change occurs (e.g. a single `5/4` measure within a `4/4` score, as in the Bagimu Negeri reference). |
+| Time signature | Fraction (e.g. `4/4`, `3/4`, `6/8`) at score start; repeated inline when a time change occurs (e.g. a single `5/4` measure within a `4/4` score, as in the Bagimu Negeri reference). Mid-score changes are set via a dialog (`Ctrl+Shift+K` at a measure — see §3.11) that writes `Measure.timeSignatureChange`, mirroring the key-change dialog. The layout engine's beat-boundary and overline-grouping math honors the *effective* time signature at each measure (the meter in force after walking every `timeSignatureChange` up to that point), not just the score-level default — so a mid-score meter change regroups overlines correctly. Existing note content that no longer sums to the new meter is flagged (orange border, §3.14) but stays fully editable; the app never auto-reflows or re-bars it. |
 | Key / tonal center | `<mode> = <tonic>` style in the score header, e.g. `Do = C` (major) or `La = A` (natural minor). The mode prefix reflects the active `tonicMode` setting. Inline key changes written as `(Do=E)`, `(La=C#)`, etc. above the measure. See §4.3 `TonicMode`. |
 | Modulation cue | `[1=7]` style annotation (seen in Rayuan Pulau Kelapa) indicating a transposition relationship for performers. Stored as a text annotation — no structural effect on pitch data. |
 | Tempo marking | Text above the first measure, e.g. `Tenderly (♩= c. 88)` or `Driving (♩= ca.138)`. |
@@ -285,29 +285,42 @@ Type 3:  [4e, 3q,  0e, 0q]   (3q consumes 0e and half of 0q; remainder 0e fills 
 
 **Dot-note entry (`.`):** The `.` key inserts a `type:"dot"` Note immediately after the cursor note. The cursor must be on an existing non-rest note; pressing `.` when the cursor is on a rest is rejected. Dot entry does not use the replace/consume model — it is an insertion that pushes the remaining note sequence right, which may cause the measure to overflow (validation flag). See §3.4 for the dot key spec.
 
-**Tuplet input flow.** Per §3.5, tuplet creation is selection-first: the user enters notes at nominal duration, selects them, then applies the tuplet modifier with `Ctrl+2`–`Ctrl+7`. The expansion behavior described in the table above runs during the *initial entry* phase — i.e., expansion applies even when the user later intends to tuplet-ize. To enter a half-note triplet (3 half-notes in the time of 2):
+**Tuplet input flow.** Per §3.5, tuplet creation is selection-first, but — unlike the whole/half expansion in Cases 1–4 above — it does **not** require the user to have pre-typed any particular shape. The user selects **any number of existing notes and/or rests** (1 or more, contiguous, single part/voice, single measure) and applies a tuplet modifier (`Alt+2`–`Alt+7`; see §3.5). To enter a triplet from a single existing quarter note:
 
-1. With `Shift+2` (half) active, press 3 pitch keys. The editor inserts 6 entries: `[note quarter, dot quarter, note quarter, dot quarter, note quarter, dot quarter]`.
-2. Select all 6 entries and press `Ctrl+3` (triplet). The editor coalesces each `[note quarter, dot quarter]` pair into a single `Note` with `duration: "half"` and `tuplet: { position, ratio: { actual: 3, normal: 2 } }`. The result is 3 entries in `measure.notes`, each with `duration: "half"`. This is the only path by which `duration: "half"` (or `"whole"`) appears in the data model — non-tuplet contexts always store the expanded run.
+1. Select just the one quarter note (a single click, or leave the cursor on it with no range selection at all — a lone cursor position is a valid 1-note selection for this purpose).
+2. Press `Alt+3` (triplet). The selected note becomes the **first** of 3 eighth-note tuplet members (`ratio: { actual: 3, normal: 2 }`); the other 2 members are freshly created eighth rests. The group's real-time footprint is exactly the original note's 1 beat.
 
-The reverse — un-tuplet-ing a half-note tuplet group — re-expands each member into its quarter-plus-dots run. This keeps the tuplet-only carve-out invariant: outside tuplets, the data model never holds `duration: "half"` or `duration: "whole"`.
+Selecting more of the beat's original notes/rests first fills more of the tuplet's members with real content instead of auto-generated rests — e.g. selecting 2 quarter notes and pressing `Alt+3` produces 3 quarter-note tuplet members (`ratio: { actual: 3, normal: 2 }`): the first 2 are the original notes, the 3rd is an auto-generated rest. See §3.5 for the full validation rules (this is the *only* path by which `duration: "half"` or `"whole"` appears in the data model — outside a tuplet, those durations are always stored as the expanded quarter-plus-dots run described in Cases 1–4).
 
 ### 3.5 Keyboard Shortcuts — Tuplets
 
-Tuplet input is **selection-first**: enter the notes at nominal duration first, then select them and apply the tuplet modifier. The app adjusts playback duration to fit the tuplet ratio and renders the bracket + number above the group.
+Tuplet input is **selection-first**, but the selection is deliberately unconstrained in shape: **any number of contiguous notes and/or rests** (1 or more) in one part/voice within a single measure. Applying a ratio converts the *whole beat-span the selection covers* into a tuplet of that ratio's member count; the selected entries become the first that-many members (pitch/rest preserved), and any remaining member slots are auto-filled with rests. Re-applying the same ratio to an already-tupled group (selecting the whole group, or just placing the cursor on one of its members) un-tuplets it back; tuplet-inside-tuplet nesting is not supported — a selection that partially overlaps existing tuplet content, or that tries to apply a *different* ratio over an existing group, is rejected.
 
 | Key | `ratio.actual` | `ratio.normal` | Meaning |
 |---|---|---|---|
-| `Ctrl+2` | 2 | 3 | Duplet: 2 notes in the space of 3 |
-| `Ctrl+3` | 3 | 2 | Triplet: 3 notes in the space of 2 |
-| `Ctrl+4` | 4 | 3 | Quadruplet: 4 notes in the space of 3 |
-| `Ctrl+5` | 5 | 4 | Quintuplet: 5 notes in the space of 4 |
-| `Ctrl+6` | 6 | 4 | Sextuplet: 6 notes in the space of 4 |
-| `Ctrl+7` | 7 | 4 | Septuplet: 7 notes in the space of 4 (or `normal=6` for 3-beat span) |
+| `Alt+2` | 2 | 3 | Duplet: 2 notes in the space of 3 |
+| `Alt+3` | 3 | 2 | Triplet: 3 notes in the space of 2 |
+| `Alt+4` | 4 | 3 | Quadruplet: 4 notes in the space of 3 |
+| `Alt+5` | 5 | 4 | Quintuplet: 5 notes in the space of 4 |
+| `Alt+6` | 6 | 4 | Sextuplet: 6 notes in the space of 4 |
+| `Alt+7` | 7 | 4 | Septuplet: 7 notes in the space of 4 (`normal=6` for a 3-beat span is deferred — only `normal=4` is implemented in v1) |
+
+> **Binding note (M7.5-fix):** the original design called for `Ctrl+2`–`Ctrl+7`. `Ctrl`+digit is a Chrome/Edge browser-chrome tab-switching accelerator (`Ctrl+1`–`Ctrl+8` jump to the Nth tab, `Ctrl+9` to the last) handled at the browser-chrome level, below page JavaScript — `preventDefault()` on the page's `keydown` handler cannot intercept it. `Alt+2`–`Alt+7` is used instead, per the table above. `Alt+<digit>` is not otherwise reserved in Chrome/Edge/Firefox on Windows or Linux; on macOS, `Alt`(Option)+digit can produce alternate characters on some keyboard layouts, a known minor risk accepted for v1 (same category of risk already accepted for `Ctrl+Alt+<letter>` mode entry, §3.11).
 
 The `tuplet.type` enum (`"triplet"`, `"quintuplet"`, etc.) is removed from the data model. Tuplets are identified solely by `ratio: { actual, normal }` and `position`. The bracket numeral displayed above the group is `ratio.actual`.
 
 The tuplet bracket and numeral are rendered above the overline group. **Tuplet overlines are always drawn as a single connected beam regardless of beat boundaries** — a septuplet spanning 3 beats has one unbroken overline.
+
+**Validation on apply** (all rejections show a toast; the score is left unchanged):
+- The selection's total (untupled) duration must be an **exact whole-number multiple of one beat** in the effective time signature at that measure — beat = the note value implied by the denominator (quarter for x/4, eighth for x/8, etc.). Anything else is rejected.
+- That total, divided by the pressed ratio's `normal`, must land **exactly** on one of the six representable durations (`whole`/`half`/`quarter`/`eighth`/`sixteenth`/`thirtysecond`) — this becomes every member's duration. If it doesn't divide evenly onto one of those six, rejected.
+- The number of selected entries must be **strictly less than** `ratio.actual` — selecting exactly `ratio.actual` (or more) is always rejected, so applying a tuplet always produces at least one freshly generated rest member and is never a same-shape no-op. (A selection with more original entries than the ratio has member slots literally cannot fit — also rejected.)
+- The selection may not contain a `type:"dot"` entry (dots are not independently selectable for this purpose).
+- **No tuplet-inside-tuplet nesting:** a selection that touches any existing tuplet content is only valid when it is the *entire* span of one uniform group, re-applying that *exact same* ratio (which un-tuplets it instead of applying). Any other overlap with existing tuplet content — partial, mixed ratios, or a different ratio over a whole group — is rejected.
+
+Because `ratio.actual` members at the derived duration, compressed by `ratio.normal ⁄ ratio.actual`, occupy exactly the selection's original total ticks by construction, **applying a tuplet never needs to touch anything outside the selection** — no rest-fill or consume elsewhere in the measure.
+
+**Un-tuplet** (same-ratio re-application over the whole group, or with the cursor/selection on any one member) finds the *last* `type:"note"` member in the group — everything from there backward is real content the user placed; everything after it is an auto-generated rest that padded the group out to `ratio.actual`. The auto-generated trailing members are **deleted outright, not re-expanded** — e.g. a septuplet built from a single beat with only 4 real notes selected (members 1–4) re-expands members 1–4 and simply removes members 5–7, rather than expanding all 7 and rest-filling/consuming elsewhere to compensate. Only the kept members are un-tupled (`half`/`whole` members re-expand to a `quarter`-plus-dots run per §3.4; the everyday durations just drop the `tuplet` field, keeping their tuplet-member duration). This means un-tuplet can leave the measure short of its expected total (the deleted members' ticks are simply gone) — the M6 validation flag (§3.14) surfaces that as usual; the measure stays fully editable. The one exception is a group with **no** real note member at all (e.g. a tuplet built entirely from rests) — there is nothing to anchor "real vs. excess" on, so every member is instead fully re-expanded with the surrounding measure rebalanced (rest-filled or consumed-from) to stay tick-complete, and this direction is rejected if there isn't room to expand into.
 
 ### 3.6 Keyboard Shortcuts — Articulation
 
@@ -436,6 +449,8 @@ Multiple lyric lines (verse 1, verse 2) are supported — user adds, removes, an
 
 **Lyrics on dot notes:** A `type: "dot"` Note can carry a syllable too. Common values are `-` (syllable dash) and `_` (melisma extender), but any text is accepted — the lyric data model (`Syllable.text`) is the same for notes and dots. Dot notes participate in melisma `_` extender behavior and in horizontal width calculations (the dot's TickSlot widens to fit its syllable).
 
+**Transient draft overlay in an empty row (M7.5-fix):** the layout engine reserves a lyric band for a part in a given row only when that row already has at least one *committed* syllable for that part (§4.5). Typing the first syllable of a row is therefore a chicken-and-egg case: the draft has nothing committed yet, so no band exists to draw it in. To keep the draft visible while typing, the renderer draws the active draft + caret as a transient overlay positioned at the part's content bottom (plus the standard first-baseline gap) whenever lyrics mode is active and the row has no reserved band for that slot — the same "reserves no layout space" treatment already used for the note cursor and the annotation-mode cursor. The overlay may briefly sit close to (or slightly overlap) the next part's content while typing; this is expected and disappears as soon as the syllable is committed, at which point the row reflows to reserve the band normally.
+
 ### 3.11 Dynamics & Text Annotations
 
 Annotations float above the voice row, anchored to a specific note slot. M5 ships a **keyboard-first** annotation workflow (consistent with the keyboard-first note and lyrics input of M2–M4). **M7.5** adds the mouse complement: click an existing annotation to select + edit it, and drag an existing annotation to re-anchor it. There is deliberately **no click-to-create** — an unpopulated annotation band reserves no space and is not a click target, so creating a new annotation stays keyboard-first (`Ctrl+Alt+K` + the toolbar palette) in both M5 and M7.5.
@@ -449,8 +464,11 @@ Annotations float above the voice row, anchored to a specific note slot. M5 ship
 - **Tempo change:** a `tempoChange` annotation stores the bare tempo text in `value` (e.g. `"120"`); the renderer always prepends a `♩=` prefix (rendering `♩=120`). The prefix is presentation-only and is not stored.
 - **Modulation cue:** `[1=7]` style — entered as a free-text `modulationCue` annotation, no structural effect.
 - **Repositioning:** re-anchor to an adjacent slot via the arrow keys. **M7.5** adds mouse drag-to-reposition: dragging an existing annotation glyph (past a 4px movement threshold, otherwise the gesture is a click-select) shows a translucent ghost following the pointer; on drop it snaps horizontally to the slot under the drop x and vertically to the band under the drop y (system ↔ a part's band, changing `partId` accordingly), applied as one undo step. `Escape` or dropping on dead space cancels. Free-pixel `xOffset` positioning remains out of scope for v1 and is deferred to v2.
-- **Selecting & deleting:** navigating onto a slot that has an annotation selects it (tracked in `editorState.selectedAnnotationId`); `Delete` / `Backspace` removes the selected annotation.
+- **Selecting & deleting:** navigating onto a slot that has an annotation selects it (tracked in `editorState.selectedAnnotationId`); `Delete` / `Backspace` removes the selected annotation. **M7.5-fix:** after a delete, the editor re-selects whatever annotation remains at that same slot/band (the new top-of-stack member, if any) instead of clearing the selection — deleting a co-located stack repeatedly no longer requires a cursor round-trip between each delete.
+- **Selecting a co-located (stacked) annotation (M7.5-fix):** when multiple annotations share the same slot/band, they render stacked vertically (closest-to-the-notes first). Mouse click selects whichever glyph was clicked directly (§5.2). Keyboard: `Alt+↑` / `Alt+↓` cycles the selection through the stack at the current slot, with wrap-around at either end; plain `↑` / `↓` (no `Alt`) keeps its existing meaning of band navigation and never changes which stack member is selected.
+- **Annotation click hit target (M7.5-fix):** each annotation glyph's clickable area is a bounding rectangle sized to the rendered text (not just its painted ink) — matching the precedent already used for lyric syllables. This avoids near-miss clicks (e.g. landing between the thin strokes of an italic glyph) falling through to the note underneath.
 - **Key change:** `Ctrl+K` at a measure opens a dialog to set an inline key change. The dialog offers a combined key + `tonicMode` selector and writes `Measure.keyChange` — **not** an annotation. The inline label is `<mode>=<tonic>` where `<mode>` reflects the active `tonicMode` (e.g. `Do=E`, `La=C#`), rendered by the existing key-change label pass. `Ctrl+K` is captured via `preventDefault()` to override the browser default; the binding is provisional and may be rebound after testing.
+- **Time signature change (M7.5-fix):** `Ctrl+Shift+K` at a measure opens a dialog to set a mid-score time signature change, mirroring the key-change dialog above — a numerator (2–12) and denominator (2/4/8) selector, writing `Measure.timeSignatureChange` across every part (mirrored, like `Measure.keyChange`) — **not** an annotation. `Ctrl+Shift+K` is checked alongside `Ctrl+K` / `Ctrl+Alt+K` (distinguished by the `shiftKey`/`altKey` modifiers) and is likewise captured via `preventDefault()`; also provisional (the preferred `Ctrl+T` is unconditionally browser-reserved for opening a new tab). See §2.4 for the rendered label and the effective-time-signature layout behavior.
 
 ### 3.12 Bar Numbers
 
@@ -467,10 +485,10 @@ The layout engine arranges measures into rows automatically. User sets a **maxim
 
 #### Manual line break
 
-`Ctrl+Shift+Enter` forces a line break **before** the current measure — inserting the measure's index into `Score.lineBreaks` (removing it if already present, i.e. a toggle). A break targeting measure 0 is a no-op (there is nothing before the first measure to break). Useful when phrase boundaries don't align with the default measure count.
+`Ctrl+Shift+Enter` forces a line break **after the current bar** — bar *N* is the last bar of its row; bar *N+1* starts the next row. (**M7.5-fix UI mapping:** stored semantics are unchanged from M7 — `Score.lineBreaks` still holds the index of the measure that *starts* a new row, so this reads as "toggling on bar N stores N+1"; only the user-facing framing and the toggle sites changed, not the persisted data or its migration.) Re-triggering on the same bar removes the break (a toggle). Toggling on the score's last bar is a silent no-op (there is no next bar to push into a new row). Useful when phrase boundaries don't align with the default measure count.
 
 - Stored as `<print new-system="yes"/>` in MusicXML — **fully supported, no extension needed**.
-- Shown as a small `↵` marker icon near the measure's start barline, at the top of the row — a screen-only editing aid, excluded from print output and reserving no layout space. **M7.5:** a plain click on the marker removes the break immediately (`toggleLineBreak`, one undo step) without touching cursor position or editor mode — the mouse twin of re-pressing `Ctrl+Shift+Enter` on that measure (§5.2).
+- Shown as a small `↵` marker beside the **right barline of the bar the break is set on** (i.e. at the end of the row, next to the last bar before the break) — a screen-only editing aid, excluded from print output and reserving no layout space. When that bar sits inside a collapsed multi-rest block (§3.15), the marker renders at the block's right edge. **M7.5:** a plain click on the marker removes the break immediately (`toggleLineBreak`, one undo step) without touching cursor position or editor mode — the mouse twin of re-pressing `Ctrl+Shift+Enter` on that same bar (§5.2).
 
 #### Measures per row
 
@@ -490,7 +508,7 @@ Global setting in Score Settings panel. Can also be overridden per-row by using 
 
 - The user **manually** selects a range of empty measure columns (every part rest-only across the range, per §2.7) and collapses them to a multi-rest block.
 - **M7:** reachable keyboard-first — a toolbar button and `Ctrl+Shift+M` collapse the current rest-only selection, or expand the block the cursor is currently on.
-- **M7.5:** a single click on a collapsed block selects it (the existing block-spanning cursor rect over the group head, no note-level cursor inside); a double click expands it via `expandMeasures` (one undo step) without entering input mode afterward. The right-click context-menu path ("Collapse to multi-rest" / "Expand") is also M7.5, alongside the rest of the mouse-driven editing UX (§5.2).
+- **M7.5:** a single click on a collapsed block selects it (the existing block-spanning cursor rect over the group head, no note-level cursor inside); a double click expands it via `expandMeasures` (one undo step) without entering input mode afterward. The right-click context-menu path ("Collapse to multi-rest" / "Expand") is also M7.5, alongside the rest of the mouse-driven editing UX (§5.2). **M7.5-fix:** the context-menu "Collapse to multi-rest" item honors an active multi-measure range selection when the right-clicked measure falls inside it — collapsing the whole selected range in one action, the same as `Ctrl+Shift+M`/the toolbar button — falling back to just the single right-clicked measure when there is no such selection.
 - Visual: a thick horizontal bar spanning the collapsed measures in every visible part's band, with the measure count above the top part's band; normal barlines remain at both edges of the block.
 - The cursor treats a collapsed block as a single navigation stop; any content-changing key pressed while on the block first expands it (its own undo step), then applies the edit normally.
 - MusicXML export: individual rest measures are written normally (or using `<measure-rest/>`).
@@ -1151,6 +1169,10 @@ These future passes (M6+) will be inserted after Pass 10 as needed.
 - `lyricDraft: string` (M4) — in-progress syllable text in lyrics mode. Lives in `editorState`, not `score`, so per-keystroke edits create no undo history; committed into `Syllable.text` on commit-and-advance or exit.
 - `selectedAnnotationId: string | null` (M5) — id of the annotation currently selected for editing/deletion in annotation mode. Lives in `editorState`, not `score`, so selecting creates no undo entry; only the underlying create/update/delete of `score.annotations` is undoable.
 
+**`UiState` fields (relevant to dialogs, M5 + M7.5-fix):**
+- `keyChangeDialogOpen: boolean`, `keyChangeMeasureIndex: number | null` — the key-change dialog's open state and target measure (§3.11).
+- `timeSignatureDialogOpen: boolean`, `timeSignatureMeasureIndex: number | null` (M7.5-fix) — same shape, for the time-signature-change dialog (§3.11, §2.4).
+
 ---
 
 ## 5. UI Layout
@@ -1177,20 +1199,22 @@ These future passes (M6+) will be inserted after Pass 10 as needed.
 
 All gestures below resolve through the hit-testing pipeline (§4.5) and dispatch through `App`-level handlers; `ScoreCanvas` itself stays a pure renderer that only reports hits.
 
+**M7.5-fix:** the canvas disables native browser text selection (`user-select: none` on the scroll container) so a `Shift+Click` range selection (below) paints only the app's own selection highlight — not an additional native text-selection overlay on top of it.
+
 - **Single click** on a note or a rest: moves the cursor there, sets `mode: "select"`, updates `activePart` to the clicked note's part, and sets `panelMode: "note"`. Collapses any existing range selection.
 - **Double click** on a note or a rest: same as single click, then additionally enters `mode: "input"` at that position (rests behave identically to notes — there is no special double-click meaning for rests).
 - **Click on empty measure space** (a measure with room left in its tick budget, past the last real note): resolves to the slot under the click's x-coordinate, clamped to the measure's last note if the click lands past it, then enters `mode: "input"` there — the same effective outcome as double-clicking that slot.
 - **`Shift+Click` on a note or rest:** extends the range selection from the existing cursor (or `selectionAnchor`) to the clicked note, **only when the clicked note is in the same part as the anchor**. A `Shift+Click` on a note in a different part leaves the current selection unchanged and shows a toast ("Selection must stay within one voice") — selection never crosses parts (§3.8).
 - **Click on a slur arc:** selects the slur (`editorState.selectedSlurId`) without moving the note cursor; the arc renders in the selection color. `Delete`/`Backspace` while a slur is selected removes just the slur (§3.7).
-- **Click on an existing annotation glyph** (dynamic, text, modulation cue, tempo change): selects it (`selectedAnnotationId`) and enters `mode: "annotation"` at its slot/band. There is **no click-to-create** — clicking empty, unpopulated annotation space (a band that reserves no height when empty, §2.6) does nothing; annotation creation stays keyboard-first (`Ctrl+Alt+K` + the toolbar palette, §3.11).
+- **Click on an existing annotation glyph** (dynamic, text, modulation cue, tempo change): selects it (`selectedAnnotationId`) and enters `mode: "annotation"` at its slot/band. There is **no click-to-create** — clicking empty, unpopulated annotation space (a band that reserves no height when empty, §2.6) does nothing; annotation creation stays keyboard-first (`Ctrl+Alt+K` + the toolbar palette, §3.11). **M7.5-fix:** the annotation-drag pointerdown handler (below) calls `setPointerCapture` on *every* annotation pointerdown, not just ones that become drags; this can retarget the browser's native `click` event away from the glyph, so a plain (non-drag) pointerup now dispatches the click-select itself rather than relying on the native `click` reaching the right element.
 - **Drag an existing annotation glyph:** after a >4px pointer move from pointerdown (below that threshold the gesture is a plain click-select), a translucent ghost of the glyph follows the pointer; on drop, the annotation re-anchors horizontally to the slot under the drop x and vertically to the band under the drop y (system band ↔ a part's band, changing `partId` accordingly). One undo step. `Escape` or dropping on dead space cancels with no mutation.
 - **Click on a lyric syllable** (including an empty slot within a part's lyric band): enters `mode: "lyrics"` at that slot/verse/part — the mouse twin of `Ctrl+Alt+L`, landing the lyric cursor exactly where clicked rather than at the note cursor's position.
 - **Click on the score header** (title/subtitle/composer/key-time-tempo line): sets `panelMode: "score"` (score settings) and clears any active selection — the mouse equivalent of opening Score Settings, and the only way to reach it once note/lyrics/annotation focus has moved elsewhere.
 - **Click on a collapsed multi-rest block** (§3.15): selects it — the cursor renders as the existing block-spanning rect over the group head, with no note-level cursor inside the block.
 - **Double click on a collapsed multi-rest block:** expands it via `expandMeasures` (one undo step); the cursor does **not** enter input mode afterward — the user re-clicks/navigates into the now-visible measures to edit.
 - **Click on a `↵` line-break marker:** removes the break immediately (`toggleLineBreak`, one undo step) without touching cursor position or mode — the mouse twin of re-pressing `Ctrl+Shift+Enter` on that measure.
-- **Click on dead space** (page margins, the gap between rows, anywhere not covered by the above): no-op.
-- **Right-click:** opens a context menu (Radix `ContextMenu`) with items resolved against the hit region under the cursor: **Insert measure after**, **Delete measure**, **Duplicate measure**, **Collapse to multi-rest** / **Expand multi-rest**, **Force line break** / **Remove line break** — each disabled when not applicable to the region (e.g. collapse only offered over a rest-only measure column or an existing block), reusing the same M7 mutations and toast-reject paths as their keyboard equivalents (§3.8, §3.13, §3.15).
+- **Click on dead space** (page margins, the gap between rows, anywhere not covered by the above): **M7.5-fix:** deselects — clears `cursorPosition`, `selection`/`selectionAnchor`, `selectedAnnotationId`, and `selectedSlurId`, resets `mode: "select"`, and sets the right panel to an explicit empty ("Nothing Selected") state (`panelMode: "none"`). Previously a no-op.
+- **Right-click:** opens a context menu (Radix `ContextMenu`) with items resolved against the hit region under the cursor: **Insert measure after**, **Delete measure**, **Duplicate measure**, **Collapse to multi-rest** / **Expand multi-rest**, **Force line break after this bar** / **Remove line break** — each disabled when not applicable to the region (e.g. collapse only offered over a rest-only measure column or an existing block), reusing the same M7 mutations and toast-reject paths as their keyboard equivalents (§3.8, §3.13, §3.15). **M7.5-fix:** **Collapse to multi-rest** honors an active multi-measure range selection that contains the right-clicked measure, collapsing the whole range in one action (§3.15) rather than only the single clicked measure.
 
 ### 5.3 Keyboard Shortcut Reference
 
@@ -1221,7 +1245,7 @@ Pressing `?` opens a modal overlay with all shortcuts organized by category.
 ## 7. Open Questions
 
 ### 7.1 Sharp shortcut conflict (resolved)
-`Shift+S` = sharp, `Shift+F` = flat. `Ctrl+3` = triplet, `Ctrl+5` = quintuplet. **No conflict.** ✅
+`Shift+S` = sharp, `Shift+F` = flat. `Alt+3` = triplet, `Alt+5` = quintuplet (rebound from the originally-proposed `Ctrl+3`/`Ctrl+5` — see §3.5's binding note). **No conflict.** ✅
 
 ### 7.2 PDF rendering approach (resolved)
 v1: Browser Print API + print CSS. Architecture keeps the SVG renderer decoupled so a PDF library can be added in v2 without restructuring. ✅
@@ -1291,6 +1315,7 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 | **M6 — Multi-voice (SATB)** | Voice management (add/remove/rename/hide, no count cap, S/A/T/B/Dsc. naming defaults; added parts clone the measure skeleton — key changes, barlines, time signature changes — from existing parts; removal cleans up that part's slurs and annotations), Mode A layout, voice-aware cursor navigation, active voice row highlight on the canvas, measure duration validation (orange border flag). Shared lyrics dropped — manual carrier placement covers the SATB convention (§2.6). Part drag-and-drop reorder deferred to M7.5. |
 | **M7 — Layout control + editing conveniences** | Bar numbers, `Shift+←/→` selection range, and the measures-per-row setting shipped in earlier milestones (M1/M3/M1 respectively) — this milestone is the remaining scope. Manual line-break toggle (`Ctrl+Shift+Enter`) + on-screen `↵` marker (layout-side consumption of `Score.lineBreaks` already existed). Full-fidelity clipboard (`Ctrl+C`/`V`/`X`): auto-expand to whole tuplet groups and note+dot runs, overwrite-paste via the entry engine, slur/annotation/lyric attachments carried and remapped, internal clipboard with best-effort system-clipboard mirror. Select-all (`Ctrl+A`). Duplicate measure (`Ctrl+D`), copying everything in the column except `keyChange`/`timeSignatureChange`. Multi-rest collapse/expand rendering + keyboard/toolbar command (`Ctrl+Shift+M`) for the measure-column model fields that existed unrendered since M1. |
 | **M7.5 — Mouse editing conveniences** | All mouse-driven editing UX, complementing the keyboard-first flows (§5.2): hybrid hit testing over `LayoutPlan` plus declarative `data-hit` overlay attributes (no DOM bounding-box tracking). Click/double-click to select/enter-input on notes and rests; empty-measure-space click to enter input at the clamped slot; `Shift+Click` range selection within one part (cross-part rejected with a toast). Slur-arc click-to-select (`selectedSlurId`) with `Delete` removing just the slur. Annotation click-to-select/edit and drag-to-reanchor (slot + band) — no click-to-create. Lyric-syllable click to enter lyrics mode at that slot. Score-header click to reach Score Settings. Collapsed multi-rest block click-to-select / double-click-to-expand. `↵` line-break marker click-to-remove. Right-click context menu (insert/delete/duplicate measure, collapse/expand multi-rest, force/remove line break). Part drag-and-drop reorder in the voice panel. |
+| **M7.5-fix — Post-M7.5 fixes & adjustments** | Nine issues surfaced by manual use of the M7.5 build, in one change: annotation glyphs get bounding-rect hit targets (§3.11); deleting an annotation auto-reselects the remaining top-of-stack member (§3.11); `Alt+↑/↓` cycles a co-located annotation stack (§3.11); native browser text selection disabled on the canvas (§5.2); right-click "Collapse to multi-rest" honors an active multi-measure selection (§3.15, §5.2); manual line break reframed as "after bar N" (UI mapping only — stored semantics and persisted data unchanged, §3.13); lyrics-mode draft syllable renders as a transient overlay even with no committed lyrics in the row yet (§3.10); mid-score time signature change UI — dialog (`Ctrl+Shift+K`), `Measure.timeSignatureChange` mutation, meter-change label rendering, and the layout engine's beat-boundary/overline-grouping math now honoring the *effective* (not just score-level) time signature, closing the M1 known limitation (§2.4, §3.11); selection-first tuplet toggle (`Alt+2`–`Alt+7`, apply + un-tuplet) implementing the previously-unbuilt §3.5. |
 | **M8 — Import / Export** | MusicXML export (full, standard 4.0), MusicXML import (pitch → scale degree conversion), `.notangka` file format with versioning, PDF export via browser print. |
 | **M9 — Polish & release** | Keyboard shortcut overlay (`?`), error states, user feedback toasts, score setup dialog, print settings dialog. Deploy to Cloudflare Pages. |
 
@@ -1314,4 +1339,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.21 —*
+*— End of Specification v0.23 —*

@@ -223,41 +223,98 @@ export function renderFooter(score: Score, canvasWidth: number, canvasHeight: nu
   ]
 }
 
+// ── Cached canvas text measurement (for side-by-side key + meter label stacking) ────
+const _measureCache = new Map<string, number>()
+function measureText(text: string, size: number): number {
+  if (text === "") return 0
+  const key = `${size}:${text}`
+  const hit = _measureCache.get(key)
+  if (hit !== undefined) return hit
+  let w = text.length * size * 0.5  // fallback estimate
+  try {
+    const canvas = document.createElement("canvas")
+    const ctx = canvas.getContext("2d")
+    if (ctx) {
+      ctx.font = `italic ${size}px serif`
+      w = ctx.measureText(text).width
+    }
+  } catch {
+    // fall through to estimate
+  }
+  _measureCache.set(key, w)
+  return w
+}
+
+const METER_LABEL_GAP = 4  // px gap between the key-change label and the meter label when both sit on one measure
+
 // ── renderKeyChangeLabels ────────────────────────────────────────────────────
+// Also renders the meter-change label (M7.5-fix spec §2.4/§4.6) in the same pass, same
+// font conventions. When a measure carries both a key change and a time signature change,
+// the labels stack side by side (key first, meter label offset to its right).
 
 export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.ReactElement[] {
   const elements: React.ReactElement[] = []
   const ds = score.displaySettings
   const fs = ds.fontSize
+  const labelFontSize = fs * KEY_CHANGE_FONT_SCALE
 
   for (const row of plan.rows) {
     for (const measure of row.measures) {
       const scoreMeasure = score.parts[0]?.measures[measure.measureIndex]
-      if (!scoreMeasure?.keyChange) continue
+      if (!scoreMeasure) continue
 
-      // Find the key by name and render formatKeyLabel
-      let labelText: string
-      try {
-        const ks = nameToKeySignature(scoreMeasure.keyChange)
-        labelText = `(${formatKeyLabel(ks, score.tonicMode)})`
-      } catch {
-        labelText = `(${scoreMeasure.keyChange})`
+      let keyLabelText: string | null = null
+      if (scoreMeasure.keyChange) {
+        try {
+          const ks = nameToKeySignature(scoreMeasure.keyChange)
+          keyLabelText = `(${formatKeyLabel(ks, score.tonicMode)})`
+        } catch {
+          keyLabelText = `(${scoreMeasure.keyChange})`
+        }
+      }
+      const meterLabelText = scoreMeasure.timeSignatureChange
+        ? `${scoreMeasure.timeSignatureChange.numerator}/${scoreMeasure.timeSignatureChange.denominator}`
+        : null
+      if (!keyLabelText && !meterLabelText) continue
+
+      const y = row.barNumberBoxBottom - KEY_CHANGE_Y_GAP
+      let x = measure.x + KEY_CHANGE_X_INSET
+
+      if (keyLabelText) {
+        elements.push(
+          <text
+            key={`key-chg-m${measure.measureIndex}`}
+            x={x}
+            y={y}
+            textAnchor="start" dominantBaseline="auto"
+            fontFamily={SCORE_FONT}
+            fontSize={labelFontSize}
+            fontStyle="italic"
+            fill="#1a1a1a"
+          >
+            {keyLabelText}
+          </text>
+        )
+        x += measureText(keyLabelText, labelFontSize) + METER_LABEL_GAP
       }
 
-      elements.push(
-        <text
-          key={`key-chg-m${measure.measureIndex}`}
-          x={measure.x + KEY_CHANGE_X_INSET}
-          y={row.barNumberBoxBottom - KEY_CHANGE_Y_GAP}
-          textAnchor="start" dominantBaseline="auto"
-          fontFamily={SCORE_FONT}
-          fontSize={fs * KEY_CHANGE_FONT_SCALE}
-          fontStyle="italic"
-          fill="#1a1a1a"
-        >
-          {labelText}
-        </text>
-      )
+      if (meterLabelText) {
+        elements.push(
+          <text
+            key={`meter-chg-m${measure.measureIndex}`}
+            x={x}
+            y={y}
+            textAnchor="start" dominantBaseline="auto"
+            fontFamily={SCORE_FONT}
+            fontSize={labelFontSize}
+            fontStyle="italic"
+            fontWeight="bold"
+            fill="#1a1a1a"
+          >
+            {meterLabelText}
+          </text>
+        )
+      }
     }
   }
 

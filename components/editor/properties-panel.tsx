@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { Slider } from "@/components/ui/slider"
-import { ChevronRight, Music2, FileText, Settings2, Type } from "lucide-react"
+import { ChevronRight, Music2, FileText, Settings2, Type, MousePointer2 } from "lucide-react"
 import {
   Accordion,
   AccordionContent,
@@ -23,7 +23,7 @@ import {
 import { keySignatureToName, nameToKeySignature } from "@/src/model/key-mapping"
 import type { Score, ScoreDisplaySettings, Duration, Accidental, ArticulationMark, Annotation } from "@/src/model"
 
-type PanelMode = "score" | "note" | "slur" | "annotation"
+type PanelMode = "none" | "score" | "note" | "slur" | "annotation"
 
 const TEXT_ANNOTATION_PRESETS = ["cresc.", "decresc.", "a tempo", "rit.", "unis.", "div."]
 const ANNOTATION_TYPE_LABELS: Record<Annotation["type"], string> = {
@@ -121,11 +121,13 @@ export function PropertiesPanel({
             <FileText className="h-4 w-4 text-muted-foreground" />
           ) : mode === "note" ? (
             <Music2 className="h-4 w-4 text-muted-foreground" />
+          ) : mode === "none" ? (
+            <MousePointer2 className="h-4 w-4 text-muted-foreground" />
           ) : (
             <Type className="h-4 w-4 text-muted-foreground" />
           )}
           <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {mode === "score" ? "Score Settings" : mode === "note" ? "Note Properties" : mode === "slur" ? "Slur" : "Annotation"}
+            {mode === "score" ? "Score Settings" : mode === "note" ? "Note Properties" : mode === "slur" ? "Slur" : mode === "none" ? "Nothing Selected" : "Annotation"}
           </span>
         </div>
         <Button
@@ -163,6 +165,14 @@ export function PropertiesPanel({
             onItalicToggle={onAnnotationItalicToggle}
             onDelete={onAnnotationDelete}
           />
+        )}
+        {mode === "none" && (
+          <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+            <MousePointer2 className="h-5 w-5 text-muted-foreground" />
+            <p className="text-xs text-muted-foreground">
+              Click a note, header, or annotation to see its properties here.
+            </p>
+          </div>
         )}
       </div>
     </div>

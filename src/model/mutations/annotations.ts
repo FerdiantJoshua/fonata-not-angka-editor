@@ -138,3 +138,23 @@ export function setMeasureKeyChange(
     },
   }
 }
+
+// Write or clear Measure.timeSignatureChange at a measure index across every part (measures
+// are mirrored across parts) — sibling to setMeasureKeyChange. Never touches notes or
+// annotations: existing content in a re-metered measure may fall out of sync with the new
+// meter, but per M6 behavior it only flags (computeInvalidMeasures), never blocks (design D8).
+export function setMeasureTimeSignatureChange(
+  score: Score,
+  measureIndex: number,
+  ts: { numerator: number; denominator: number } | null,
+): { score: Score } {
+  return {
+    score: {
+      ...score,
+      parts: score.parts.map((p) => ({
+        ...p,
+        measures: p.measures.map((m, i) => (i === measureIndex ? { ...m, timeSignatureChange: ts } : m)),
+      })),
+    },
+  }
+}

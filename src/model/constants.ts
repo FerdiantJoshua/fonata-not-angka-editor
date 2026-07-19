@@ -60,3 +60,12 @@ export const COLLAPSE_REJECT_MESSAGE: Record<string, string> = {
   "structural-event-in-range": "The range contains a key change, time signature change, or a non-final special barline.",
   "invalid-range": "Select a range of complete measures first.",
 }
+
+export const TUPLET_REJECT_MESSAGE: Record<string, string> = {
+  "empty-selection": "Select or place the cursor on a note first.",
+  "not-contiguous": "Select a contiguous run of notes within a single measure.",
+  "invalid-member-shape": "Sustain dots can't be part of a tuplet selection.",
+  "tuplet-nesting": "This selection overlaps an existing tuplet — remove it first (or select the whole group and re-apply the same ratio to undo it).",
+  "not-beat-multiple": "The selection must add up to a whole number of beats.",
+  "invalid-member-duration": "This selection can't be evenly divided into this tuplet.",
+}

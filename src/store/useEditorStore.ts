@@ -53,11 +53,13 @@ export interface EditorState {
 export interface UiState {
   leftPanelCollapsed: boolean
   rightPanelCollapsed: boolean
-  panelMode: "score" | "note" | "slur" | "annotation"
+  panelMode: "none" | "score" | "note" | "slur" | "annotation"
   shortcutsModalOpen: boolean
   newScoreDialogOpen: boolean
   keyChangeDialogOpen: boolean
   keyChangeMeasureIndex: number | null
+  timeSignatureDialogOpen: boolean
+  timeSignatureMeasureIndex: number | null
   zoom: number
 }
 
@@ -98,6 +100,8 @@ export const useEditorStore = create<EditorStore>()(
         newScoreDialogOpen: false,
         keyChangeDialogOpen: false,
         keyChangeMeasureIndex: null,
+        timeSignatureDialogOpen: false,
+        timeSignatureMeasureIndex: null,
         zoom: 1,
       },
       setScore: (score) => set({ score }),

@@ -1,5 +1,5 @@
 import type { Score, Note, Part, Annotation } from "@/src/model"
-import { computeNoteTicks } from "@/src/model/accessors"
+import { computeNoteTicks, effectiveTimeSignatures } from "@/src/model/accessors"
 import {
   DEFAULT_DIVISION,
   BASE_NOTE_WIDTH,
@@ -228,7 +228,7 @@ export const ANNOTATION_STACK_STEP_EXTRA = 2  // px added to annotation font siz
 const ANNOTATION_BAND_BOTTOM_GAP = 6        // px gap below annotation text before the next content
 const PART_ANNOTATION_TOP_GAP = 4           // px gap between bar-number box bottom and the first part's annotation band top
 export const LYRIC_LINE_H = 14            // px — height per lyric text line (verse spacing)
-const LYRIC_FIRST_BASELINE_GAP = 12       // px — gap from a part's content bottom to verse-0 baseline
+export const LYRIC_FIRST_BASELINE_GAP = 12 // px — gap from a part's content bottom to verse-0 baseline; also used by the M7.5-fix transient draft overlay (design D7)
 const LYRIC_BAND_BOTTOM_PAD = 4           // px — descender pad below the last verse of a part
 const LYRIC_BOTTOM_PAD = 8                // px — inter-row padding at the bottom of each row
 
@@ -414,12 +414,10 @@ function computeInvalidMeasures(
   prelimMeasures: PrelimMeasure[],
 ): Set<string> {
   const invalid = new Set<string>()
-  const source = score.parts[0]
-  let timeSignature = score.timeSignature
+  const tsPerMeasure = effectiveTimeSignatures(score)
 
   for (const pm of prelimMeasures) {
-    const change = source?.measures[pm.measureIndex]?.timeSignatureChange
-    if (change) timeSignature = change
+    const timeSignature = tsPerMeasure[pm.measureIndex] ?? score.timeSignature
     if (pm.isCollapsedBlock) continue  // all-rest by precondition — never worth flagging
     const expectedTicks = timeSignature.numerator * (4 * pm.division / timeSignature.denominator)
 

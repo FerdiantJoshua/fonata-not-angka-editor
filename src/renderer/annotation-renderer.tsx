@@ -186,6 +186,22 @@ export function renderAnnotations(
       )
     }
 
+    // Invisible bounding hit target behind the glyph ink, so a click anywhere on/around
+    // the glyph (not just on painted strokes) resolves to this annotation (M7.5-fix §5.2).
+    const hitW = measureText(text, fontSize, bold)
+    elements.push(
+      <rect
+        key={`annhit-${a.id}`}
+        x={anchor.x - SELECTION_PAD}
+        y={stackedBaseline - fontSize + SELECTION_PAD / 2}
+        width={hitW + SELECTION_PAD * 2}
+        height={fontSize + SELECTION_PAD}
+        fill="transparent"
+        data-hit={annotationHitValue(a.id)}
+        style={{ cursor: "pointer" }}
+      />,
+    )
+
     elements.push(
       <text
         key={`ann-${a.id}`}

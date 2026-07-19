@@ -204,9 +204,14 @@ function drawCollapsedBlock(
   return elements
 }
 
-// Screen-only ↵ marker on each measure listed in Score.lineBreaks (M7). Reserves no layout
-// space; hidden in print via the .screen-only CSS rule (src/index.css), same convention as
-// the cursor/selection overlays.
+// Screen-only ↵ marker for each stored Score.lineBreaks entry (M7; M7.5-fix "after bar N"
+// UI mapping, design D4). Storage still means "this measure starts a new row" (stored
+// index S), but the UI reads "break after bar N" — so the marker is drawn at the RIGHT
+// edge of the measure-layout entry containing measure S−1 (the last bar of the row above
+// the break; the block's right edge if S−1 falls inside a collapsed block). data-hit keeps
+// the stored index S so click-to-remove round-trips unchanged. Reserves no layout space;
+// hidden in print via the .screen-only CSS rule (src/index.css), same convention as the
+// cursor/selection overlays.
 function drawLineBreakMarkers(plan: LayoutPlan, score: Score, ds: Score["displaySettings"]): React.ReactElement[] {
   if (score.lineBreaks.length === 0) return []
   const lineBreakSet = new Set(score.lineBreaks)
@@ -215,20 +220,23 @@ function drawLineBreakMarkers(plan: LayoutPlan, score: Score, ds: Score["display
   for (const row of plan.rows) {
     for (const measure of row.measures) {
       const count = measure.isCollapsedBlock ? (measure.collapsedCount ?? 1) : 1
-      let matchedIndex = -1
+      let matchedStored = -1
       for (let i = 0; i < count; i++) {
-        if (lineBreakSet.has(measure.measureIndex + i)) { matchedIndex = measure.measureIndex + i; break }
+        // S − 1 = measure.measureIndex + i  ⇒  S = measure.measureIndex + i + 1
+        const stored = measure.measureIndex + i + 1
+        if (lineBreakSet.has(stored)) { matchedStored = stored; break }
       }
-      if (matchedIndex < 0) continue
+      if (matchedStored < 0) continue
       elements.push(
         <text
           key={`linebreak-m${measure.measureIndex}`}
           className="screen-only"
-          x={measure.x + 2}
+          x={measure.x + measure.width - 2}
           y={row.y + ds.fontSize * LINE_BREAK_MARKER_Y_SCALE}
+          textAnchor="end"
           fontSize={ds.fontSize * LINE_BREAK_MARKER_FONT_SCALE}
           fill="#6b7280"
-          data-hit={lineBreakHitValue(matchedIndex)}
+          data-hit={lineBreakHitValue(matchedStored)}
           style={{ cursor: "pointer" }}
         >
           ↵

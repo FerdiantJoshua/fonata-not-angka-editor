@@ -2,6 +2,7 @@ import type { Score, Part } from "../types"
 import { PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "../constants"
 import { createMeasure } from "../accessors/factory"
 import { makeId } from "../accessors/id"
+import { effectiveTimeSignatures } from "../accessors/access"
 import type { CursorPosition, EditorState } from "../../store/useEditorStore"
 import { clamp } from "@/lib/utils"
 
@@ -19,19 +20,19 @@ function nextPartName(existingNames: string[]): string {
 
 // Appends a new Part whose measures mirror the structural attributes (barlineEnd,
 // keyChange, timeSignatureChange, collapsed, collapseGroupSize) of score.parts[0],
-// with fresh rest-filled notes. No part-count cap. A single forward walk carries the
-// effective time signature (timeSignatureChange marks on parts[0], the score-wide
-// SSOT copy, apply from their measure onward).
+// with fresh rest-filled notes. No part-count cap. Uses the shared effective-time-signature
+// walk (effectiveTimeSignatures) so each measure is filled against the meter actually in
+// effect there.
 export function addPart(score: Score): { score: Score; newPartId: string } {
   const source = score.parts[0]
   const id = makeId()
   const name = nextPartName(score.parts.map((p) => p.name))
   const color = PART_COLOR_MAP[name] ?? PART_COLOR_FALLBACK
 
-  let timeSignature = score.timeSignature
+  const tsPerMeasure = effectiveTimeSignatures(score)
   const measures = source
     ? source.measures.map((m) => {
-        if (m.timeSignatureChange) timeSignature = m.timeSignatureChange
+        const timeSignature = tsPerMeasure[m.index] ?? score.timeSignature
         const fresh = createMeasure(m.index, timeSignature, m.barlineEnd)
         return {
           ...fresh,

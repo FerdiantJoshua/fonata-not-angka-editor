@@ -43,6 +43,7 @@ export {
   MAX_OCTAVE,
   MAX_OCTAVE_SHIFT,
   COLLAPSE_REJECT_MESSAGE,
+  TUPLET_REJECT_MESSAGE,
 } from "./constants"
 
 export {

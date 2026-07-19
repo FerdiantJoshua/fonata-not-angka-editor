@@ -244,7 +244,13 @@ export function duplicateMeasure(score: Score, measureIndex: number): MutationRe
   }
 }
 
-// ── Manual line break (M7) ───────────────────────────────────────────────────
+// ── Manual line break (M7 / M7.5-fix "after bar N" UI mapping, design D4) ────────
+// Storage semantics are unchanged: an index in Score.lineBreaks means "this measure
+// starts a new row." toggleLineBreak is the raw primitive over that stored index — the
+// `↵` marker's own data-hit carries the stored index directly, so marker click/remove
+// keeps calling this unchanged. The UI reads "break after bar N," so every OTHER toggle
+// surface (Ctrl+Shift+Enter on the cursor's bar, the context-menu item) goes through
+// toggleLineBreakAfterMeasure, which maps bar N to stored index N+1.
 
 export function toggleLineBreak(score: Score, measureIndex: number): { score: Score } {
   if (measureIndex <= 0) return { score }
@@ -253,6 +259,14 @@ export function toggleLineBreak(score: Score, measureIndex: number): { score: Sc
     ? score.lineBreaks.filter((i) => i !== measureIndex)
     : [...score.lineBreaks, measureIndex].sort((a, b) => a - b)
   return { score: { ...score, lineBreaks } }
+}
+
+// UI-facing "break after bar N" toggle. No-op on the last measure of a part (there is no
+// next bar to push into a new row).
+export function toggleLineBreakAfterMeasure(score: Score, measureIndex: number): { score: Score } {
+  const lastIndex = (score.parts[0]?.measures.length ?? 0) - 1
+  if (measureIndex >= lastIndex) return { score }
+  return toggleLineBreak(score, measureIndex + 1)
 }
 
 // ── Multi-rest collapse/expand (M7) ──────────────────────────────────────────

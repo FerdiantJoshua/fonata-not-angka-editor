@@ -1,0 +1,83 @@
+import { describe, it, expect } from "vitest"
+import { createMeasure } from "../accessors/factory"
+import { DEFAULT_DISPLAY_SETTINGS } from "../constants"
+import { setMeasureTimeSignatureChange } from "./annotations"
+import { computeLayout } from "@/src/renderer/layout"
+import type { Score, Part } from "../types"
+
+function makePart(id: string, name: string, measureCount = 3): Part {
+  return {
+    id,
+    name,
+    color: "var(--primary)",
+    visible: true,
+    measures: Array.from({ length: measureCount }, (_, i) =>
+      createMeasure(i, { numerator: 4, denominator: 4 }, i === measureCount - 1 ? "final" : "normal"),
+    ),
+    lyricLines: [],
+  }
+}
+
+function makeScore(parts: Part[]): Score {
+  return {
+    id: "test-score",
+    version: "1.0",
+    title: "Test",
+    subtitle: null,
+    composer: null,
+    composerLabel: null,
+    lyricist: null,
+    arranger: null,
+    footerText: null,
+    keySignature: { type: null, value: 0 },
+    tonicMode: "do",
+    timeSignature: { numerator: 4, denominator: 4 },
+    tempo: { bpm: 100, label: null },
+    parts,
+    layoutMode: "onePerRow",
+    measuresPerRow: 4,
+    lineBreaks: [],
+    slurs: [],
+    annotations: [],
+    displaySettings: DEFAULT_DISPLAY_SETTINGS,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  }
+}
+
+describe("setMeasureTimeSignatureChange", () => {
+  it("writes timeSignatureChange across every part at the target measure", () => {
+    const score = makeScore([makePart("s", "S"), makePart("a", "A")])
+    const result = setMeasureTimeSignatureChange(score, 1, { numerator: 3, denominator: 4 })
+    for (const part of result.score.parts) {
+      expect(part.measures[1].timeSignatureChange).toEqual({ numerator: 3, denominator: 4 })
+      expect(part.measures[0].timeSignatureChange).toBeNull()
+      expect(part.measures[2].timeSignatureChange).toBeNull()
+    }
+  })
+
+  it("clears an existing timeSignatureChange", () => {
+    let score = makeScore([makePart("s", "S")])
+    score = setMeasureTimeSignatureChange(score, 1, { numerator: 3, denominator: 4 }).score
+    const result = setMeasureTimeSignatureChange(score, 1, null)
+    expect(result.score.parts[0].measures[1].timeSignatureChange).toBeNull()
+  })
+
+  it("never touches notes or annotations", () => {
+    const score = makeScore([makePart("s", "S")])
+    const originalNotes = score.parts[0].measures[1].notes
+    const result = setMeasureTimeSignatureChange(score, 1, { numerator: 3, denominator: 4 })
+    expect(result.score.parts[0].measures[1].notes).toBe(originalNotes)
+    expect(result.score.annotations).toBe(score.annotations)
+  })
+
+  it("content-mismatch after a time signature change flags the measure invalid but keeps it editable (M6 behavior)", () => {
+    const score = makeScore([makePart("s", "S")])
+    // Measure 1 still holds 4 quarter-rests worth of 4/4 content after re-metering to 3/4.
+    const result = setMeasureTimeSignatureChange(score, 1, { numerator: 3, denominator: 4 })
+    const plan = computeLayout(result.score, 794)
+    expect(plan.invalidMeasures.has("s:1")).toBe(true)
+    // Still editable: the measure and its notes are untouched, not removed or locked.
+    expect(result.score.parts[0].measures[1].notes.length).toBeGreaterThan(0)
+  })
+})

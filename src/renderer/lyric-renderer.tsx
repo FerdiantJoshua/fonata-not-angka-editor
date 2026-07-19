@@ -1,7 +1,7 @@
 import type { Score } from "@/src/model"
 import { SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, RowLayout, NoteLayout } from "./layout"
-import { LYRIC_LINE_H } from "./layout"
+import { LYRIC_LINE_H, LYRIC_FIRST_BASELINE_GAP } from "./layout"
 import { resolveNoteSequence } from "@/src/model/mutations"
 import { lyricHitValue } from "./hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
@@ -88,6 +88,21 @@ export function renderLyrics(
       return top + verse * LYRIC_LINE_H
     }
 
+    // Transient draft overlay (M7.5-fix design D7): when the active lyrics-mode cursor
+    // sits in a row with no reserved lyric band for this part (no committed syllables in
+    // that row yet), compute a would-be baseline without reserving any layout space —
+    // content bottom = the next visible part's content top, or the row's content bottom
+    // if this is the last visible part.
+    const fallbackBaseline = (entry: SlotEntry, verse: number): number => {
+      const visibleParts = score.parts.filter((p) => p.visible)
+      const partIdx = visibleParts.findIndex((p) => p.id === part.id)
+      const nextPart = visibleParts[partIdx + 1]
+      const contentBottom = nextPart
+        ? (entry.row.partTops[nextPart.id] ?? entry.row.rowContentBottom)
+        : entry.row.rowContentBottom
+      return contentBottom + LYRIC_FIRST_BASELINE_GAP + verse * LYRIC_LINE_H
+    }
+
     for (let v = 0; v < part.lyricLines.length; v++) {
       const verse = part.lyricLines[v]
       const sylOf = (i: number) => (entries[i] ? verse.syllables[entries[i]!.id] : undefined)
@@ -105,29 +120,40 @@ export function renderLyrics(
       for (let i = 0; i < entries.length; i++) {
         const entry = entries[i]
         if (!entry) continue
-        const baseline = baselineOf(entry, v)
-        if (baseline === null) continue
 
         const isActive =
           editorState.mode === "lyrics" &&
           v === editorState.activeLyricLine &&
           entry.id === cursorNoteId
+
+        let baseline = baselineOf(entry, v)
+        let isDraftOverlay = false
+        if (baseline === null) {
+          if (!isActive) continue
+          baseline = fallbackBaseline(entry, v)
+          isDraftOverlay = true
+        }
+
         const text = isActive ? editorState.lyricDraft : textOf(i)
 
         // Invisible hit target spanning the slot, so an empty (untyped) slot is still
         // clickable to enter lyrics mode there (M7.5 §5.2 — "including an empty slot").
-        elements.push(
-          <rect
-            key={`lyrhit-${part.id}-${v}-${entry.id}`}
-            x={entry.nl.slotX}
-            y={baseline - fontSize}
-            width={entry.nl.slotWidth}
-            height={fontSize + 4}
-            fill="transparent"
-            data-hit={lyricHitValue(part.id, v, entry.id)}
-            style={{ cursor: "pointer" }}
-          />
-        )
+        // Skipped for the transient draft overlay: no reserved band exists there yet, and
+        // the cursor is already active at this slot.
+        if (!isDraftOverlay) {
+          elements.push(
+            <rect
+              key={`lyrhit-${part.id}-${v}-${entry.id}`}
+              x={entry.nl.slotX}
+              y={baseline - fontSize}
+              width={entry.nl.slotWidth}
+              height={fontSize + 4}
+              fill="transparent"
+              data-hit={lyricHitValue(part.id, v, entry.id)}
+              style={{ cursor: "pointer" }}
+            />
+          )
+        }
 
         if (text !== "") {
           elements.push(
@@ -138,6 +164,7 @@ export function renderLyrics(
               textAnchor="middle"
               dominantBaseline="auto"
               fontFamily={SCORE_FONT}
+              pointerEvents={isDraftOverlay ? "none" : undefined}
               fontSize={fontSize}
               fill={LYRIC_TEXT_FILL}
             >

@@ -1,5 +1,6 @@
 import type { Score, Note, ScoreDisplaySettings } from "@/src/model"
 import { OVERLINE_COUNT, SCORE_FONT } from "@/src/model"
+import { effectiveTimeSignatures } from "@/src/model/accessors"
 import type { LayoutPlan, NoteLayout, RowLayout } from "./layout"
 import { numeralCapH } from "./layout"
 
@@ -237,6 +238,8 @@ export function renderNotes(
   const fontSize = displaySettings.fontSize
   const elements: React.ReactElement[] = []
   const measureData: MeasureOverlineData[] = []
+  // Effective (mid-score) time signature per measure — M1 known limitation #9 fix.
+  const tsPerMeasure = effectiveTimeSignatures(score)
 
   // Build flat map of all noteLayouts for tie arc resolution
   const allNoteLayouts = new Map<string, NoteLayout>()
@@ -341,7 +344,7 @@ export function renderNotes(
         rowIndex: row.rowIndex,
         parts: overlineParts,
         division: measure.division,
-        timeSignature: score.timeSignature,
+        timeSignature: tsPerMeasure[measure.measureIndex] ?? score.timeSignature,
         partTops: row.partTops,
         voiceRowHeight: displaySettings.voiceRowHeight,
       })

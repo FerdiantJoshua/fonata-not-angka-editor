@@ -12,6 +12,7 @@
 //   clipboard-ops.ts — copy-range normalization, payload build, paste, cut (M7)
 //   measure-ops.ts   — measure insert/delete/duplicate, line breaks,
 //                      multi-rest collapse/expand (M2b + M7)
+//   tuplets.ts       — selection-first tuplet toggle (apply / un-tuplet), spec §3.5
 
 export * from "./entry"
 export * from "./navigation"
@@ -21,3 +22,4 @@ export * from "./lyrics"
 export * from "./parts"
 export * from "./clipboard-ops"
 export * from "./measure-ops"
+export * from "./tuplets"

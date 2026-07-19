@@ -2,8 +2,10 @@ import type { Score, Note, Duration, Accidental, ArticulationMark } from "../typ
 import { DEFAULT_DIVISION, MAX_OCTAVE } from "../constants"
 import { createMeasure } from "../accessors/factory"
 import { makeId } from "../accessors/id"
-import { noteTicks } from "../accessors/ticks"
+import { noteTicks, durationTicks } from "../accessors/ticks"
 import { makeRest, makeDot, greedyFill } from "../accessors/note-factory"
+import { moveCursor } from "./navigation"
+import { locateTupletGroupRange, tupletPosition } from "./tuplets"
 import type { CursorPosition } from "../../store/useEditorStore"
 import { clamp } from "@/lib/utils"
 
@@ -80,7 +82,7 @@ export interface MutationResult {
 }
 
 export interface ValidationWarning {
-  type: "over-wide" | "tuplet-split" | "dot-split"
+  type: "over-wide" | "tuplet-split" | "dot-split" | "tuplet-overflow"
   message: string
 }
 
@@ -125,11 +127,120 @@ function expandRest(duration: "whole" | "half"): Note[] {
   return Array.from({ length: count }, () => makeRest("quarter"))
 }
 
+// Direct single-slot replace, preserving the existing note's `duration`/`tuplet`/`voice`
+// (only pitch/rest identity and a fresh id change). Not currently called by note entry
+// (see insertIntoTupletGroup below) — kept for the planned edit-mode/input-mode split,
+// where "edit mode" overwrites the slot under the cursor in place like this, rather than
+// consuming ticks forward.
+export function replaceInPlaceAtCursor(
+  score: Score,
+  cursor: CursorPosition,
+  build: (existing: Note) => Note,
+): InsertResult {
+  const { partId, measureIndex, noteIndex } = cursor
+  const newParts = score.parts.map((p) =>
+    p.id !== partId ? p : {
+      ...p,
+      measures: p.measures.map((m, i) =>
+        i !== measureIndex ? m : {
+          ...m,
+          notes: m.notes.map((n, ni) => (ni !== noteIndex ? n : build(n))),
+        }
+      ),
+    }
+  )
+  const newScore = { ...score, parts: newParts }
+  return { score: newScore, newCursor: moveCursor(newScore, cursor, "right") }
+}
+
+// An existing tuplet group is treated like its own bounded "mini measure": insertSeq
+// (already built as plain, tuplet:null content) is consumed/spliced within the group's
+// own note range using WRITTEN ticks (durationTicks, not the tuplet-compressed
+// noteTicks) as the budget — exactly mirroring how placeSequence treats a real measure,
+// just scoped to [startIdx, endIdx] with no cross-boundary auto-append. This is what
+// lets a single member split into several (e.g. typing a sixteenth onto one member of a
+// 3-eighth-note triplet produces two sixteenths there, other members untouched) while
+// keeping the group's total written-tick sum — and therefore its overall real-time
+// span — unchanged. Every resulting member (old and new) is re-stamped with the group's
+// ratio and a freshly computed start/middle/end position. Rejects ("tuplet-overflow")
+// if insertSeq needs more written ticks than remain from the cursor to the group's end
+// — the group's real-time span is fixed, so it can never grow to make room.
+function insertIntoTupletGroup(
+  score: Score,
+  cursor: CursorPosition,
+  group: { startIdx: number; endIdx: number; ratio: { actual: number; normal: number } },
+  insertSeq: Note[],
+): InsertResult {
+  const { partId, measureIndex, noteIndex } = cursor
+  const part = score.parts.find((p) => p.id === partId)!
+  const measure = part.measures[measureIndex]
+  const { startIdx, endIdx, ratio } = group
+  const groupNotes = measure.notes.slice(startIdx, endIdx + 1)
+
+  const insertTicks = insertSeq.reduce((sum, n) => sum + durationTicks(n.duration), 0)
+  const localCursorIdx = noteIndex - startIdx
+
+  let consumed = 0
+  let j = localCursorIdx
+  while (j < groupNotes.length && consumed < insertTicks) {
+    consumed += durationTicks(groupNotes[j].duration)
+    j++
+  }
+  if (consumed < insertTicks) {
+    return {
+      score,
+      newCursor: cursor,
+      warning: { type: "tuplet-overflow", message: "Not enough room left in this tuplet for this entry." },
+    }
+  }
+
+  const remainderTicks = consumed - insertTicks
+  const remainder = remainderTicks > 0 ? greedyRestFill(remainderTicks) : []
+
+  const before = groupNotes.slice(0, localCursorIdx)
+  const after = groupNotes.slice(j)
+  const rebuilt = [...before, ...insertSeq, ...remainder, ...after]
+  const newGroup = rebuilt.map((n, i) => ({ ...n, tuplet: { position: tupletPosition(i, rebuilt.length), ratio } }))
+
+  const notes = [...measure.notes]
+  notes.splice(startIdx, endIdx - startIdx + 1, ...newGroup)
+  const measures = [...part.measures]
+  measures[measureIndex] = { ...measure, notes }
+  const parts = score.parts.map((p) => (p.id === partId ? { ...p, measures } : p))
+
+  return {
+    score: { ...score, parts },
+    newCursor: { partId, measureIndex, noteIndex: startIdx + before.length + insertSeq.length },
+  }
+}
+
 export function insertNoteAtCursor(
   score: Score,
   cursor: CursorPosition,
   opts: InsertNoteOptions,
 ): InsertResult {
+  const part = score.parts.find((p) => p.id === cursor.partId)
+  const measure = part?.measures[cursor.measureIndex]
+  const existing = measure?.notes[cursor.noteIndex]
+  if (existing?.tuplet && measure) {
+    const group = locateTupletGroupRange(measure, cursor.noteIndex)!
+    const pitchSeq: Note[] = opts.duration === "whole" || opts.duration === "half"
+      ? expandPitch(opts)
+      : [{
+          id: makeId(),
+          type: "note",
+          degree: opts.degree,
+          octave: opts.octave,
+          accidental: opts.accidental,
+          duration: opts.duration,
+          voice: 1,
+          tuplet: null,
+          tied: false,
+          articulations: opts.articulations,
+        }]
+    return insertIntoTupletGroup(score, cursor, group, pitchSeq)
+  }
+
   const { duration } = opts
   const isWhole = duration === "whole"
   const isHalf = duration === "half"
@@ -161,6 +272,15 @@ export function insertRestAtCursor(
   cursor: CursorPosition,
   duration: Duration,
 ): InsertResult {
+  const part = score.parts.find((p) => p.id === cursor.partId)
+  const measure = part?.measures[cursor.measureIndex]
+  const existing = measure?.notes[cursor.noteIndex]
+  if (existing?.tuplet && measure) {
+    const group = locateTupletGroupRange(measure, cursor.noteIndex)!
+    const restSeq: Note[] = duration === "whole" || duration === "half" ? expandRest(duration) : [makeRest(duration)]
+    return insertIntoTupletGroup(score, cursor, group, restSeq)
+  }
+
   const isWhole = duration === "whole"
   const isHalf = duration === "half"
 

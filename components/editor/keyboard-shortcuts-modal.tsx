@@ -54,8 +54,12 @@ const shortcutGroups: ShortcutGroup[] = [
   {
     title: "Tuplets",
     shortcuts: [
-      { keys: ["Ctrl", "3"], description: "Apply/remove triplet on selection" },
-      { keys: ["Ctrl", "5"], description: "Apply/remove quintuplet on selection" },
+      { keys: ["Alt", "2"], description: "Apply/remove duplet on selection" },
+      { keys: ["Alt", "3"], description: "Apply/remove triplet on selection" },
+      { keys: ["Alt", "4"], description: "Apply/remove quadruplet on selection" },
+      { keys: ["Alt", "5"], description: "Apply/remove quintuplet on selection" },
+      { keys: ["Alt", "6"], description: "Apply/remove sextuplet on selection" },
+      { keys: ["Alt", "7"], description: "Apply/remove septuplet on selection" },
     ],
   },
   {
@@ -87,7 +91,7 @@ const shortcutGroups: ShortcutGroup[] = [
       { keys: ["Ctrl", "D"], description: "Duplicate measure" },
       { keys: ["Ctrl", "Enter"], description: "Insert measure after cursor" },
       { keys: ["Ctrl", "Backspace"], description: "Delete current measure" },
-      { keys: ["Ctrl", "Shift", "Enter"], description: "Force line break" },
+      { keys: ["Ctrl", "Shift", "Enter"], description: "Force line break after this bar" },
     ],
   },
   {
