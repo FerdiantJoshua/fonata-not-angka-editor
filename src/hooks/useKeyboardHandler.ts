@@ -5,6 +5,8 @@ import {
   insertRestAtCursor,
   insertDotAtCursor,
   deleteAtCursor,
+  replaceInPlaceAtCursor,
+  replaceDurationAtCursor,
   moveCursor,
   moveToNextMeasure,
   moveToPrevMeasure,
@@ -370,7 +372,7 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
 // ── Note entry / select mode ─────────────────────────────────────────────────
 export function handleNoteEntryModeKey(ctx: KeyContext): void {
   const { e, score, editorState, setScore, setEditorState, setUiState } = ctx
-  const { mode, cursorPosition, activeDuration, activeOctaveShift, activeAccidental, activeArticulations } = editorState
+  const { mode, cursorPosition, activeDuration, activeOctaveShift } = editorState
 
   // If the cursor sits on a collapsed multi-rest block, any content-changing key must
   // expand it first (its own undo step) before the edit applies (a second undo step) —
@@ -608,11 +610,23 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     return
   }
 
-  // Duration shortcuts (Shift+1–6) — mode-independent
+  // Duration shortcuts (Shift+1–6). Input mode: sets activeDuration only (deferred until
+  // the next insert — unchanged). Select mode: re-places the cursor note/rest at the new
+  // duration immediately via replaceDurationAtCursor, AND updates activeDuration so
+  // switching back to input mode continues from the last chosen duration (task 4.2).
   const durFromShift = e.shiftKey ? SHIFT_DURATION_MAP[e.key] : undefined
   if (durFromShift) {
     e.preventDefault()
-    setEditorState({ activeDuration: durFromShift })
+    if (mode === "select" && cursorPosition) {
+      const result = replaceDurationAtCursor(scoreForEdit(), cursorPosition, durFromShift)
+      setScore(result.score)
+      setEditorState({ activeDuration: durFromShift, cursorPosition: result.newCursor })
+      if (result.warning) {
+        toast({ title: "Can't re-place", description: result.warning.message, variant: "destructive" })
+      }
+    } else {
+      setEditorState({ activeDuration: durFromShift })
+    }
     return
   }
 
@@ -693,9 +707,25 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     // Tie: -
     if (e.key === "-" && !e.ctrlKey) { e.preventDefault(); setScore(toggleTiedOnNote(scoreForEdit(), cursorPosition)); return }
 
-    // Dot: .
+    // Dot: . — select mode treats dot identically to a degree replace (task: dot as an
+    // 8th pseudo-degree): in-place, preserving the existing slot's own duration/tuplet/
+    // voice/id — never activeDuration, and it never consumes/pushes neighboring content.
+    // Input mode keeps the original insertion behavior (§3.4: appends a dot after the
+    // cursor note using activeDuration, pushing the remaining sequence right).
     if (e.key === "." && !e.ctrlKey && !e.shiftKey) {
       e.preventDefault()
+      if (mode === "select") {
+        const result = replaceInPlaceAtCursor(scoreForEdit(), cursorPosition, (existing) => ({
+          ...existing,
+          type: "dot",
+          degree: null,
+          accidental: null,
+          articulations: [],
+          tied: false,
+        }))
+        setScore(result.score)
+        return
+      }
       const result = insertDotAtCursor(scoreForEdit(), cursorPosition, activeDuration)
       setScore(result.score)
       setEditorState({ cursorPosition: result.newCursor })
@@ -743,6 +773,40 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     }
   }
 
+  // Select-mode pitch/rest replace: 1–7 replaces the cursor note's pitch in place; 0
+  // replaces it with a rest of the same slot duration. Cursor never moves — editing, not
+  // entering (task 4.1). Slot duration/tuplet/voice are preserved by the spread inside
+  // replaceInPlaceAtCursor's build callback, making this tuplet-safe for free. The note's
+  // own `id` is deliberately kept (not regenerated) — this is an in-place edit, and lyrics/
+  // annotations/slurs are keyed by noteId, so keeping the id keeps them attached.
+  if (mode === "select" && cursorPosition) {
+    const selectDegree = !e.shiftKey && !e.ctrlKey ? DEGREE_KEYS[e.key] : undefined
+    if (selectDegree !== undefined) {
+      e.preventDefault()
+      const result = replaceInPlaceAtCursor(scoreForEdit(), cursorPosition, (existing) => ({
+        ...existing,
+        type: "note",
+        degree: selectDegree,
+      }))
+      setScore(result.score)
+      return
+    }
+    if (e.key === "0" && !e.shiftKey && !e.ctrlKey) {
+      e.preventDefault()
+      const result = replaceInPlaceAtCursor(scoreForEdit(), cursorPosition, (existing) => ({
+        ...existing,
+        type: "rest",
+        degree: null,
+        octave: 0,
+        accidental: null,
+        articulations: [],
+        tied: false,
+      }))
+      setScore(result.score)
+      return
+    }
+  }
+
   // Input-mode note/rest entry — collapses selection first (task 4.3)
   if (mode !== "input" || !cursorPosition) return
 
@@ -754,8 +818,6 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
       degree,
       duration: activeDuration,
       octave: activeOctaveShift,
-      accidental: activeAccidental,
-      articulations: activeArticulations,
     })
     setScore(result.score)
     setEditorState({ ...collapsed, cursorPosition: result.newCursor })

@@ -1,15 +1,38 @@
 import { create, useStore } from "zustand"
 import { temporal } from "zundo"
 import { DEMO_SCORE } from "@/src/model/demo-score"
-import type { Score, Duration, Accidental, ArticulationMark } from "@/src/model"
+import type { Score, Duration } from "@/src/model"
 
 const LOCALSTORAGE_KEY = "not-angka-score-v1"
+
+// Tolerant read for Measure.keyChange: older persisted scores stored it as a bare key
+// name string. A legacy string is normalized to { key: s, tonicMode: score.tonicMode } —
+// the only tonic mode information available at that point — everything downstream
+// (mutations, renderers) then assumes the current object shape.
+function normalizeKeyChange(score: Score): Score {
+  let changed = false
+  const parts = score.parts.map((p) => {
+    let partChanged = false
+    const measures = p.measures.map((m) => {
+      const kc = m.keyChange as unknown
+      if (typeof kc === "string") {
+        partChanged = true
+        return { ...m, keyChange: { key: kc, tonicMode: score.tonicMode } }
+      }
+      return m
+    })
+    if (!partChanged) return p
+    changed = true
+    return { ...p, measures }
+  })
+  return changed ? { ...score, parts } : score
+}
 
 function loadScore(): Score | null {
   try {
     const raw = localStorage.getItem(LOCALSTORAGE_KEY)
     if (!raw) return null
-    return JSON.parse(raw) as Score
+    return normalizeKeyChange(JSON.parse(raw) as Score)
   } catch {
     return null
   }
@@ -39,9 +62,7 @@ export interface EditorState {
   selectionAnchor: CursorPosition | null
   selection: string[] | null
   activeDuration: Duration
-  activeAccidental: Accidental | null
   activeOctaveShift: number
-  activeArticulations: ArticulationMark[]
   activePart: string | null
   activeLyricLine: number      // index into the active part's lyricLines (lyrics mode)
   lyricDraft: string           // in-progress syllable text; lives outside `score` (no undo entries)
@@ -82,9 +103,7 @@ export const useEditorStore = create<EditorStore>()(
         selectionAnchor: null,
         selection: null,
         activeDuration: "quarter",
-        activeAccidental: null,
         activeOctaveShift: 0,
-        activeArticulations: [],
         activePart: null,
         activeLyricLine: 0,
         lyricDraft: "",

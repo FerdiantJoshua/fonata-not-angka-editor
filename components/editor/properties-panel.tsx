@@ -40,8 +40,6 @@ interface NoteProperties {
   accidental: Accidental | null
   articulations: ArticulationMark[]
   tied: boolean
-  textAbove?: string
-  dynamic?: string
 }
 
 interface PropertiesPanelProps {
@@ -64,21 +62,6 @@ interface PropertiesPanelProps {
 
 const keys = ["C", "Db", "D", "Eb", "E", "F", "F#", "Gb", "G", "Ab", "A", "Bb", "B"]
 const timeSignatures = ["2/4", "3/4", "4/4", "5/4", "6/8", "9/8", "12/8"]
-const dynamics = [
-  { value: "none", label: "None" },
-  { value: "ppp", label: "ppp" },
-  { value: "pp", label: "pp" },
-  { value: "p", label: "p" },
-  { value: "mp", label: "mp" },
-  { value: "mf", label: "mf" },
-  { value: "f", label: "f" },
-  { value: "ff", label: "ff" },
-  { value: "fff", label: "fff" },
-  { value: "cresc", label: "cresc." },
-  { value: "decresc", label: "decresc." },
-  { value: "rit", label: "rit." },
-  { value: "accel", label: "accel." },
-]
 
 export function PropertiesPanel({
   mode,
@@ -715,30 +698,6 @@ function NotePropertiesForm({
             </button>
           ))}
         </div>
-      </div>
-
-      <Separator />
-
-      {/* Dynamics */}
-      <div className="flex flex-col gap-1.5">
-        <Label className="text-xs text-muted-foreground">Dynamic</Label>
-        <Select value={properties.dynamic || "none"} onValueChange={(v) => onChange("dynamic", v === "none" ? null : v)}>
-          <SelectTrigger className="h-8"><SelectValue placeholder="None" /></SelectTrigger>
-          <SelectContent>
-            {dynamics.map((d) => <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-
-      {/* Text Above */}
-      <div className="flex flex-col gap-1.5">
-        <Label className="text-xs text-muted-foreground">Text Above Note</Label>
-        <Input
-          value={properties.textAbove || ""}
-          onChange={(e) => onChange("textAbove", e.target.value)}
-          placeholder="e.g., unis., solo"
-          className="h-8"
-        />
       </div>
 
       <Separator />

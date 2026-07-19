@@ -1,6 +1,7 @@
 import type { Score, KeySignature, TonicMode } from "@/src/model"
 import { SCORE_FONT, keySignatureToName, relativeMinorName, nameToKeySignature } from "@/src/model"
 import type { LayoutPlan } from "./layout"
+import { KEY_CHANGE_FONT_SCALE } from "./layout"
 
 // ── Module constants ─────────────────────────────────────────────────────────
 
@@ -14,7 +15,9 @@ const ATTR_BOTTOM_GAP = 4           // px below attribute line
 const ARRANGER_FONT_SCALE = 0.85
 const ARRANGER_BOTTOM_GAP = 2       // px below arranger line
 const KEY_TIME_BOTTOM_GAP = 6       // px below key/time/tempo line
-const KEY_CHANGE_FONT_SCALE = 0.75
+// KEY_CHANGE_FONT_SCALE is imported from layout.ts — computeLabelBandH's row-height
+// reservation (design D8) must use the exact same font scale this pass renders with, or
+// the reserved band and the actual label size could silently drift apart.
 const KEY_CHANGE_X_INSET = 4        // px inset from measure left edge for key change label
 const KEY_CHANGE_Y_GAP = 4          // px above part top for key change label
 const FOOTER_FONT_SCALE = 0.75
@@ -266,10 +269,10 @@ export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.Rea
       let keyLabelText: string | null = null
       if (scoreMeasure.keyChange) {
         try {
-          const ks = nameToKeySignature(scoreMeasure.keyChange)
-          keyLabelText = `(${formatKeyLabel(ks, score.tonicMode)})`
+          const ks = nameToKeySignature(scoreMeasure.keyChange.key)
+          keyLabelText = `(${formatKeyLabel(ks, scoreMeasure.keyChange.tonicMode)})`
         } catch {
-          keyLabelText = `(${scoreMeasure.keyChange})`
+          keyLabelText = `(${scoreMeasure.keyChange.key})`
         }
       }
       const meterLabelText = scoreMeasure.timeSignatureChange

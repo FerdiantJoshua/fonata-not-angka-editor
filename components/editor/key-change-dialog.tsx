@@ -18,14 +18,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import type { TonicMode } from "@/src/model"
+import type { KeyChange, TonicMode } from "@/src/model"
 
 interface KeyChangeDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   measureIndex: number | null
-  currentKeyChange: string | null   // existing Measure.keyChange at the target measure
-  tonicMode: TonicMode              // current score tonic mode (seeds the selector)
+  currentKeyChange: KeyChange | null   // existing Measure.keyChange at the target measure
+  effectiveTonicMode: TonicMode        // tonic mode in effect at the target measure (seeds the selector when there's no existing change)
   onConfirm: (keyName: string, tonicMode: TonicMode) => void
   onClear: () => void
 }
@@ -43,20 +43,20 @@ export function KeyChangeDialog({
   onOpenChange,
   measureIndex,
   currentKeyChange,
-  tonicMode,
+  effectiveTonicMode,
   onConfirm,
   onClear,
 }: KeyChangeDialogProps) {
-  const [keyName, setKeyName] = useState<string>(currentKeyChange ?? "C")
-  const [mode, setMode] = useState<TonicMode>(tonicMode)
+  const [keyName, setKeyName] = useState<string>(currentKeyChange?.key ?? "C")
+  const [mode, setMode] = useState<TonicMode>(currentKeyChange?.tonicMode ?? effectiveTonicMode)
 
   // Re-seed the selectors each time the dialog opens for a (possibly different) measure.
   useEffect(() => {
     if (open) {
-      setKeyName(currentKeyChange ?? "C")
-      setMode(tonicMode)
+      setKeyName(currentKeyChange?.key ?? "C")
+      setMode(currentKeyChange?.tonicMode ?? effectiveTonicMode)
     }
-  }, [open, currentKeyChange, tonicMode])
+  }, [open, currentKeyChange, effectiveTonicMode])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

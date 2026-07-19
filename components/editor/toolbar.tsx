@@ -15,17 +15,27 @@ interface ModeDisplay {
   dotCssClass: string
 }
 
+// The cursor note's own properties — the toolbar is a note inspector in select mode and
+// a mutation target (for everything but duration) in input mode. null = no note/rest
+// under the cursor (nothing selected).
+export interface ToolbarNoteState {
+  type: "note" | "rest" | "dot" | null
+  duration: Duration
+  octave: number
+  accidental: Accidental | null
+  articulations: ArticulationMark[]
+  tied: boolean
+}
+
 interface ToolbarProps {
-  activeDuration: Duration
+  activeDuration: Duration               // input-mode deferred duration (unchanged meaning)
   onDurationChange: (duration: Duration) => void
-  tieActive: boolean
-  activeAccidental: Accidental | null
-  onAccidentalChange: (accidental: Accidental | null) => void
-  octaveShift: number
+  noteState: ToolbarNoteState | null     // cursor note's own state; drives select-mode display + rest/dot disabling in both modes
+  onAccidentalToggle: (accidental: Accidental) => void
   onOctaveUp: () => void
   onOctaveDown: () => void
-  activeArticulations: ArticulationMark[]
   onArticulationToggle: (mark: ArticulationMark) => void
+  onTieToggle: () => void
   onSlurToggle: () => void
   isSlurActive: boolean
   editorMode: string
@@ -92,14 +102,12 @@ function ToolbarButton({
 export function Toolbar({
   activeDuration,
   onDurationChange,
-  tieActive,
-  activeAccidental,
-  onAccidentalChange,
-  octaveShift,
+  noteState,
+  onAccidentalToggle,
   onOctaveUp,
   onOctaveDown,
-  activeArticulations,
   onArticulationToggle,
+  onTieToggle,
   onSlurToggle,
   isSlurActive,
   editorMode,
@@ -117,6 +125,20 @@ export function Toolbar({
     { value: "thirtysecond", label: "𝅘𝅥𝅰",  tooltip: "32nd note (1/32)",     shortcut: "Shift+6" },
   ]
 
+  // Select mode: reflects/edits the cursor note's own state, applied immediately.
+  // Input mode: duration shows/sets the deferred activeDuration; everything else still
+  // reflects/edits the cursor note immediately (identical to the keyboard shortcuts,
+  // which already behave this way in input mode) — design D4.
+  const isSelectMode = editorMode === "select"
+  const activeDurationValue = isSelectMode ? noteState?.duration : activeDuration
+  // Pitch-only buttons (accidental/octave/tie/articulation) need an actual note under the
+  // cursor — meaningless on a rest or a dot, in either mode (design D4). Duration buttons
+  // are only cursor-note-gated in select mode (allowing a rest too — only a dot has no
+  // independent duration to re-place, D3); in input mode they always reflect/set the
+  // deferred activeDuration regardless of what's under the cursor.
+  const pitchDisabled = !noteState || noteState.type !== "note"
+  const durationDisabled = isSelectMode && !noteState
+
   return (
     <div className="flex h-11 items-center gap-1 border-b border-border bg-[var(--toolbar-bg)] px-3">
       {/* Duration Section */}
@@ -124,8 +146,8 @@ export function Toolbar({
         {durations.map(({ value, label, tooltip, shortcut }) => (
           <ToolbarButton
             key={value}
-            disabled={editorMode!="input"}
-            active={activeDuration === value}
+            disabled={durationDisabled}
+            active={activeDurationValue === value}
             onClick={() => onDurationChange(value)}
             tooltip={tooltip}
             shortcut={shortcut}
@@ -133,6 +155,15 @@ export function Toolbar({
             {label}
           </ToolbarButton>
         ))}
+        <ToolbarButton
+          disabled={pitchDisabled}
+          active={noteState?.tied ?? false}
+          onClick={onTieToggle}
+          tooltip="Tie to next note"
+          shortcut="-"
+        >
+          ⌢
+        </ToolbarButton>
       </div>
 
       <Separator orientation="vertical" className="mx-2 h-6" />
@@ -140,11 +171,11 @@ export function Toolbar({
       {/* Octave Controls */}
       <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
-          disabled={editorMode!="input"}
+          disabled={pitchDisabled}
           onClick={onOctaveUp}
           tooltip="Octave up"
           shortcut="Ctrl+↑"
-          active={octaveShift > 0}
+          active={(noteState?.octave ?? 0) > 0}
         >
           <span className="flex flex-col items-center leading-none">
             <span className="text-[8px]">•</span>
@@ -152,11 +183,11 @@ export function Toolbar({
           </span>
         </ToolbarButton>
         <ToolbarButton
-          disabled={editorMode!="input"}
+          disabled={pitchDisabled}
           onClick={onOctaveDown}
           tooltip="Octave down"
           shortcut="Ctrl+↓"
-          active={octaveShift < 0}
+          active={(noteState?.octave ?? 0) < 0}
         >
           <span className="flex flex-col items-center leading-none">
             <span className="text-xs">↓</span>
@@ -168,27 +199,27 @@ export function Toolbar({
       {/* Accidentals */}
       <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
-          disabled={editorMode!="input"}
-          active={activeAccidental === "sharp"}
-          onClick={() => onAccidentalChange(activeAccidental === "sharp" ? null : "sharp")}
+          disabled={pitchDisabled}
+          active={noteState?.accidental === "sharp"}
+          onClick={() => onAccidentalToggle("sharp")}
           tooltip="Sharp"
           shortcut="Shift+S"
         >
           #
         </ToolbarButton>
         <ToolbarButton
-          disabled={editorMode!="input"}
-          active={activeAccidental === "flat"}
-          onClick={() => onAccidentalChange(activeAccidental === "flat" ? null : "flat")}
+          disabled={pitchDisabled}
+          active={noteState?.accidental === "flat"}
+          onClick={() => onAccidentalToggle("flat")}
           tooltip="Flat"
           shortcut="Shift+F"
         >
           b
         </ToolbarButton>
         <ToolbarButton
-          disabled={editorMode!="input"}
-          active={activeAccidental === "natural"}
-          onClick={() => onAccidentalChange(activeAccidental === "natural" ? null : "natural")}
+          disabled={pitchDisabled}
+          active={noteState?.accidental === "natural"}
+          onClick={() => onAccidentalToggle("natural")}
           tooltip="Natural"
           shortcut="N"
         >
@@ -201,8 +232,8 @@ export function Toolbar({
       {/* Articulations */}
       <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
-          disabled={editorMode!="input"}
-          active={activeArticulations.includes("accent")}
+          disabled={pitchDisabled}
+          active={noteState?.articulations.includes("accent") ?? false}
           onClick={() => onArticulationToggle("accent")}
           tooltip="Accent"
           shortcut="Shift+A"
@@ -210,8 +241,8 @@ export function Toolbar({
           {">"}
         </ToolbarButton>
         <ToolbarButton
-          disabled={editorMode!="input"}
-          active={activeArticulations.includes("staccato")}
+          disabled={pitchDisabled}
+          active={noteState?.articulations.includes("staccato") ?? false}
           onClick={() => onArticulationToggle("staccato")}
           tooltip="Staccato"
           shortcut="Shift+D"
@@ -219,8 +250,8 @@ export function Toolbar({
           ·
         </ToolbarButton>
         <ToolbarButton
-          disabled={editorMode!="input"}
-          active={activeArticulations.includes("fermata")}
+          disabled={pitchDisabled}
+          active={noteState?.articulations.includes("fermata") ?? false}
           onClick={() => onArticulationToggle("fermata")}
           tooltip="Fermata"
           shortcut="Shift+E"

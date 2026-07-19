@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { createMeasure } from "../accessors/factory"
 import { DEFAULT_DISPLAY_SETTINGS } from "../constants"
-import { deleteMeasureAtCursor, insertMeasureAfterCursor } from "./measure-ops"
+import { deleteMeasureAtCursor, insertMeasureAfterCursor, collapseMeasures, toggleLineBreakAfterMeasure } from "./measure-ops"
 import { insertNoteAtCursor } from "./entry"
 import type { Score, Part, Annotation, Slur } from "../types"
 
@@ -140,8 +140,6 @@ describe("placeSequence structural sharing", () => {
       degree: 3,
       duration: "quarter",
       octave: 0,
-      accidental: null,
-      articulations: [],
     })
     // The other part is untouched entirely
     expect(result.score.parts[1]).toBe(score.parts[1])
@@ -151,5 +149,53 @@ describe("placeSequence structural sharing", () => {
     expect(result.score.parts[0].measures[2]).toBe(score.parts[0].measures[2])
     expect(result.score.parts[0].measures[1]).not.toBe(score.parts[0].measures[1])
     expect(result.score.parts[0].measures[1].notes[0].degree).toBe(3)
+  })
+})
+
+// ── Block-aware line break (task 6.3, design D6) ─────────────────────────────
+
+describe("toggleLineBreakAfterMeasure — collapsed-block awareness", () => {
+  // 6 measures, all rest-only, collapse measures 2-4 (0-based) into one block of 3.
+  function makeScoreWithBlock() {
+    const score = makeScore([makePart("p1", "S", 6)])
+    const collapsed = collapseMeasures(score, 2, 3)
+    expect(collapsed.rejected).toBeUndefined()
+    return collapsed.score
+  }
+
+  it("toggling 'after bar 1' (the bar right before the block) stores the block's head index, not the naive N+1", () => {
+    const score = makeScoreWithBlock()
+    const result = toggleLineBreakAfterMeasure(score, 1)
+    // Naive N+1 = 2, which IS the block's own head — same value here, sanity check it's stored.
+    expect(result.score.lineBreaks).toEqual([2])
+  })
+
+  it("toggling 'after bar N' where N itself is inside the block redirects to the block's head, never an interior index", () => {
+    const score = makeScoreWithBlock()
+    // measureIndex 3 is an interior measure of the block (head=2, size=3 → covers 2,3,4).
+    const result = toggleLineBreakAfterMeasure(score, 3)
+    expect(result.score.lineBreaks).toEqual([2])
+    expect(result.score.lineBreaks).not.toContain(3)
+    expect(result.score.lineBreaks).not.toContain(4)
+  })
+
+  it("is symmetric — toggling the same target twice removes the break", () => {
+    const score = makeScoreWithBlock()
+    const once = toggleLineBreakAfterMeasure(score, 3).score
+    expect(once.lineBreaks).toEqual([2])
+    const twice = toggleLineBreakAfterMeasure(once, 1).score  // same effective target (block head)
+    expect(twice.lineBreaks).toEqual([])
+  })
+
+  it("bars unrelated to the block map normally (naive N+1, unaffected by block-awareness)", () => {
+    const score = makeScoreWithBlock()
+    const result = toggleLineBreakAfterMeasure(score, 0)
+    expect(result.score.lineBreaks).toEqual([1])
+  })
+
+  it("no-op on the part's last measure", () => {
+    const score = makeScoreWithBlock()
+    const result = toggleLineBreakAfterMeasure(score, 5)
+    expect(result.score.lineBreaks).toEqual([])
   })
 })

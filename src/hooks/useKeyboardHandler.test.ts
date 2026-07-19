@@ -54,9 +54,7 @@ function makeEditorState(patch: Partial<EditorState> = {}): EditorState {
     selectionAnchor: null,
     selection: null,
     activeDuration: "quarter",
-    activeAccidental: null,
     activeOctaveShift: 0,
-    activeArticulations: [],
     activePart: null,
     activeLyricLine: 0,
     lyricDraft: "",
@@ -165,16 +163,156 @@ describe("note entry mode", () => {
     expect(firstNote.duration).toBe("quarter")
   })
 
-  it("pitch key in select mode does not enter a note", () => {
+  it("pitch key in select mode keeps the note's own id (lyrics/annotations/slurs stay attached)", () => {
+    const score = makeScore()
+    const originalId = score.parts[0].measures[0].notes[0].id
     const ctx = makeContext({
-      e: makeKey("1"),
+      e: makeKey("5"),
+      score,
       editorState: makeEditorState({
         mode: "select",
         cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
       }),
     })
     dispatchKeyDown(ctx)
+    const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
+    expect(newScore.parts[0].measures[0].notes[0].id).toBe(originalId)
+  })
+
+  it("0 in select mode keeps the note's own id too", () => {
+    const score = makeScore()
+    const originalId = score.parts[0].measures[0].notes[0].id
+    const ctx = makeContext({
+      e: makeKey("0"),
+      score,
+      editorState: makeEditorState({
+        mode: "select",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+      }),
+    })
+    dispatchKeyDown(ctx)
+    const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
+    expect(newScore.parts[0].measures[0].notes[0].id).toBe(originalId)
+  })
+
+  it("pitch key in select mode replaces the cursor note in place and does not move the cursor", () => {
+    const ctx = makeContext({
+      e: makeKey("5"),
+      editorState: makeEditorState({
+        mode: "select",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+      }),
+    })
+    dispatchKeyDown(ctx)
+    expect(ctx.setScore).toHaveBeenCalledTimes(1)
+    const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
+    const replaced = newScore.parts[0].measures[0].notes[0]
+    expect(replaced.type).toBe("note")
+    expect(replaced.degree).toBe(5)
+    expect(replaced.duration).toBe("quarter")
+    // Cursor stays put — select mode edits in place, it never advances (task 4.1).
+    expect(ctx.setEditorState).not.toHaveBeenCalled()
+  })
+
+  it("0 in select mode replaces the cursor note with a rest of the same slot duration", () => {
+    const ctx = makeContext({
+      e: makeKey("0"),
+      editorState: makeEditorState({
+        mode: "select",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+      }),
+    })
+    dispatchKeyDown(ctx)
+    const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
+    const replaced = newScore.parts[0].measures[0].notes[0]
+    expect(replaced.type).toBe("rest")
+    expect(replaced.duration).toBe("quarter")
+  })
+
+  it("'.' in select mode replaces the cursor note with a dot in place — same slot duration, same id, cursor unchanged, no toolbar activeDuration involved", () => {
+    const score = makeScore()
+    const originalId = score.parts[0].measures[0].notes[0].id
+    const ctx = makeContext({
+      e: makeKey("."),
+      score,
+      editorState: makeEditorState({
+        mode: "select",
+        activeDuration: "sixteenth", // deliberately different from the note's own duration
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+      }),
+    })
+    dispatchKeyDown(ctx)
+    expect(ctx.setScore).toHaveBeenCalledTimes(1)
+    const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
+    const replaced = newScore.parts[0].measures[0].notes[0]
+    expect(replaced.type).toBe("dot")
+    expect(replaced.duration).toBe("quarter") // the slot's own duration, NOT activeDuration
+    expect(replaced.id).toBe(originalId)
+    expect(replaced.degree).toBeNull()
+    // Cursor stays put and no other slot is touched — in-place, not a consume-forward insert.
+    expect(ctx.setEditorState).not.toHaveBeenCalled()
+    expect(newScore.parts[0].measures[0].notes.length).toBe(score.parts[0].measures[0].notes.length)
+  })
+
+  it("'.' in input mode still inserts a dot after the cursor note using activeDuration (unchanged insert behavior)", () => {
+    const ctx = makeContext({
+      e: makeKey("."),
+      editorState: makeEditorState({
+        mode: "input",
+        activeDuration: "quarter",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+      }),
+    })
+    dispatchKeyDown(ctx)
+    expect(ctx.setScore).toHaveBeenCalledTimes(1)
+    expect(ctx.setEditorState).toHaveBeenCalled()
+    const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
+    // Input-mode dot insertion pushes/replaces forward via placeSequence — the note at
+    // index 0 becomes the dot itself (consuming the rest that was there).
+    expect(newScore.parts[0].measures[0].notes[0].type).toBe("dot")
+  })
+
+  it("Shift+digit duration in select mode re-places the cursor note and keeps the cursor (task 4.2)", () => {
+    const ctx = makeContext({
+      e: makeKey("4", { shiftKey: true }),
+      editorState: makeEditorState({
+        mode: "select",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+      }),
+    })
+    dispatchKeyDown(ctx)
+    expect(ctx.setScore).toHaveBeenCalledTimes(1)
+    expect(ctx.setEditorState).toHaveBeenCalledWith(
+      expect.objectContaining({ activeDuration: "eighth", cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 } }),
+    )
+  })
+
+  it("Shift+digit duration in input mode only sets activeDuration (unchanged, deferred)", () => {
+    const ctx = makeContext({
+      e: makeKey("4", { shiftKey: true }),
+      editorState: makeEditorState({
+        mode: "input",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+      }),
+    })
+    dispatchKeyDown(ctx)
     expect(ctx.setScore).not.toHaveBeenCalled()
+    expect(ctx.setEditorState).toHaveBeenCalledWith({ activeDuration: "eighth" })
+  })
+
+  it("entered notes in input mode are plain — no pre-armed accidental/articulation state", () => {
+    const ctx = makeContext({
+      e: makeKey("1"),
+      editorState: makeEditorState({
+        mode: "input",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+      }),
+    })
+    dispatchKeyDown(ctx)
+    const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
+    const entered = newScore.parts[0].measures[0].notes[0]
+    expect(entered.accidental).toBeNull()
+    expect(entered.articulations).toEqual([])
   })
 })
 

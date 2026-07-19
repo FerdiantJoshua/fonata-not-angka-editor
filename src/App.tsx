@@ -11,16 +11,18 @@ import { TimeSignatureDialog } from "@/components/editor/time-signature-dialog"
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { useEditorStore, useTemporalStore } from "@/src/store/useEditorStore"
 import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
-import type { Part, Score, ScoreDisplaySettings, ArticulationMark, AnnotationType, DynamicValue, TonicMode } from "@/src/model"
-import { nameToKeySignature, PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK, MAX_OCTAVE_SHIFT } from "@/src/model"
-import { createMeasure, makeId, partById, noteAtCursor, effectiveTimeSignatures } from "@/src/model/accessors"
+import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration } from "@/src/model"
+import { nameToKeySignature, PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "@/src/model"
+import { createMeasure, makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode } from "@/src/model/accessors"
 import {
   toggleSlurOnSelection, resolveNoteSequence, addVerse, removeVerse,
   upsertDynamic, createAnnotation, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
   setMeasureTimeSignatureChange,
   addPart, removePart, collapseMeasures, expandMeasures, resolveCollapseAction,
-  toggleLineBreak, toggleLineBreakAfterMeasure, noteIdToCursorPosition, reorderParts, reanchorAnnotation,
+  toggleLineBreak, toggleLineBreakAfterMeasure, resolveLineBreakAfterMeasureStoredIndex, noteIdToCursorPosition, reorderParts, reanchorAnnotation,
   insertMeasureAfterCursor, deleteMeasureAtCursor, duplicateMeasure, measureHasNonRest,
+  replaceInPlaceAtCursor, replaceDurationAtCursor, shiftOctaveOnNote, toggleAccidentalOnNote,
+  toggleArticulationOnNote, toggleTiedOnNote,
 } from "@/src/model/mutations"
 import type { HitRegion } from "@/src/renderer/hit-testing"
 import { Toaster } from "@/components/ui/toaster"
@@ -97,17 +99,112 @@ export default function NotAngkaEditor() {
     }
   }
 
-  const handleDurationChange = (duration: typeof editorState.activeDuration) =>
-    setEditorState({ activeDuration: duration })
-
-  const handleArticulationToggle = (mark: ArticulationMark) => {
-    const current = editorState.activeArticulations
-    setEditorState({
-      activeArticulations: current.includes(mark)
-        ? current.filter((m) => m !== mark)
-        : [...current, mark],
-    })
+  // ── Note-edit dispatcher (design D4) ──────────────────────────────────────
+  // Single vocabulary shared by the toolbar and the properties panel: resolves
+  // selectedNoteId → CursorPosition, applies the collapsed-block expand-first guard, and
+  // calls the matching mutation. The keyboard handler keeps calling mutations directly
+  // (it already has the cursor and its own scoreForEdit guard) — this dispatcher exists so
+  // the toolbar and panel don't duplicate that resolution logic.
+  function findCursorPositionForNote(s: Score, noteId: string): CursorPosition | null {
+    for (const part of s.parts) {
+      const pos = noteIdToCursorPosition(s, part.id, noteId)
+      if (pos) return pos
+    }
+    return null
   }
+
+  type NoteEditProperty =
+    | "degree" | "rest" | "dot" | "duration" | "octaveShift"
+    | "accidental" | "articulation" | "articulations" | "tied"
+
+  const applyNoteEdit = (property: NoteEditProperty, value: unknown) => {
+    // Input-mode duration is deferred entry state (activeDuration) — it needs no cursor
+    // resolution and must work even before any note has been selected.
+    if (property === "duration" && editorState.mode === "input") {
+      setEditorState({ activeDuration: value as Duration })
+      return
+    }
+    if (!selectedNoteId) return
+    const cursor = findCursorPositionForNote(score, selectedNoteId)
+    if (!cursor) return
+    const editScore = partById(score, cursor.partId)?.measures[cursor.measureIndex]?.collapsed
+      ? expandMeasures(score, cursor.measureIndex).score
+      : score
+
+    switch (property) {
+      // Note id is deliberately kept (not regenerated) for both branches below — this is
+      // an in-place edit, and lyrics/annotations/slurs are keyed by noteId, so keeping the
+      // id keeps them attached to the slot.
+      case "degree": {
+        const degree = value as 1 | 2 | 3 | 4 | 5 | 6 | 7
+        const result = replaceInPlaceAtCursor(editScore, cursor, (existing) => ({
+          ...existing, type: "note", degree,
+        }))
+        setScore(result.score)
+        return
+      }
+      case "rest": {
+        const result = replaceInPlaceAtCursor(editScore, cursor, (existing) => ({
+          ...existing, type: "rest", degree: null, octave: 0,
+          accidental: null, articulations: [], tied: false,
+        }))
+        setScore(result.score)
+        return
+      }
+      case "dot": {
+        // Treated identically to "degree"/"rest" — dot is just another pseudo-degree
+        // for the in-place replace action, preserving duration/tuplet/voice/id.
+        const result = replaceInPlaceAtCursor(editScore, cursor, (existing) => ({
+          ...existing, type: "dot", degree: null,
+          accidental: null, articulations: [], tied: false,
+        }))
+        setScore(result.score)
+        return
+      }
+      case "duration": {
+        const duration = value as Duration
+        const result = replaceDurationAtCursor(editScore, cursor, duration)
+        setScore(result.score)
+        if (result.warning) {
+          toast({ title: "Can't re-place", description: result.warning.message, variant: "destructive" })
+        }
+        return
+      }
+      case "octaveShift":
+        setScore(shiftOctaveOnNote(editScore, cursor, value as 1 | -1))
+        return
+      case "accidental": {
+        const accidental = value as Accidental | null
+        const result = replaceInPlaceAtCursor(editScore, cursor, (existing) => ({ ...existing, accidental }))
+        setScore(result.score)
+        return
+      }
+      case "articulation":
+        setScore(toggleArticulationOnNote(editScore, cursor, value as ArticulationMark))
+        return
+      case "articulations": {
+        const articulations = value as ArticulationMark[]
+        const result = replaceInPlaceAtCursor(editScore, cursor, (existing) => ({ ...existing, articulations }))
+        setScore(result.score)
+        return
+      }
+      case "tied":
+        setScore(toggleTiedOnNote(editScore, cursor))
+        return
+    }
+  }
+
+  const handleDurationChange = (duration: typeof editorState.activeDuration) =>
+    applyNoteEdit("duration", duration)
+
+  const handleAccidentalToggle = (accidental: Accidental) => {
+    const next = noteProperties?.accidental === accidental ? null : accidental
+    applyNoteEdit("accidental", next)
+  }
+
+  const handleArticulationToggle = (mark: ArticulationMark) => applyNoteEdit("articulation", mark)
+
+  const handleTieToggle = () => applyNoteEdit("tied", !noteProperties?.tied)
 
   // ── Canvas mouse interaction (M7.5) ───────────────────────────────────────
   // Single App-level dispatcher: ScoreCanvas stays a pure renderer that only reports
@@ -394,9 +491,29 @@ export default function NotAngkaEditor() {
 
   const handleZoomChange = (zoom: number) => setUiState({ zoom })
 
-  // Placeholder until the properties panel gets write access to notes (future milestone);
-  // note edits currently go through the keyboard mutations only.
-  const handleNotePropertyChange = (_property: string, _value: unknown) => {}
+  // Properties-panel note form dispatch (task 5.1) — same mutation vocabulary as the
+  // toolbar (applyNoteEdit), translated from the panel's own property names.
+  const handleNotePropertyChange = (property: string, value: unknown) => {
+    switch (property) {
+      case "duration":
+        applyNoteEdit("duration", value)
+        return
+      case "octave": {
+        const current = noteProperties?.octave ?? 0
+        applyNoteEdit("octaveShift", (value as number) > current ? 1 : -1)
+        return
+      }
+      case "accidental":
+        applyNoteEdit("accidental", value)
+        return
+      case "articulations":
+        applyNoteEdit("articulations", value)
+        return
+      case "tied":
+        applyNoteEdit("tied", value)
+        return
+    }
+  }
 
   // ── Annotation handlers (M5) ──────────────────────────────────────────────
   const selectedAnnotation =
@@ -461,9 +578,7 @@ export default function NotAngkaEditor() {
 
   const handleKeyChangeConfirm = (keyName: string, tonicMode: TonicMode) => {
     if (keyChangeMeasureIndex === null) return
-    let next = setMeasureKeyChange(score, keyChangeMeasureIndex, keyName).score
-    if (tonicMode !== score.tonicMode) next = { ...next, tonicMode }
-    setScore(next)
+    setScore(setMeasureKeyChange(score, keyChangeMeasureIndex, { key: keyName, tonicMode }).score)
     setUiState({ keyChangeDialogOpen: false, keyChangeMeasureIndex: null })
   }
 
@@ -531,14 +646,13 @@ export default function NotAngkaEditor() {
         const note = measure.notes.find((n) => n.id === selectedNoteId)
         if (note) {
           return {
+            type: note.type,
             degree: note.degree,
             duration: note.duration,
             octave: note.octave,
             accidental: note.accidental,
             articulations: note.articulations,
             tied: note.tied,
-            textAbove: undefined as string | undefined,
-            dynamic: undefined as string | undefined,
           }
         }
       }
@@ -567,14 +681,12 @@ export default function NotAngkaEditor() {
       <Toolbar
         activeDuration={editorState.activeDuration}
         onDurationChange={handleDurationChange}
-        tieActive={false}
-        activeAccidental={editorState.activeAccidental}
-        onAccidentalChange={(accidental) => setEditorState({ activeAccidental: accidental })}
-        octaveShift={editorState.activeOctaveShift}
-        onOctaveUp={() => setEditorState({ activeOctaveShift: Math.min(editorState.activeOctaveShift + 1, MAX_OCTAVE_SHIFT) })}
-        onOctaveDown={() => setEditorState({ activeOctaveShift: Math.max(editorState.activeOctaveShift - 1, -MAX_OCTAVE_SHIFT) })}
-        activeArticulations={editorState.activeArticulations}
+        noteState={noteProperties}
+        onAccidentalToggle={handleAccidentalToggle}
+        onOctaveUp={() => applyNoteEdit("octaveShift", 1)}
+        onOctaveDown={() => applyNoteEdit("octaveShift", -1)}
         onArticulationToggle={handleArticulationToggle}
+        onTieToggle={handleTieToggle}
         onSlurToggle={() => {
           const { selection, activePart } = editorState
           if (selection && selection.length >= 2 && activePart) {
@@ -636,7 +748,8 @@ export default function NotAngkaEditor() {
               {contextTargetMeasure?.collapsed ? "Expand multi-rest" : "Collapse to multi-rest"}
             </ContextMenuItem>
             <ContextMenuItem disabled={!contextMenuTarget} onSelect={handleContextLineBreak}>
-              {contextMenuTarget && score.lineBreaks.includes(contextMenuTarget.measureIndex + 1)
+              {contextMenuTarget &&
+              score.lineBreaks.includes(resolveLineBreakAfterMeasureStoredIndex(score, contextMenuTarget.measureIndex) ?? -1)
                 ? "Remove line break"
                 : "Force line break after this bar"}
             </ContextMenuItem>
@@ -675,7 +788,7 @@ export default function NotAngkaEditor() {
         onOpenChange={(open) => setUiState({ keyChangeDialogOpen: open })}
         measureIndex={keyChangeMeasureIndex}
         currentKeyChange={currentKeyChange}
-        tonicMode={score.tonicMode}
+        effectiveTonicMode={keyChangeMeasureIndex !== null ? effectiveTonicMode(score, keyChangeMeasureIndex) : score.tonicMode}
         onConfirm={handleKeyChangeConfirm}
         onClear={handleKeyChangeClear}
       />

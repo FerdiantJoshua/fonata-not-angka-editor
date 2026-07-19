@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.23  
+**Version:** 0.24  
 **Status:** Draft — under review  
-**Last updated:** 2026-07-18
+**Last updated:** 2026-07-19
 
 ---
 
@@ -136,7 +136,7 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
 | Repeat open | `\|:` at start of repeated section. |
 | Repeat close | `:\|` at end. |
 | Time signature | Fraction (e.g. `4/4`, `3/4`, `6/8`) at score start; repeated inline when a time change occurs (e.g. a single `5/4` measure within a `4/4` score, as in the Bagimu Negeri reference). Mid-score changes are set via a dialog (`Ctrl+Shift+K` at a measure — see §3.11) that writes `Measure.timeSignatureChange`, mirroring the key-change dialog. The layout engine's beat-boundary and overline-grouping math honors the *effective* time signature at each measure (the meter in force after walking every `timeSignatureChange` up to that point), not just the score-level default — so a mid-score meter change regroups overlines correctly. Existing note content that no longer sums to the new meter is flagged (orange border, §3.14) but stays fully editable; the app never auto-reflows or re-bars it. |
-| Key / tonal center | `<mode> = <tonic>` style in the score header, e.g. `Do = C` (major) or `La = A` (natural minor). The mode prefix reflects the active `tonicMode` setting. Inline key changes written as `(Do=E)`, `(La=C#)`, etc. above the measure. See §4.3 `TonicMode`. |
+| Key / tonal center | `<mode> = <tonic>` style in the score header, e.g. `Do = C` (major) or `La = A` (natural minor). The header's mode prefix reflects `Score.tonicMode`. Inline key changes written as `(Do=E)`, `(La=C#)`, etc. above the measure — each inline change carries **its own** tonic mode (`Measure.keyChange: { key, tonicMode } | null`), independent of `Score.tonicMode` and of any other key change in the score (select-mode-editing-and-layout-fixes, spec v24): a "La = A" change at bar 20 labels that bar `(La=A)` without relabeling the header or any other key change's own label. `effectiveTonicMode(score, measureIndex)` (§4.3) resolves the mode in effect at a given measure by walking key changes forward from measure 0, falling back to `Score.tonicMode` before the first change — this is what seeds the key-change dialog's tonic-mode selector. See §4.3 `TonicMode`/`KeyChange`. |
 | Modulation cue | `[1=7]` style annotation (seen in Rayuan Pulau Kelapa) indicating a transposition relationship for performers. Stored as a text annotation — no structural effect on pitch data. |
 | Tempo marking | Text above the first measure, e.g. `Tenderly (♩= c. 88)` or `Driving (♩= ca.138)`. |
 | Bar number | Displayed in a small **bordered box** at the left of each system row, showing the first measure number in that row. Matches reference style (boxed `1`, `5`, `9`, etc.). |
@@ -239,6 +239,8 @@ Note input is keyboard-first. A **cursor** (highlighted cell) shows the active i
 
 ### 3.4 Keyboard Shortcuts — Duration
 
+> **Mode split (select-mode-editing-and-layout-fixes, spec v24):** the table and Cases 1–4 below describe **input mode** — pressing `1`–`7`/`0` consumes ticks forward from the cursor (§3.4.1). In **select mode**, `1`–`7`/`0` and `Shift+1`–`6` instead **edit the note under the cursor in place** and never move the cursor — see §3.4.2. Both modes share the same duration-shortcut key layout; only the effect differs.
+
 Duration shortcuts use a **sequential layout**: `Shift+1` through `Shift+6` map to increasing subdivision, from whole-equivalent down to 32nd. This is intentional — shorter notes get higher numbers, matching intuition. The old denominator-based scheme (Shift+4 = quarter, Shift+8 = eighth) is replaced because it didn't scale cleanly to 32nd notes.
 
 **Important:** Per §2.2, non-tuplet notes in the data model use only quarter-or-shorter durations. `Shift+1` and `Shift+2` are still useful UI affordances — the user thinks in terms of half/whole notes — but the editor **expands them on insertion** into a quarter-plus-dots sequence (for `note`) or a sequence of quarter-rests (for `rest`). The duration mode displayed in the toolbar shows "Whole" or "Half" while active; pressing a pitch or rest key while that mode is active triggers the atomic expansion described below.
@@ -291,6 +293,26 @@ Type 3:  [4e, 3q,  0e, 0q]   (3q consumes 0e and half of 0q; remainder 0e fills 
 2. Press `Alt+3` (triplet). The selected note becomes the **first** of 3 eighth-note tuplet members (`ratio: { actual: 3, normal: 2 }`); the other 2 members are freshly created eighth rests. The group's real-time footprint is exactly the original note's 1 beat.
 
 Selecting more of the beat's original notes/rests first fills more of the tuplet's members with real content instead of auto-generated rests — e.g. selecting 2 quarter notes and pressing `Alt+3` produces 3 quarter-note tuplet members (`ratio: { actual: 3, normal: 2 }`): the first 2 are the original notes, the 3rd is an auto-generated rest. See §3.5 for the full validation rules (this is the *only* path by which `duration: "half"` or `"whole"` appears in the data model — outside a tuplet, those durations are always stored as the expanded quarter-plus-dots run described in Cases 1–4).
+
+#### 3.4.2 Select-Mode Editing — In-Place Replace (select-mode-editing-and-layout-fixes, spec v24)
+
+Select mode is the **edit mode**: pressing a pitch, rest, or duration key edits the note *under the cursor* directly, instead of consuming ticks forward the way input mode does. The cursor **never moves** as a result of these edits — editing, not entering. There is no separate "edit mode" distinct from select mode; select mode simply gained editing behavior on top of its existing navigation/selection role.
+
+| Key | Select-mode behavior |
+|---|---|
+| `1`–`7` | Replaces the cursor note's **pitch** in place: `degree` becomes the pressed digit. `duration`, `tuplet`, and `voice` are preserved untouched from the existing slot — pitch replace is tuplet-safe for free, since it never resizes the slot. Accidental/articulations/tie on the existing note are also preserved (this is an edit of the existing note, not a fresh plain entry). If the cursor is on a rest, it becomes a note of the same duration at the pressed pitch. If the cursor is on a `type:"dot"` slot, the dot becomes a note of the dot's own duration (a dot has no pitch identity to override, so there is nothing to preserve). |
+| `0` | Replaces the cursor note/rest with a **rest** of the same slot duration — the natural dual of `1`–`7`. Accidental/articulations/tie are cleared (meaningless on a rest). |
+| `Shift+1`–`6` | Re-places the cursor note/rest at the **new duration**, using the same tick-consume/rest-fill resolution as note insert (§3.4.1 Cases 1–4), but seeded from the existing note's own identity (degree/octave/accidental/articulations/tied survive; a rest stays a rest) rather than fresh entry state. Lengthening consumes/rest-fills forward exactly like an insert (may consume a following note — one undo step). Shortening rest-fills the freed ticks. If the cursor is on a tuplet member, the re-place is scoped to that tuplet group as its own bounded "mini measure" (§3.4.1's tuplet-group insertion mechanics), never touching content outside the group. `Shift+1`–`6` also updates `activeDuration`, so switching back to input mode continues from the last duration chosen in select mode. |
+| `Shift+1`–`6` on a `type:"dot"` slot | No-op with a toast ("select the note, not its sustain dot") — a dot has no independent duration to re-place. |
+| `.` | Replaces the cursor note/rest/dot with a `type:"dot"` Note **in place** — treated identically to `1`–`7`/`0`, an 8th pseudo-degree for this action. `duration`, `tuplet`, and `voice` are preserved from the existing slot, exactly like pitch replace; `activeDuration` (the toolbar/input-mode entry state) is never consulted. Degree/accidental/articulations/tied are cleared (a dot carries no pitch identity, same convention as `0`→rest). This differs from `.` in **input mode** (§3.4), which inserts an *additional* dot note after the cursor note using `activeDuration`, pushing the remaining sequence right — select mode's `.` never pushes anything; it only rewrites the one slot under the cursor. |
+
+**Scope:** duration re-place and pitch replace act on the **cursor note only** — a multi-note range selection is not batch-edited. Cascade semantics for a multi-note lengthen are gnarly (a lengthened note can consume a neighbor that is itself selected, invalidating later selected note IDs), so batch range edits are out of scope for v1.
+
+**Toolbar and properties panel** apply the identical mutations as this table (§3.9, §4.5's toolbar section) — one shared dispatch vocabulary across keyboard, toolbar, and the properties panel's note form. Clicking a toolbar button in select mode is exactly equivalent to pressing its keyboard shortcut.
+
+**No pre-armed entry state:** accidentals and articulations are never pre-armed for the next insert (in either mode) — they only ever apply to an existing note. See §7.1 for the removal of `EditorState.activeAccidental`/`activeArticulations` and its rationale.
+
+**Note identity is preserved, not rebuilt:** pitch replace (`1`–`7`/`0`) and duration re-place (`Shift+1`–`6`) edit the existing `Note.id` in place rather than generating a fresh id for the replaced slot — this is an *edit* of the note under the cursor, not a delete-and-reinsert. Lyric syllables, annotations, and slur endpoints are anchored by `noteId` (§4.2, §4.4, §4.5), so keeping the id keeps them attached across the edit: retyping a note's pitch, or shrinking/lengthening its duration, does not silently drop its lyric syllable, its dynamics/text annotation, or its slur membership. For a duration re-place that shortens a note (leaving rest-fill behind) or expands it (whole/half → quarter-plus-dots), the *first* note of the resulting sequence keeps the original id; any additional dot/rest-fill notes are new, since they have no prior identity to preserve. A duration re-place that lengthens far enough to consume a *following* note still loses that following note's own identity — consuming, not editing, is what happens to it, matching ordinary insert semantics (§3.4.1 Case 3).
 
 ### 3.5 Keyboard Shortcuts — Tuplets
 
@@ -387,11 +409,18 @@ The clipboard holds a self-contained payload — not bare pitches — so a copie
 
 ### 3.9 Toolbar — Visual State
 
-The toolbar is always visible below the top bar and provides mouse-accessible equivalents for all key actions.
+The toolbar is always visible below the top bar and provides mouse-accessible equivalents for all key actions. **The toolbar is a note inspector** (select-mode-editing-and-layout-fixes, spec v24): a single dispatch vocabulary — shared with the keyboard shortcuts and the properties panel's note form (§4.5) — backs every duration/octave/accidental/articulation/tie button, so a toolbar click and its keyboard-shortcut equivalent are always identical mutations.
+
+**Mode-dependent behavior:**
+
+- **Select mode:** every button reflects and edits the note/rest under the cursor, applied immediately (identical to the §3.4.2 shortcuts). All buttons are enabled iff a note or rest is under the cursor. Duration buttons are additionally disabled when the cursor is on a `type:"dot"` slot (a dot has no independent duration); accidental/octave/tie/articulation buttons are disabled on rests and dots (pitch-only — meaningless without a pitch).
+- **Input mode:** duration buttons keep reflecting/setting `editorState.activeDuration` — deferred until the next insert, unchanged from pre-v24 behavior. Every other button (octave/accidental/articulation/tie) applies to the cursor note **immediately**, exactly like its keyboard shortcut already does in input mode (e.g. `Ctrl+↑`/`Ctrl+↓` has always shifted the cursor note's own octave directly, never a pre-armed entry value) — v24 just makes the toolbar match.
+
+**No pre-armed accidental/articulation entry state** (v24, see §7.1): earlier versions of this spec described toolbar accidental/articulation buttons as setting `editorState.activeAccidental`/`activeArticulations`, pre-arming the *next* inserted note. That entry state is removed entirely — accidentals and articulations always apply to an existing note, never to a future insert. `editorState.activeOctaveShift` is unaffected by this removal and stays as pitch-entry ergonomics for input mode (consecutive same-octave entries) — it is distinct from the toolbar's octave buttons, which (per the mode split above) always act on the cursor note directly in both modes.
 
 #### Duration mode strip (always visible)
 
-A row of **clickable square buttons** for each duration. The active duration is highlighted. Clicking is equivalent to the keyboard shortcut.
+A row of **clickable square buttons** for each duration. The active duration is highlighted (select mode: the cursor note's own duration; input mode: `activeDuration`). Clicking is equivalent to the keyboard shortcut for the current mode (§3.4 input-mode insert, or §3.4.2 select-mode re-place).
 
 | Button | Label |
 |---|---|
@@ -402,15 +431,15 @@ A row of **clickable square buttons** for each duration. The active duration is 
 | Sixteenth | `𝅘𝅥𝅯` or `16` |
 | 32nd | `32` |
 | Dot modifier | `•` — one-shot action: inserts a `type:"dot"` Note with the currently-active duration immediately after the cursor note. Equivalent to pressing `.`. Not a sticky toggle. |
-| Tie modifier | `⌢` — toggles `tied` on the note at cursor. Equivalent to pressing `-`. The button's active/highlighted state reflects the *current note's* `tied` property, not an editor-wide mode. Pressing it again on the same note turns the tie off. |
+| Tie modifier | `⌢` — toggles `tied` on the note at cursor. Equivalent to pressing `-`. The button's active/highlighted state reflects the *current note's* `tied` property, not an editor-wide mode. Pressing it again on the same note turns the tie off. Disabled on rests/dots (pitch-only, see mode-dependent behavior above). |
 
 #### Pitch modifier buttons
 
-`↑` (octave up), `↓` (octave down), `#` (sharp), `b` (flat), `♮` (natural). Each acts on the selected note.
+`↑` (octave up), `↓` (octave down), `#` (sharp), `b` (flat), `♮` (natural). Each acts on the cursor note directly, in both modes (v24) — see mode-dependent behavior above.
 
 #### Articulation buttons
 
-`>` (accent), `·` (staccato), `𝄐` (fermata). Available in the toolbar, collapsed into an overflow section if space is tight.
+`>` (accent), `·` (staccato), `𝄐` (fermata). Available in the toolbar, collapsed into an overflow section if space is tight. Acts on the cursor note directly, in both modes.
 
 #### Slur button
 
@@ -467,7 +496,7 @@ Annotations float above the voice row, anchored to a specific note slot. M5 ship
 - **Selecting & deleting:** navigating onto a slot that has an annotation selects it (tracked in `editorState.selectedAnnotationId`); `Delete` / `Backspace` removes the selected annotation. **M7.5-fix:** after a delete, the editor re-selects whatever annotation remains at that same slot/band (the new top-of-stack member, if any) instead of clearing the selection — deleting a co-located stack repeatedly no longer requires a cursor round-trip between each delete.
 - **Selecting a co-located (stacked) annotation (M7.5-fix):** when multiple annotations share the same slot/band, they render stacked vertically (closest-to-the-notes first). Mouse click selects whichever glyph was clicked directly (§5.2). Keyboard: `Alt+↑` / `Alt+↓` cycles the selection through the stack at the current slot, with wrap-around at either end; plain `↑` / `↓` (no `Alt`) keeps its existing meaning of band navigation and never changes which stack member is selected.
 - **Annotation click hit target (M7.5-fix):** each annotation glyph's clickable area is a bounding rectangle sized to the rendered text (not just its painted ink) — matching the precedent already used for lyric syllables. This avoids near-miss clicks (e.g. landing between the thin strokes of an italic glyph) falling through to the note underneath.
-- **Key change:** `Ctrl+K` at a measure opens a dialog to set an inline key change. The dialog offers a combined key + `tonicMode` selector and writes `Measure.keyChange` — **not** an annotation. The inline label is `<mode>=<tonic>` where `<mode>` reflects the active `tonicMode` (e.g. `Do=E`, `La=C#`), rendered by the existing key-change label pass. `Ctrl+K` is captured via `preventDefault()` to override the browser default; the binding is provisional and may be rebound after testing.
+- **Key change:** `Ctrl+K` at a measure opens a dialog to set an inline key change. The dialog offers a combined key + `tonicMode` selector, seeded from `effectiveTonicMode(score, measureIndex)` (v24, §4.3) rather than `Score.tonicMode` — so opening the dialog at a measure that already has an earlier key change in effect starts from that change's mode, not the header's. It writes `Measure.keyChange: { key, tonicMode }` (v24 shape, §4.3) — **not** an annotation, and never writes `Score.tonicMode`. The inline label is `<mode>=<tonic>` where `<mode>` reflects that key change's **own** `tonicMode` (e.g. `Do=E`, `La=C#`), rendered by the existing key-change label pass. `Ctrl+K` is captured via `preventDefault()` to override the browser default; the binding is provisional and may be rebound after testing.
 - **Time signature change (M7.5-fix):** `Ctrl+Shift+K` at a measure opens a dialog to set a mid-score time signature change, mirroring the key-change dialog above — a numerator (2–12) and denominator (2/4/8) selector, writing `Measure.timeSignatureChange` across every part (mirrored, like `Measure.keyChange`) — **not** an annotation. `Ctrl+Shift+K` is checked alongside `Ctrl+K` / `Ctrl+Alt+K` (distinguished by the `shiftKey`/`altKey` modifiers) and is likewise captured via `preventDefault()`; also provisional (the preferred `Ctrl+T` is unconditionally browser-reserved for opening a new tab). See §2.4 for the rendered label and the effective-time-signature layout behavior.
 
 ### 3.12 Bar Numbers
@@ -488,7 +517,8 @@ The layout engine arranges measures into rows automatically. User sets a **maxim
 `Ctrl+Shift+Enter` forces a line break **after the current bar** — bar *N* is the last bar of its row; bar *N+1* starts the next row. (**M7.5-fix UI mapping:** stored semantics are unchanged from M7 — `Score.lineBreaks` still holds the index of the measure that *starts* a new row, so this reads as "toggling on bar N stores N+1"; only the user-facing framing and the toggle sites changed, not the persisted data or its migration.) Re-triggering on the same bar removes the break (a toggle). Toggling on the score's last bar is a silent no-op (there is no next bar to push into a new row). Useful when phrase boundaries don't align with the default measure count.
 
 - Stored as `<print new-system="yes"/>` in MusicXML — **fully supported, no extension needed**.
-- Shown as a small `↵` marker beside the **right barline of the bar the break is set on** (i.e. at the end of the row, next to the last bar before the break) — a screen-only editing aid, excluded from print output and reserving no layout space. When that bar sits inside a collapsed multi-rest block (§3.15), the marker renders at the block's right edge. **M7.5:** a plain click on the marker removes the break immediately (`toggleLineBreak`, one undo step) without touching cursor position or editor mode — the mouse twin of re-pressing `Ctrl+Shift+Enter` on that same bar (§5.2).
+- Shown as a small `↵` marker beside the **right barline of the bar the break is set on** (i.e. at the end of the row, next to the last bar before the break) — a screen-only editing aid, excluded from print output and reserving no layout space. **M7.5:** a plain click on the marker removes the break immediately (`toggleLineBreak`, one undo step) without touching cursor position or editor mode — the mouse twin of re-pressing `Ctrl+Shift+Enter` on that same bar (§5.2).
+- **Block-aware targeting (select-mode-editing-and-layout-fixes, spec v24):** a collapsed multi-rest block (§3.15) is atomic — it can only ever break **before** its own start, never mid-group. If the bar *N* being targeted (or the naive stored index *N+1*) falls inside a collapsed group, the toggle redirects to that group's **first** measure instead of storing an interior index — "this block starts a new row." The `↵` marker then renders at the bar immediately *before* the block's start (the block's own left/start edge), consistent with the "break before bar N+1" semantics everywhere else — not at the block's right edge, which was the pre-v24 behavior and disagreed with both the marker's own "after bar N" framing and reflow (a later expand of the block could break mid-former-block). There is no "break after block" gesture — only break-before is offered.
 
 #### Measures per row
 
@@ -728,16 +758,28 @@ interface Part {
 #### Measure
 
 ```typescript
+// A key change's tonic mode is localized to that change, not the whole score (v24) — see
+// setMeasureKeyChange / effectiveTonicMode below. The pair is atomic: a key change without
+// a mode is meaningless, so this is one object field to set/clear, not two sibling fields.
+interface KeyChange {
+  key: string;         // new key at this measure, e.g. "E"
+  tonicMode: TonicMode;
+}
+
 interface Measure {
   index: number;                     // 0-based
   notes: Note[];
   barlineEnd: "normal" | "double" | "final" | "repeatOpen" | "repeatClose";
   timeSignatureChange: { numerator: number; denominator: number } | null;
-  keyChange: string | null;          // new key at this measure, e.g. "E"
+  keyChange: KeyChange | null;       // v24: was `string | null` — see KeyChange above
   collapsed: boolean;                // part of a collapsed multi-rest block
   collapseGroupSize: number | null;  // if first of a collapsed group: how many measures
 }
 ```
+
+**Setting/reading a key change (v24):** `setMeasureKeyChange(score, measureIndex, change: KeyChange | null)` writes or clears `Measure.keyChange` across every part (measures are mirrored across parts, §2.6) and never touches `Score.tonicMode`. `effectiveTonicMode(score, measureIndex): TonicMode` resolves the mode in effect at a measure — a single forward walk of `keyChange` marks from measure 0, falling back to `Score.tonicMode` before the first change — used to seed the key-change dialog's tonic-mode selector and by the key-change label renderer (§4.5) to format each label with its own change's mode rather than the score header's mode.
+
+**Legacy persisted data:** scores saved before v24 stored `Measure.keyChange` as a bare key-name string. A tolerant read at localStorage hydration normalizes a legacy string `s` to `{ key: s, tonicMode: Score.tonicMode }` — the only tonic-mode information available for that data — one-shot, so every mutation and renderer downstream of hydration can assume the current object shape.
 
 #### Note
 
@@ -989,6 +1031,8 @@ The part's note baseline is then `partTops[partId] + maxAbove[partId]`, and the 
 
 **Per-part lyric bands (M4):** Below each part's note content (its `maxBelow` extent), the layout reserves a lyric band of `part.lyricLines.length` verse lines and advances the next part's top by that height, so each part's verses render directly beneath its own notes and push subsequent parts down. `RowLayout.partLyricTops[partId]` gives the absolute SVG y baseline of that part's verse 0; verse *v* renders at `partLyricTops[partId] + v × LYRIC_LINE_H`. A part with no `lyricLines` reserves no lyric height. Derived geometry (`rowContentBottom`, barline spans) includes the per-part lyric bands. This replaces the M1 simplification of a single row-bottom lyric block. (Horizontal handling is unchanged: TickSlot widths already incorporate syllable widths, see the Lyric Width section.)
 
+**Conditional key/meter-change label band (select-mode-editing-and-layout-fixes, spec v24):** rows containing a `Measure.keyChange` or `Measure.timeSignatureChange` in any of their measures reserve a `labelBandH` between the bar-number box and the first part's note content — the same conditional-reservation pattern already used for the system annotation band. `labelBandH` is folded into the first part's `minAboveForBox` floor computation (the same one that already guarantees clearance below the bar-number box and the system annotation band), pushing that guaranteed floor down further so a key-change/meter-change label always has room to render without colliding with tall overline stacks or tuplet brackets in that row. Rows without either kind of change get `labelBandH = 0` — pixel-identical to a build without this band. One shared band serves both label kinds, since they already render side-by-side on one baseline (`renderKeyChangeLabels`, §4.5 Pass 6) — a row carrying both a key change and a meter change on the same measure still only reserves one band's worth of height. `renderKeyChangeLabels` itself keeps its existing anchor expression (relative to `RowLayout.barNumberBoxBottom`) unchanged — the band guarantees clearance from *above* (by pushing note content further down), rather than the label being repositioned to chase available space.
+
 **Dynamic measure division (MusicXML `<divisions>` concept):**
 - The division value = number of ticks per quarter note for a given measure.
 - Default: **120** (= 2³×3×5 — natively covers 32nd notes (÷8), triplets (÷3), quintuplets (÷5) without LCM adjustment).
@@ -1118,7 +1162,7 @@ Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]`
 
 **Pass 6 — Header renderer**
 
-Renders title, subtitle, lyricist, composer+composerLabel, arranger, key+time+tempo line, part labels, inline key change annotations. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.).
+Renders title, subtitle, lyricist, composer+composerLabel, arranger, key+time+tempo line, part labels, inline key change and meter change labels. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.) — the score header always formats with `Score.tonicMode`, while `renderKeyChangeLabels` formats each inline key-change label with **that change's own** `tonicMode` (v24, `Measure.keyChange.tonicMode` — see §4.3), so one key change's tonic mode never leaks into the header or into any other key change's own label.
 
 **Pass 7 — Cursor + Selection Highlight**
 
@@ -1299,6 +1343,9 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 - **Tuplet members** preserve `Note.duration` verbatim across import and export. `duration: "half"` and `duration: "whole"` are valid on tuplet notes (`Note.tuplet !== null`) and round-trip exactly. This carve-out keeps tuplets like a half-note triplet representable.
 - **Non-tuplet runs** use the **single-dot-max collapse** rule on export: emit `<note>` with at most one `<dot/>`; anything that would require two or more `<dot/>` (e.g., a double-dotted note) is emitted as a **tied chain** instead. Import expands MusicXML's larger-than-quarter notes and dotted notes into the data model's quarter-plus-dots representation. Rests never carry dots in the data model — they expand into sequences of quarter rests. See §4.4.1 for the full rule tables and examples.
 
+### 7.18 Pre-armed accidental/articulation entry state (resolved, select-mode-editing-and-layout-fixes v24) ✅
+**Resolved: removed.** `EditorState.activeAccidental` and `activeArticulations` — a pre-armed state that the toolbar wrote and every subsequent insert consumed — are gone. Two sources of truth existed on the same toolbar buttons before this change: the toolbar wrote `editorState.activeAccidental`/`activeArticulations` for the *next* insert, while the equivalent keyboard shortcuts (`Shift+S`/`Shift+F`/`N`, `Shift+A`/`D`/`E`) always mutated the *cursor note directly* — a hidden-mode UX gap where the toolbar and its own listed keyboard shortcut didn't do the same thing. Removed in favor of a single "enter plain, then modify" convention (matching mainstream notation editors: MuseScore, Sibelius): `insertNoteAtCursor` always inserts `accidental: null, articulations: []`; accidental/articulation gestures — keyboard, toolbar, or the properties panel — always apply to an existing note (§3.4.2, §3.9). `EditorState.activeOctaveShift` is unaffected and stays: octave is pitch-entry ergonomics for consecutive same-octave entries during input-mode typing, a genuinely different concern from a per-note accidental/articulation exception.
+
 ---
 
 ## 8. Build Milestones
@@ -1316,6 +1363,7 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 | **M7 — Layout control + editing conveniences** | Bar numbers, `Shift+←/→` selection range, and the measures-per-row setting shipped in earlier milestones (M1/M3/M1 respectively) — this milestone is the remaining scope. Manual line-break toggle (`Ctrl+Shift+Enter`) + on-screen `↵` marker (layout-side consumption of `Score.lineBreaks` already existed). Full-fidelity clipboard (`Ctrl+C`/`V`/`X`): auto-expand to whole tuplet groups and note+dot runs, overwrite-paste via the entry engine, slur/annotation/lyric attachments carried and remapped, internal clipboard with best-effort system-clipboard mirror. Select-all (`Ctrl+A`). Duplicate measure (`Ctrl+D`), copying everything in the column except `keyChange`/`timeSignatureChange`. Multi-rest collapse/expand rendering + keyboard/toolbar command (`Ctrl+Shift+M`) for the measure-column model fields that existed unrendered since M1. |
 | **M7.5 — Mouse editing conveniences** | All mouse-driven editing UX, complementing the keyboard-first flows (§5.2): hybrid hit testing over `LayoutPlan` plus declarative `data-hit` overlay attributes (no DOM bounding-box tracking). Click/double-click to select/enter-input on notes and rests; empty-measure-space click to enter input at the clamped slot; `Shift+Click` range selection within one part (cross-part rejected with a toast). Slur-arc click-to-select (`selectedSlurId`) with `Delete` removing just the slur. Annotation click-to-select/edit and drag-to-reanchor (slot + band) — no click-to-create. Lyric-syllable click to enter lyrics mode at that slot. Score-header click to reach Score Settings. Collapsed multi-rest block click-to-select / double-click-to-expand. `↵` line-break marker click-to-remove. Right-click context menu (insert/delete/duplicate measure, collapse/expand multi-rest, force/remove line break). Part drag-and-drop reorder in the voice panel. |
 | **M7.5-fix — Post-M7.5 fixes & adjustments** | Nine issues surfaced by manual use of the M7.5 build, in one change: annotation glyphs get bounding-rect hit targets (§3.11); deleting an annotation auto-reselects the remaining top-of-stack member (§3.11); `Alt+↑/↓` cycles a co-located annotation stack (§3.11); native browser text selection disabled on the canvas (§5.2); right-click "Collapse to multi-rest" honors an active multi-measure selection (§3.15, §5.2); manual line break reframed as "after bar N" (UI mapping only — stored semantics and persisted data unchanged, §3.13); lyrics-mode draft syllable renders as a transient overlay even with no committed lyrics in the row yet (§3.10); mid-score time signature change UI — dialog (`Ctrl+Shift+K`), `Measure.timeSignatureChange` mutation, meter-change label rendering, and the layout engine's beat-boundary/overline-grouping math now honoring the *effective* (not just score-level) time signature, closing the M1 known limitation (§2.4, §3.11); selection-first tuplet toggle (`Alt+2`–`Alt+7`, apply + un-tuplet) implementing the previously-unbuilt §3.5. |
+| **select-mode-editing-and-layout-fixes** | Select mode becomes the edit mode (§3.4.2): `1`–`7`/`0` replace the cursor note's pitch/rest in place, `Shift+1`–`6` re-place its duration, cursor never moves, cursor-note-only (no batch range edit). Toolbar is a two-way note inspector shared with the properties panel via one dispatch vocabulary (§3.9); pre-armed `activeAccidental`/`activeArticulations` entry state removed (§7.18) — every accidental/articulation gesture applies to an existing note in both modes. Three independent defects fixed: line-break toggle targeting a collapsed multi-rest block now maps to the block's head measure, not an interior index (§3.13); a key change's tonic mode is localized to that change (`Measure.keyChange: { key, tonicMode }`, §4.3) instead of rewriting `Score.tonicMode`; rows carrying a key-change or meter-change label reserve a conditional label band so labels never overlap tall overline stacks or tuplet brackets (§4.5). |
 | **M8 — Import / Export** | MusicXML export (full, standard 4.0), MusicXML import (pitch → scale degree conversion), `.notangka` file format with versioning, PDF export via browser print. |
 | **M9 — Polish & release** | Keyboard shortcut overlay (`?`), error states, user feedback toasts, score setup dialog, print settings dialog. Deploy to Cloudflare Pages. |
 
@@ -1339,4 +1387,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.23 —*
+*— End of Specification v0.24 —*

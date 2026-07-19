@@ -227,6 +227,8 @@ export const ANNOTATION_FONT_SCALE = 0.85   // annotation text size relative to 
 export const ANNOTATION_STACK_STEP_EXTRA = 2  // px added to annotation font size per stacked slot (shared with annotation-renderer)
 const ANNOTATION_BAND_BOTTOM_GAP = 6        // px gap below annotation text before the next content
 const PART_ANNOTATION_TOP_GAP = 4           // px gap between bar-number box bottom and the first part's annotation band top
+export const KEY_CHANGE_FONT_SCALE = 0.75   // key/meter-change label text size relative to score fontSize (shared with header-renderer)
+const LABEL_BAND_BOTTOM_GAP = 4             // px gap below a key/meter-change label before note content
 export const LYRIC_LINE_H = 14            // px — height per lyric text line (verse spacing)
 export const LYRIC_FIRST_BASELINE_GAP = 12 // px — gap from a part's content bottom to verse-0 baseline; also used by the M7.5-fix transient draft overlay (design D7)
 const LYRIC_BAND_BOTTOM_PAD = 4           // px — descender pad below the last verse of a part
@@ -545,6 +547,27 @@ function computeAnnotationBandMetrics(
   return { partDepths, sysMaxDepth, sysAnnotationBandH, bandH, ascent, stackStepH }
 }
 
+// ── Phase 3a2: key/meter-change label band height ───────────────────────────
+// Conditional per-row label band (design D8, spec §4.5): rows containing a key-change or
+// time-signature-change label reserve height for it; label-free rows get 0 (pixel-identical
+// to before this band existed). One shared band serves both label kinds — they already
+// render side-by-side on one baseline (header-renderer's renderKeyChangeLabels).
+
+function groupHasChangeLabel(score: Score, group: RowGroup): boolean {
+  const source = score.parts[0]
+  if (!source) return false
+  for (const pm of group.measures) {
+    if (pm.isCollapsedBlock) continue
+    const m = source.measures[pm.measureIndex]
+    if (m?.keyChange || m?.timeSignatureChange) return true
+  }
+  return false
+}
+
+function computeLabelBandH(score: Score, group: RowGroup, fontSize: number): number {
+  return groupHasChangeLabel(score, group) ? fontSize * KEY_CHANGE_FONT_SCALE + LABEL_BAND_BOTTOM_GAP : 0
+}
+
 // Effective annotation band height for a single part (0 when no annotations in row).
 function resolvePartAnnotationBandH(
   partDepths: Record<string, number>,
@@ -563,6 +586,7 @@ function computePartHeightBudgets(
   visibleParts: Part[],
   partOrder: string[],
   annMetrics: AnnotationBandMetrics,
+  labelBandH: number,
   displaySettings: Score["displaySettings"],
 ): PartHeightBudgets {
   const { partDepths, sysAnnotationBandH, bandH, stackStepH } = annMetrics
@@ -588,14 +612,17 @@ function computePartHeightBudgets(
     // When the first part has annotations, the annotation band must sit entirely BELOW
     // barNumberBoxBottom (not inside the box), so we compute minAboveForBox to push the
     // note baseline far enough that barNumberBoxBottom + bandH + gap + noteAbove fits.
+    // labelBandH (design D8) sits between barNumberBoxBottom and the system annotation
+    // band — key/meter-change labels always clear the box, and the system band (if also
+    // present) shifts down below the label band, same conditional-reservation pattern.
     if (part.id === partOrder[0]) {
       firstPartNaturalAbove = aboveH
       const barNumBoxBottom = fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA + BAR_NUMBER_BOX_TOP_MARGIN
       const firstPartBandH = resolvePartAnnotationBandH(partDepths, part.id, bandH, stackStepH)
       const minAboveForBox = firstPartBandH > 0
         // System band sits below box; part band sits below system band
-        ? barNumBoxBottom + sysAnnotationBandH + PART_ANNOTATION_TOP_GAP + firstPartNaturalAbove
-        : barNumBoxBottom + sysAnnotationBandH + numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
+        ? barNumBoxBottom + labelBandH + sysAnnotationBandH + PART_ANNOTATION_TOP_GAP + firstPartNaturalAbove
+        : barNumBoxBottom + labelBandH + sysAnnotationBandH + numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
       aboveH = Math.max(aboveH, minAboveForBox)
     }
     maxAbove[part.id] = aboveH
@@ -796,7 +823,8 @@ export function computeLayout(
     const groupMeasureIdxs = new Set(group.measures.map((pm) => pm.measureIndex))
 
     const annMetrics = computeAnnotationBandMetrics(score.annotations, groupMeasureIdxs, displaySettings.fontSize)
-    const heights = computePartHeightBudgets(group, visibleParts, partOrder, annMetrics, displaySettings)
+    const labelBandH = computeLabelBandH(score, group, displaySettings.fontSize)
+    const heights = computePartHeightBudgets(group, visibleParts, partOrder, annMetrics, labelBandH, displaySettings)
     const positions = computeRowPositions(group, visibleParts, partOrder, heights, annMetrics, displaySettings, rowY)
 
     const { rowContentBottom, partBaselines } = positions

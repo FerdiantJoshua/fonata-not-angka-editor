@@ -4,7 +4,6 @@ import { createMeasure } from "../accessors/factory"
 import { makeId } from "../accessors/id"
 import { noteTicks, durationTicks } from "../accessors/ticks"
 import { makeRest, makeDot, greedyFill } from "../accessors/note-factory"
-import { moveCursor } from "./navigation"
 import { locateTupletGroupRange, tupletPosition } from "./tuplets"
 import type { CursorPosition } from "../../store/useEditorStore"
 import { clamp } from "@/lib/utils"
@@ -68,12 +67,13 @@ function handleBeatCrossing(score: Score, cursor: CursorPosition, insertSeq: Not
 // ── insertNoteAtCursor ───────────────────────────────────────────────────────
 // §3.4.1 Cases 1, 2, 3 + cross-measure (task 2.2, 2.3)
 
+// Accidental/articulations are deliberately absent: entered notes are always plain (D5) —
+// there is no pre-armed entry state, accidentals/articulations only ever apply to an
+// existing note (toolbar/shortcuts/panel, in either mode).
 export interface InsertNoteOptions {
   degree: 1 | 2 | 3 | 4 | 5 | 6 | 7
   duration: Duration
   octave: number
-  accidental: Accidental | null
-  articulations: ArticulationMark[]
 }
 
 export interface MutationResult {
@@ -98,18 +98,18 @@ export interface InsertResult {
 
 // Expand Whole/Half pitch into [note q, dot q, ...] sequence
 function expandPitch(opts: InsertNoteOptions): Note[] {
-  const { degree, octave, accidental, articulations } = opts
+  const { degree, octave } = opts
   const baseNote: Note = {
     id: makeId(),
     type: "note",
     degree,
     octave,
-    accidental,
+    accidental: null,
     duration: "quarter",
     voice: 1,
     tuplet: null,
     tied: false,
-    articulations,
+    articulations: [],
   }
 
   if (opts.duration === "whole") {
@@ -128,10 +128,10 @@ function expandRest(duration: "whole" | "half"): Note[] {
 }
 
 // Direct single-slot replace, preserving the existing note's `duration`/`tuplet`/`voice`
-// (only pitch/rest identity and a fresh id change). Not currently called by note entry
-// (see insertIntoTupletGroup below) — kept for the planned edit-mode/input-mode split,
-// where "edit mode" overwrites the slot under the cursor in place like this, rather than
-// consuming ticks forward.
+// (only pitch/rest identity and a fresh id change). This is select mode's pitch-replace
+// primitive (§3.4.1/§7.1): the cursor stays put — editing, not entering — which makes
+// pitch replace tuplet-safe for free (duration/tuplet/voice are spread from the existing
+// note, never resized).
 export function replaceInPlaceAtCursor(
   score: Score,
   cursor: CursorPosition,
@@ -149,8 +149,7 @@ export function replaceInPlaceAtCursor(
       ),
     }
   )
-  const newScore = { ...score, parts: newParts }
-  return { score: newScore, newCursor: moveCursor(newScore, cursor, "right") }
+  return { score: { ...score, parts: newParts }, newCursor: cursor }
 }
 
 // An existing tuplet group is treated like its own bounded "mini measure": insertSeq
@@ -231,12 +230,12 @@ export function insertNoteAtCursor(
           type: "note",
           degree: opts.degree,
           octave: opts.octave,
-          accidental: opts.accidental,
+          accidental: null,
           duration: opts.duration,
           voice: 1,
           tuplet: null,
           tied: false,
-          articulations: opts.articulations,
+          articulations: [],
         }]
     return insertIntoTupletGroup(score, cursor, group, pitchSeq)
   }
@@ -255,12 +254,12 @@ export function insertNoteAtCursor(
       type: "note",
       degree: opts.degree,
       octave: opts.octave,
-      accidental: opts.accidental,
+      accidental: null,
       duration,
       voice: 1,
       tuplet: null,
       tied: false,
-      articulations: opts.articulations,
+      articulations: [],
     }]
   }
 
@@ -292,6 +291,80 @@ export function insertRestAtCursor(
   }
 
   return placeSequence(score, cursor, insertSeq)
+}
+
+// ── replaceDurationAtCursor (select-mode duration re-place, §3.4.1/§7.1) ──────────
+// Shift+1–6 in select mode: re-places the cursor note/rest at a new duration using the
+// same tick-consume/rest-fill resolution as insert (D2), but seeded from the existing
+// slot's own identity (degree/octave/accidental/articulations/tied survive; a rest stays
+// a rest) instead of the toolbar's entry defaults. The cursor is never advanced — only
+// clamped if the measure's note count shrank underneath it.
+
+// Build the duration re-place insertion sequence, seeded from the existing note's own
+// pitch/rest identity. Mirrors insertNoteAtCursor/insertRestAtCursor's whole/half
+// quarter-plus-dots expansion, but keeps the existing note's tied/articulations state
+// (a fresh insert always starts plain; a re-place should not clobber it). The FIRST note
+// of the returned sequence keeps the existing note's own `id` (not regenerated) — this is
+// an in-place edit, and lyrics/annotations/slurs are keyed by noteId, so keeping the id
+// keeps them attached to the slot instead of orphaning them.
+function buildReplaceSeq(existing: Note, duration: Duration): Note[] {
+  const voice = existing.voice
+  let seq: Note[]
+  if (existing.type === "rest") {
+    seq = duration === "whole" || duration === "half" ? expandRest(duration) : [makeRest(duration, voice)]
+  } else {
+    const baseNote: Note = {
+      id: makeId(),
+      type: existing.type,
+      degree: existing.degree,
+      octave: existing.octave,
+      accidental: existing.accidental,
+      duration: "quarter",
+      voice,
+      tuplet: null,
+      tied: existing.tied,
+      articulations: existing.articulations,
+    }
+    if (duration === "whole") {
+      seq = [baseNote, makeDot("quarter", voice), makeDot("quarter", voice), makeDot("quarter", voice)]
+    } else if (duration === "half") {
+      seq = [baseNote, makeDot("quarter", voice)]
+    } else {
+      seq = [{ ...baseNote, duration }]
+    }
+  }
+  seq[0] = { ...seq[0], id: existing.id }
+  return seq
+}
+
+export function replaceDurationAtCursor(
+  score: Score,
+  cursor: CursorPosition,
+  duration: Duration,
+): InsertResult {
+  const part = score.parts.find((p) => p.id === cursor.partId)
+  const measure = part?.measures[cursor.measureIndex]
+  const existing = measure?.notes[cursor.noteIndex]
+  if (!existing || !measure) return { score, newCursor: cursor }
+
+  const replaceSeq = buildReplaceSeq(existing, duration)
+
+  if (existing.tuplet) {
+    const group = locateTupletGroupRange(measure, cursor.noteIndex)!
+    const result = insertIntoTupletGroup(score, cursor, group, replaceSeq)
+    return { ...result, newCursor: cursor }
+  }
+
+  const result = placeSequence(score, cursor, handleBeatCrossing(score, cursor, replaceSeq))
+  if (result.warning) return { ...result, newCursor: cursor }
+
+  // Clamp — the measure's note count may have shrunk (lengthening consumed neighbors).
+  const newPart = result.score.parts.find((p) => p.id === cursor.partId)
+  const newMeasure = newPart?.measures[cursor.measureIndex]
+  const clampedNoteIndex = newMeasure
+    ? Math.min(cursor.noteIndex, Math.max(0, newMeasure.notes.length - 1))
+    : cursor.noteIndex
+  return { ...result, newCursor: { ...cursor, noteIndex: clampedNoteIndex } }
 }
 
 // ── placeSequence phases ──────────────────────────────────────────────────────

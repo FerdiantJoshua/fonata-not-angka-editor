@@ -3,6 +3,7 @@ import { createMeasure } from "../accessors/factory"
 import { makeId } from "../accessors/id"
 import { remapNoteIds } from "../accessors/note-factory"
 import { partById, measureAtCursor } from "../accessors/access"
+import { groupHeadAndSize } from "./navigation"
 import type { MutationResult } from "./entry"
 import type { CursorPosition, EditorState } from "../../store/useEditorStore"
 
@@ -261,12 +262,30 @@ export function toggleLineBreak(score: Score, measureIndex: number): { score: Sc
   return { score: { ...score, lineBreaks } }
 }
 
-// UI-facing "break after bar N" toggle. No-op on the last measure of a part (there is no
-// next bar to push into a new row).
-export function toggleLineBreakAfterMeasure(score: Score, measureIndex: number): { score: Score } {
+// Maps the UI-facing "break after bar N" gesture to the Score.lineBreaks stored index,
+// block-aware (design D6): a collapsed multi-rest block is atomic — it can only ever break
+// BEFORE its own start, never mid-group. If either the target bar N itself or the naive
+// stored index N+1 falls inside a collapsed group, the stored index is redirected to that
+// group's head — "this block starts a new row" — so the stored index, the `↵` marker
+// position, and reflow all agree, and it survives a later expand without breaking
+// mid-former-block. Returns null on the part's last measure (no next bar to push into a
+// new row). Exported so the context-menu label check (App.tsx) can never diverge from what
+// the toggle itself actually stores.
+export function resolveLineBreakAfterMeasureStoredIndex(score: Score, measureIndex: number): number | null {
   const lastIndex = (score.parts[0]?.measures.length ?? 0) - 1
-  if (measureIndex >= lastIndex) return { score }
-  return toggleLineBreak(score, measureIndex + 1)
+  if (measureIndex >= lastIndex) return null
+  const part0 = score.parts[0]
+  const naiveStored = measureIndex + 1
+  if (!part0) return naiveStored
+  const group = groupHeadAndSize(part0, measureIndex) ?? groupHeadAndSize(part0, naiveStored)
+  return group ? group.headIndex : naiveStored
+}
+
+// UI-facing "break after bar N" toggle.
+export function toggleLineBreakAfterMeasure(score: Score, measureIndex: number): { score: Score } {
+  const stored = resolveLineBreakAfterMeasureStoredIndex(score, measureIndex)
+  if (stored === null) return { score }
+  return toggleLineBreak(score, stored)
 }
 
 // ── Multi-rest collapse/expand (M7) ──────────────────────────────────────────

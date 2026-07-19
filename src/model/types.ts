@@ -58,12 +58,20 @@ export interface Part {
   lyricLines: LyricLine[]
 }
 
+// A key change's tonic mode is localized to that change (not the whole score) —
+// see setMeasureKeyChange / effectiveTonicMode. The pair is atomic: a key change
+// without a mode is meaningless, so there is no separate sibling field.
+export interface KeyChange {
+  key: string        // new key at this measure, e.g. "E"
+  tonicMode: TonicMode
+}
+
 export interface Measure {
   index: number
   notes: Note[]
   barlineEnd: BarlineType
   timeSignatureChange: { numerator: number; denominator: number } | null
-  keyChange: string | null
+  keyChange: KeyChange | null
   collapsed: boolean
   collapseGroupSize: number | null
 }

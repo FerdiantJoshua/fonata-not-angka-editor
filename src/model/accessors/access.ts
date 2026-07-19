@@ -1,4 +1,4 @@
-import type { Score, Part, Measure, Note, Annotation } from "../types"
+import type { Score, Part, Measure, Note, Annotation, TonicMode } from "../types"
 import type { CursorPosition } from "../../store/useEditorStore"
 
 // Read-only lookup helpers. The inline chain
@@ -28,6 +28,22 @@ export function annotationsAtSlot(
   return score.annotations.filter(
     (a) => a.partId === partId && a.measureIndex === measureIndex && a.noteId === noteId,
   )
+}
+
+// The tonic mode in effect at a measure: walks Measure.keyChange marks (score.parts[0],
+// the score-wide SSOT copy) from measure 0 up to and including measureIndex, falling back
+// to Score.tonicMode when no key change has occurred yet. Seeds the key-change dialog and
+// the key-change label's own tonic mode (localized per change, not Score-wide — see
+// setMeasureKeyChange).
+export function effectiveTonicMode(score: Score, measureIndex: number): TonicMode {
+  const source = score.parts[0]
+  if (!source) return score.tonicMode
+  let tonicMode = score.tonicMode
+  for (let i = 0; i <= measureIndex && i < source.measures.length; i++) {
+    const change = source.measures[i].keyChange
+    if (change) tonicMode = change.tonicMode
+  }
+  return tonicMode
 }
 
 export type TimeSignature = Score["timeSignature"]

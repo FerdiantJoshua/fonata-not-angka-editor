@@ -1,4 +1,4 @@
-import type { Score, Annotation, AnnotationType } from "../types"
+import type { Score, Annotation, AnnotationType, KeyChange } from "../types"
 import { makeId } from "../accessors/id"
 
 // ── Annotation mutations (M5) ───────────────────────────────────────────────────
@@ -122,18 +122,19 @@ export function findAnnotationAtSlot(
 }
 
 // Write or clear Measure.keyChange at a measure index across every part (measures are
-// mirrored across parts). Never touches score.annotations.
+// mirrored across parts). Never touches score.annotations or Score.tonicMode — the
+// change's tonic mode is localized to the KeyChange object itself (see effectiveTonicMode).
 export function setMeasureKeyChange(
   score: Score,
   measureIndex: number,
-  keyName: string | null,
+  change: KeyChange | null,
 ): { score: Score } {
   return {
     score: {
       ...score,
       parts: score.parts.map((p) => ({
         ...p,
-        measures: p.measures.map((m, i) => (i === measureIndex ? { ...m, keyChange: keyName } : m)),
+        measures: p.measures.map((m, i) => (i === measureIndex ? { ...m, keyChange: change } : m)),
       })),
     },
   }

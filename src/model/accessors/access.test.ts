@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { createMeasure } from "./factory"
 import { DEFAULT_DISPLAY_SETTINGS } from "../constants"
-import { annotationsAtSlot, effectiveTimeSignatures } from "./access"
+import { annotationsAtSlot, effectiveTimeSignatures, effectiveTonicMode } from "./access"
 import { DEMO_SCORE } from "../demo-score"
 import type { Score, Part, Annotation } from "../types"
 
@@ -100,5 +100,31 @@ describe("effectiveTimeSignatures", () => {
   it("returns one entry per measure of parts[0]", () => {
     const result = effectiveTimeSignatures(DEMO_SCORE)
     expect(result.length).toBe(DEMO_SCORE.parts[0].measures.length)
+  })
+})
+
+describe("effectiveTonicMode", () => {
+  it("falls back to Score.tonicMode before any key change", () => {
+    const score = makeScore([makePart("s", "S", 3)])
+    expect(effectiveTonicMode(score, 0)).toBe("do")
+    expect(effectiveTonicMode(score, 2)).toBe("do")
+  })
+
+  it("picks up a key change's own tonic mode from its measure onward", () => {
+    const part = makePart("s", "S", 4)
+    part.measures[2] = { ...part.measures[2], keyChange: { key: "A", tonicMode: "la" } }
+    const score = makeScore([part])
+    expect(effectiveTonicMode(score, 1)).toBe("do")
+    expect(effectiveTonicMode(score, 2)).toBe("la")
+    expect(effectiveTonicMode(score, 3)).toBe("la")
+  })
+
+  it("uses the latest key change when multiple exist", () => {
+    const part = makePart("s", "S", 4)
+    part.measures[1] = { ...part.measures[1], keyChange: { key: "A", tonicMode: "la" } }
+    part.measures[3] = { ...part.measures[3], keyChange: { key: "C", tonicMode: "do" } }
+    const score = makeScore([part])
+    expect(effectiveTonicMode(score, 2)).toBe("la")
+    expect(effectiveTonicMode(score, 3)).toBe("do")
   })
 })

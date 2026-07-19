@@ -129,7 +129,7 @@ const sopranoMeasures: Measure[] = [
     d("s6-1", "quarter"),
     d("s6-2", "quarter"),
     d("s6-3", "quarter"),
-  ], "normal", { keyChange: "D" }),
+  ], "normal", { keyChange: { key: "D", tonicMode: "do" } }),
 
   // M7
   measure(7, [
@@ -171,7 +171,7 @@ const sopranoMeasures: Measure[] = [
     n("s10-6", 6, "eighth", { tuplet: t32("end") }),
     n("s10-7", 7, "eighth"),
     n("s10-8", 1, "eighth", { octave: 1 }),
-  ], "normal", { keyChange: "Db" }),
+  ], "normal", { keyChange: { key: "Db", tonicMode: "do" } }),
 
   // M11
   measure(11, [
@@ -241,7 +241,7 @@ const sopranoMeasures: Measure[] = [
     r("nmqnkaqf1q", "quarter"),
     r("nmqnkaqf1r", "quarter"),
     r("nmqnkaqf1s", "quarter"),
-  ], "normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: "C" }),
+  ], "normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: { key: "C", tonicMode: "do" } }),
 
   // M19
   measure(19, [
@@ -432,7 +432,7 @@ const altoMeasures: Measure[] = [
     d("a6-1", "quarter"),
     d("a6-2", "quarter"),
     d("a6-3", "quarter"),
-  ], "normal", { keyChange: "D" }),
+  ], "normal", { keyChange: { key: "D", tonicMode: "do" } }),
 
   // M7
   measure(7, [
@@ -474,7 +474,7 @@ const altoMeasures: Measure[] = [
     n("a10-6", 5, "eighth", { tuplet: t32("end") }),
     n("a10-7", 3, "eighth"),
     n("a10-8", 1, "eighth"),
-  ], "normal", { keyChange: "Db" }),
+  ], "normal", { keyChange: { key: "Db", tonicMode: "do" } }),
 
   // M11
   measure(11, [
@@ -546,7 +546,7 @@ const altoMeasures: Measure[] = [
     r("nmqnkaqf1u", "quarter"),
     r("nmqnkaqf1v", "quarter"),
     r("nmqnkaqf1w", "quarter"),
-  ], "normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: "C" }),
+  ], "normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: { key: "C", tonicMode: "do" } }),
 
   // M19
   measure(19, [
@@ -703,7 +703,7 @@ const tenorMeasures: Measure[] = [
     r("t6-r1", "quarter"),
     r("t6-r2", "quarter"),
     r("t6-r3", "quarter"),
-  ], "normal", { keyChange: "D" }),
+  ], "normal", { keyChange: { key: "D", tonicMode: "do" } }),
 
   // M7
   measure(7, [
@@ -735,7 +735,7 @@ const tenorMeasures: Measure[] = [
     r("t10-r1", "quarter"),
     r("t10-r2", "quarter"),
     r("t10-r3", "quarter"),
-  ], "normal", { keyChange: "Db" }),
+  ], "normal", { keyChange: { key: "Db", tonicMode: "do" } }),
 
   // M11
   measure(11, [
@@ -798,7 +798,7 @@ const tenorMeasures: Measure[] = [
     r("t18-r1", "quarter"),
     r("t18-r2", "quarter"),
     r("t18-r3", "quarter"),
-  ], "normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: "C" }),
+  ], "normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: { key: "C", tonicMode: "do" } }),
 
   // M19
   measure(19, [
@@ -954,7 +954,7 @@ const bassMeasures: Measure[] = [
     r("b6-r1", "quarter"),
     r("b6-r2", "quarter"),
     r("b6-r3", "quarter"),
-  ], "normal", { keyChange: "D" }),
+  ], "normal", { keyChange: { key: "D", tonicMode: "do" } }),
 
   // M7
   measure(7, [
@@ -986,7 +986,7 @@ const bassMeasures: Measure[] = [
     r("b10-r1", "quarter"),
     r("b10-r2", "quarter"),
     r("b10-r3", "quarter"),
-  ], "normal", { keyChange: "Db" }),
+  ], "normal", { keyChange: { key: "Db", tonicMode: "do" } }),
 
   // M11
   measure(11, [
@@ -1049,7 +1049,7 @@ const bassMeasures: Measure[] = [
     r("b18-r1", "quarter"),
     r("b18-r2", "quarter"),
     r("b18-r3", "quarter"),
-  ], "normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: "C" }),
+  ], "normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: { key: "C", tonicMode: "do" } }),
 
   // M19
   measure(19, [
