@@ -87,7 +87,7 @@ interface PrelimMeasure {
 }
 
 // Fixed width for a collapsed multi-rest block — on the order of two base measure widths.
-export const COLLAPSED_BLOCK_WIDTH = BASE_NOTE_WIDTH * 8 + MEASURE_LEFT_PAD + MEASURE_RIGHT_PAD
+export const COLLAPSED_BLOCK_WIDTH = BASE_NOTE_WIDTH * 3 + MEASURE_LEFT_PAD + MEASURE_RIGHT_PAD
 
 interface RowGroup {
   measures: PrelimMeasure[]

@@ -19,9 +19,9 @@ const BAR_NUM_FONT_SCALE = 0.65
 const INVALID_MEASURE_COLOR = "#f59e0b"     // orange — measure duration validation flag (M6)
 const INVALID_MEASURE_STROKE_WIDTH = 1.5
 const COLLAPSED_BAR_STROKE_WIDTH = 3        // px — thick bar drawn per part band inside a block
-const COLLAPSED_BAR_INSET = 6               // px inset of the thick bar from the block's edges
+const COLLAPSED_BAR_INSET = 12               // px inset of the thick bar from the block's edges
 const COLLAPSED_COUNT_LABEL_GAP = 4         // px gap between the count label and the top part's content
-const COLLAPSED_COUNT_FONT_SCALE = 0.7
+const COLLAPSED_COUNT_FONT_SCALE = 1
 const LINE_BREAK_MARKER_FONT_SCALE = 0.9    // ↵ glyph size relative to score fontSize
 const LINE_BREAK_MARKER_Y_SCALE = 0.75      // marker vertical position, fraction of fontSize below row top
 
@@ -182,24 +182,19 @@ function drawCollapsedBlock(
         key={`collapsed-bar-${partId}-m${measure.measureIndex}`}
         x1={x1} y1={y} x2={x2} y2={y}
         stroke="#1a1a1a" strokeWidth={COLLAPSED_BAR_STROKE_WIDTH} strokeLinecap="round"
-      />
+      />,
+      <text
+        key={`collapsed-count-${partId}-m${measure.measureIndex}`}
+        x={(x1 + x2) / 2} y={y-COLLAPSED_COUNT_LABEL_GAP}
+        textAnchor="middle"
+        fontFamily={SCORE_FONT}
+        fontSize={ds.fontSize * COLLAPSED_COUNT_FONT_SCALE}
+        fill="#1a1a1a"
+      >
+        {measure.collapsedCount} bars
+      </text>
     )
   }
-
-  const firstPartId = plan.partOrder[0]
-  const topY = firstPartId !== undefined ? (row.partContentTops[firstPartId] ?? row.y) : row.y
-  elements.push(
-    <text
-      key={`collapsed-count-m${measure.measureIndex}`}
-      x={(x1 + x2) / 2} y={topY - COLLAPSED_COUNT_LABEL_GAP}
-      textAnchor="middle"
-      fontFamily={SCORE_FONT}
-      fontSize={ds.fontSize * COLLAPSED_COUNT_FONT_SCALE}
-      fill="#1a1a1a"
-    >
-      {measure.collapsedCount}
-    </text>
-  )
 
   return elements
 }
