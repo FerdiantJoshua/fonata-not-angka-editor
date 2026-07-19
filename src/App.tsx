@@ -567,8 +567,6 @@ export default function NotAngkaEditor() {
       <Toolbar
         activeDuration={editorState.activeDuration}
         onDurationChange={handleDurationChange}
-        onDot={() => {}}   /* dot/tie entry is keyboard-only ("." / "-"); toolbar buttons are display placeholders */
-        onTie={() => {}}
         tieActive={false}
         activeAccidental={editorState.activeAccidental}
         onAccidentalChange={(accidental) => setEditorState({ activeAccidental: accidental })}

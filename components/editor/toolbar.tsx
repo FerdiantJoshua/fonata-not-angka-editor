@@ -18,8 +18,6 @@ interface ModeDisplay {
 interface ToolbarProps {
   activeDuration: Duration
   onDurationChange: (duration: Duration) => void
-  onDot: () => void
-  onTie: () => void
   tieActive: boolean
   activeAccidental: Accidental | null
   onAccidentalChange: (accidental: Accidental | null) => void
@@ -94,8 +92,6 @@ function ToolbarButton({
 export function Toolbar({
   activeDuration,
   onDurationChange,
-  onDot,
-  onTie,
   tieActive,
   activeAccidental,
   onAccidentalChange,
@@ -128,6 +124,7 @@ export function Toolbar({
         {durations.map(({ value, label, tooltip, shortcut }) => (
           <ToolbarButton
             key={value}
+            disabled={editorMode!="input"}
             active={activeDuration === value}
             onClick={() => onDurationChange(value)}
             tooltip={tooltip}
@@ -138,30 +135,12 @@ export function Toolbar({
         ))}
       </div>
 
-      {/* Dot & Tie */}
-      <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
-        <ToolbarButton
-          onClick={onDot}
-          tooltip="Dotted"
-          shortcut="."
-        >
-          •
-        </ToolbarButton>
-        <ToolbarButton
-          active={tieActive}
-          onClick={onTie}
-          tooltip="Tie"
-          shortcut="-"
-        >
-          ⌢
-        </ToolbarButton>
-      </div>
-
       <Separator orientation="vertical" className="mx-2 h-6" />
 
       {/* Octave Controls */}
       <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
+          disabled={editorMode!="input"}
           onClick={onOctaveUp}
           tooltip="Octave up"
           shortcut="Ctrl+↑"
@@ -173,6 +152,7 @@ export function Toolbar({
           </span>
         </ToolbarButton>
         <ToolbarButton
+          disabled={editorMode!="input"}
           onClick={onOctaveDown}
           tooltip="Octave down"
           shortcut="Ctrl+↓"
@@ -188,6 +168,7 @@ export function Toolbar({
       {/* Accidentals */}
       <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
+          disabled={editorMode!="input"}
           active={activeAccidental === "sharp"}
           onClick={() => onAccidentalChange(activeAccidental === "sharp" ? null : "sharp")}
           tooltip="Sharp"
@@ -196,6 +177,7 @@ export function Toolbar({
           #
         </ToolbarButton>
         <ToolbarButton
+          disabled={editorMode!="input"}
           active={activeAccidental === "flat"}
           onClick={() => onAccidentalChange(activeAccidental === "flat" ? null : "flat")}
           tooltip="Flat"
@@ -204,6 +186,7 @@ export function Toolbar({
           b
         </ToolbarButton>
         <ToolbarButton
+          disabled={editorMode!="input"}
           active={activeAccidental === "natural"}
           onClick={() => onAccidentalChange(activeAccidental === "natural" ? null : "natural")}
           tooltip="Natural"
@@ -218,6 +201,7 @@ export function Toolbar({
       {/* Articulations */}
       <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
+          disabled={editorMode!="input"}
           active={activeArticulations.includes("accent")}
           onClick={() => onArticulationToggle("accent")}
           tooltip="Accent"
@@ -226,6 +210,7 @@ export function Toolbar({
           {">"}
         </ToolbarButton>
         <ToolbarButton
+          disabled={editorMode!="input"}
           active={activeArticulations.includes("staccato")}
           onClick={() => onArticulationToggle("staccato")}
           tooltip="Staccato"
@@ -234,6 +219,7 @@ export function Toolbar({
           ·
         </ToolbarButton>
         <ToolbarButton
+          disabled={editorMode!="input"}
           active={activeArticulations.includes("fermata")}
           onClick={() => onArticulationToggle("fermata")}
           tooltip="Fermata"
