@@ -10,6 +10,11 @@ import {
 import { Separator } from "@/components/ui/separator"
 import type { Duration, Accidental, ArticulationMark, AnnotationType, DynamicValue } from "@/src/model"
 
+interface ModeDisplay {
+  text: string
+  dotCssClass: string
+}
+
 interface ToolbarProps {
   activeDuration: Duration
   onDurationChange: (duration: Duration) => void
@@ -25,7 +30,7 @@ interface ToolbarProps {
   onArticulationToggle: (mark: ArticulationMark) => void
   onSlurToggle: () => void
   isSlurActive: boolean
-  annotationMode: boolean
+  editorMode: string
   onPlaceDynamic: (value: DynamicValue) => void
   onAddTextAnnotation: (type: AnnotationType, value: string) => void
   collapseState: "collapse" | "expand" | "disabled"
@@ -33,6 +38,13 @@ interface ToolbarProps {
 }
 
 const DYNAMIC_VALUES: DynamicValue[] = ["pp", "p", "mp", "mf", "f", "ff", "sfz"]
+
+const EDITOR_MODE_TO_DISPLAY: Record<string, ModeDisplay> = {
+  select: {text: "Selection Mode", dotCssClass: "bg-green-500"},
+  input: {text: "Input Mode", dotCssClass: "bg-yellow-500"},
+  lyrics: {text: "Lyric Mode", dotCssClass: "bg-purple-500"},
+  annotation: {text: "Annotation Mode", dotCssClass: "bg-blue-500"},
+}
 
 interface ToolbarButtonProps {
   children: React.ReactNode
@@ -94,7 +106,7 @@ export function Toolbar({
   onArticulationToggle,
   onSlurToggle,
   isSlurActive,
-  annotationMode,
+  editorMode,
   onPlaceDynamic,
   onAddTextAnnotation,
   collapseState,
@@ -253,7 +265,7 @@ export function Toolbar({
         {DYNAMIC_VALUES.map((value) => (
           <ToolbarButton
             key={value}
-            disabled={!annotationMode}
+            disabled={editorMode!="annotation"}
             onClick={() => onPlaceDynamic(value)}
             tooltip={`Dynamic ${value}`}
             className="font-serif italic"
@@ -264,14 +276,14 @@ export function Toolbar({
       </div>
       <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
-          disabled={!annotationMode}
+          disabled={editorMode!="annotation"}
           onClick={() => onAddTextAnnotation("text", "cresc.")}
           tooltip="Text annotation (edit in panel)"
         >
           T
         </ToolbarButton>
         <ToolbarButton
-          disabled={!annotationMode}
+          disabled={editorMode!="annotation"}
           onClick={() => onAddTextAnnotation("modulationCue", "[1=7]")}
           tooltip="Modulation cue"
           className="text-xs"
@@ -279,7 +291,7 @@ export function Toolbar({
           [ ]
         </ToolbarButton>
         <ToolbarButton
-          disabled={!annotationMode}
+          disabled={editorMode!="annotation"}
           onClick={() => onAddTextAnnotation("tempoChange", "120")}
           tooltip="Tempo change (♩=)"
         >
@@ -303,9 +315,9 @@ export function Toolbar({
       {/* Input Mode Indicator */}
       <div className="ml-auto flex items-center gap-2">
         <div className="flex items-center gap-1.5 rounded-md bg-secondary/80 px-2 py-1">
-          <div className={cn("h-2 w-2 rounded-full", annotationMode ? "bg-blue-500" : "bg-green-500")} />
+          <div className={cn("h-2 w-2 rounded-full", EDITOR_MODE_TO_DISPLAY[editorMode].dotCssClass)} />
           <span className="text-xs font-medium text-muted-foreground">
-            {annotationMode ? "Annotation Mode" : "Input Mode"}
+            {EDITOR_MODE_TO_DISPLAY[editorMode].text}
           </span>
         </div>
       </div>

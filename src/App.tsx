@@ -585,7 +585,7 @@ export default function NotAngkaEditor() {
           }
         }}
         isSlurActive={isSlurActive}
-        annotationMode={editorState.mode === "annotation"}
+        editorMode={editorState.mode}
         onPlaceDynamic={handlePlaceDynamic}
         onAddTextAnnotation={handleAddTextAnnotation}
         collapseState={collapseState}
