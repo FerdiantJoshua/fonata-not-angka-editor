@@ -35,6 +35,13 @@ interface KeySignature {
 // v1 implements "do" and "la". Others reserved for future extension.
 type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti"
 
+// Mid-score key change carried on a Measure. The tonic mode is part of the
+// change itself — a key change never rewrites Score.tonicMode.
+interface KeyChange {
+  key: string          // major tonic name, e.g. "Db" (same vocabulary as the bidirectional key name mapping)
+  tonicMode: TonicMode
+}
+
 // Bidirectional key name mapping (keyed by type+value, values are major tonic names):
 // null/0→"C"  fifths/1→"G"  fifths/2→"D"  fifths/3→"A"  fifths/4→"E"  fifths/5→"B"  fifths/6→"F#"
 // fourths/1→"F"  fourths/2→"Bb"  fourths/3→"Eb"  fourths/4→"Ab"  fourths/5→"Db"  fourths/6→"Gb"
@@ -79,7 +86,7 @@ interface Measure {
   notes: Note[]
   barlineEnd: BarlineType
   timeSignatureChange: { numerator: number; denominator: number } | null
-  keyChange: string | null
+  keyChange: KeyChange | null
   collapsed: boolean
   collapseGroupSize: number | null
 }
@@ -146,6 +153,8 @@ interface UserViewState {
 
 > **M6 change:** `Part.sharedLyricsWith` has been removed. Shared lyrics (S→A, T→B carrier convention) will not be implemented — the same printed result is achieved by entering lyrics only under the preferred carrier part. Previously persisted scores containing the field load unchanged; the extra key is ignored.
 
+> **select-mode-editing-and-layout-fixes change:** `Measure.keyChange` was previously `string | null` (the key name alone); it is now the `KeyChange` object so each key change carries its own `tonicMode`. Persisted scores saved with the string shape SHALL be normalized once at localStorage hydration: a legacy string value `s` becomes `{ key: s, tonicMode: score.tonicMode }`. All renderers and mutations assume the object shape after hydration.
+
 #### Scenario: Model file is the single import source
 - **WHEN** any component or module needs a score data type
 - **THEN** it imports from `src/model`, never from `App.tsx` or any other file
@@ -177,6 +186,14 @@ interface UserViewState {
 #### Scenario: Stale persisted score loads cleanly
 - **WHEN** a localStorage score saved before M6 (containing `sharedLyricsWith`) is hydrated
 - **THEN** the score loads without error and the extra key has no effect
+
+#### Scenario: Key change carries its own tonic mode
+- **WHEN** a measure carries `keyChange: { key: "Eb", tonicMode: "la" }`
+- **THEN** the change is self-contained — `Score.tonicMode` is not consulted or modified for that change's display
+
+#### Scenario: Legacy string keyChange is normalized at hydration
+- **WHEN** a persisted score whose measure has `keyChange: "Db"` (pre-change string shape) is hydrated with `score.tonicMode: "do"`
+- **THEN** the measure loads as `keyChange: { key: "Db", tonicMode: "do" }` and no error is thrown
 
 ### Requirement: Dot is a fully independent Note type — no "dotted note" concept in the data model
 

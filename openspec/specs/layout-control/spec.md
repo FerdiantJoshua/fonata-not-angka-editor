@@ -6,6 +6,8 @@ TBD - created by archiving change m7-layout-editing-conveniences. Update Purpose
 ### Requirement: Manual line break toggle
 `toggleLineBreak(score, measureIndex)` SHALL insert `measureIndex` into the sorted `Score.lineBreaks` array when absent, and remove it when present (stored semantics unchanged: a stored index starts a new row). User-facing toggle surfaces (`Ctrl+Shift+Enter`, the context-menu item, and marker click) SHALL express "break after bar N": invoking the toggle with the cursor/target on measure `N` SHALL toggle stored index `N + 1`. Invoking the toggle on the LAST measure of the score SHALL be a silent no-op (there is no following bar to push to a new row). The previous "measure 0 is a no-op" rule is subsumed: under the new mapping no user gesture can produce stored index 0. The existing layout consumption of `Score.lineBreaks` by row packing is unchanged by this capability.
 
+**Collapsed multi-rest blocks are an exception to the "after bar N" mapping.** When the toggle's target measure lies inside a collapsed multi-rest group, OR when the computed stored index `N + 1` would land inside one, the stored index SHALL instead be the group's **first** measure index (the group head) — meaning the block itself starts a new row (break **before** the block). Rationale: a stored index strictly inside a collapsed group is ill-formed — row packing already treats it as break-before-group while the marker rendered at the block's right edge, and after a later expand the interior index would break the row mid-former-block. Mapping to the group head makes the stored index, the marker position, and the reflow agree, and survives a later expand cleanly (the break then sits before the group's first bar).
+
 #### Scenario: Toggle on
 
 - **WHEN** the user presses `Ctrl+Shift+Enter` with the cursor in measure 6 and no break exists after it
@@ -20,6 +22,21 @@ TBD - created by archiving change m7-layout-editing-conveniences. Update Purpose
 
 - **WHEN** the user presses `Ctrl+Shift+Enter` with the cursor in the score's final measure
 - **THEN** `lineBreaks` is unchanged
+
+#### Scenario: Toggle on a collapsed block breaks before the block
+
+- **WHEN** measures 5–8 form a collapsed multi-rest block and the user presses `Ctrl+Shift+Enter` with the cursor on the block
+- **THEN** `lineBreaks` gains `5` (the group head), the block starts a new row, and the `↵` marker renders at the block's start boundary (the right edge of measure 4's layout entry)
+
+#### Scenario: Block-targeted toggle is symmetric
+
+- **WHEN** the same block-targeted toggle gesture is invoked again
+- **THEN** stored index `5` is removed and the block rejoins the previous row
+
+#### Scenario: Block break survives expansion
+
+- **WHEN** a collapsed block with a break stored at its group head is later expanded
+- **THEN** the break still falls before the group's first bar — never in the middle of the formerly collapsed range
 
 ### Requirement: Line-break marker rendering
 For each stored index `S` in `Score.lineBreaks`, the marker glyph (`↵`) SHALL render beside the RIGHT (closing) barline of the measure-layout entry containing measure `S − 1` — the bar the user marked, which ends its row. If measure `S − 1` lies inside a collapsed multi-rest block, the marker renders at the block's right edge. The marker's `data-hit` value SHALL carry the STORED index `S` so click-to-remove round-trips against storage unchanged. The marker remains a screen-only editing aid: it SHALL be excluded from print output (consistent with the cursor and active-part overlays) and SHALL reserve no layout space.
