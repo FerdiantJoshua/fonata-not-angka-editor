@@ -16,7 +16,7 @@ const BAR_NUM_BOX_INNER_SHRINK = 2  // px narrower than BAR_NUMBER_BOX_WIDTH (vi
 const BAR_NUM_BOX_STROKE = 0.5
 const BAR_NUM_TEXT_Y_NUDGE = 1      // px vertical nudge for bar number text centering
 const BAR_NUM_FONT_SCALE = 0.65
-const INVALID_MEASURE_COLOR = "#f59e0b"     // orange — measure duration validation flag (M6)
+const INVALID_MEASURE_COLOR = "#f59e0b"     // orange — measure duration validation flag
 const INVALID_MEASURE_STROKE_WIDTH = 1.5
 const COLLAPSED_BAR_STROKE_WIDTH = 3        // px — thick bar drawn per part band inside a block
 const COLLAPSED_BAR_INSET = 12               // px inset of the thick bar from the block's edges
@@ -131,7 +131,6 @@ function drawBarNumberBox(
   ]
 }
 
-// Stroke-only orange rectangle over each flagged (part, measure) region (M6 §3.14).
 // Purely a visual flag — never affects layout geometry.
 function drawInvalidMeasureBorders(plan: LayoutPlan, row: RowLayout): React.ReactElement[] {
   const elements: React.ReactElement[] = []
@@ -140,8 +139,6 @@ function drawInvalidMeasureBorders(plan: LayoutPlan, row: RowLayout): React.Reac
       const partId = plan.partOrder[i]
       const key = `${partId}:${measure.measureIndex}`
       if (!plan.invalidMeasures.has(key)) continue
-      // partContentTops excludes the bar-number box row + system annotation band for
-      // the first part, so the flag hugs the part's own content.
       const top = row.partContentTops[partId]
       if (top === undefined) continue
       const nextPartId = plan.partOrder[i + 1]
@@ -159,10 +156,7 @@ function drawInvalidMeasureBorders(plan: LayoutPlan, row: RowLayout): React.Reac
   return elements
 }
 
-// Renders a collapsed multi-rest block (M7): a thick horizontal bar spanning the block
-// interior within every visible part's band, and the group's measure count above the top
-// part's band. No note/lyric/annotation content ever renders inside — the layout plan
-// already guarantees empty tickSlots/noteLayouts for this MeasureLayout.
+// No note/lyric/annotation content renders inside — the layout plan guarantees empty tickSlots/noteLayouts here.
 function drawCollapsedBlock(
   plan: LayoutPlan,
   row: RowLayout,
@@ -199,14 +193,8 @@ function drawCollapsedBlock(
   return elements
 }
 
-// Screen-only ↵ marker for each stored Score.lineBreaks entry (M7; M7.5-fix "after bar N"
-// UI mapping, design D4). Storage still means "this measure starts a new row" (stored
-// index S), but the UI reads "break after bar N" — so the marker is drawn at the RIGHT
-// edge of the measure-layout entry containing measure S−1 (the last bar of the row above
-// the break; the block's right edge if S−1 falls inside a collapsed block). data-hit keeps
-// the stored index S so click-to-remove round-trips unchanged. Reserves no layout space;
-// hidden in print via the .screen-only CSS rule (src/index.css), same convention as the
-// cursor/selection overlays.
+// Storage means "measure S starts a new row," but the UI reads "break after bar N" — so the marker
+// draws at the right edge of the measure-layout entry containing S−1, while data-hit keeps storing S.
 function drawLineBreakMarkers(plan: LayoutPlan, score: Score, ds: Score["displaySettings"]): React.ReactElement[] {
   if (score.lineBreaks.length === 0) return []
   const lineBreakSet = new Set(score.lineBreaks)
@@ -260,9 +248,7 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
 
     // Barlines for each measure (at the right edge)
     for (const measure of row.measures) {
-      // A collapsed block's end barline reflects the LAST underlying measure (e.g. "final"
-      // at score end); its start barline is just the previous measure's end barline / the
-      // row's left edge line, same as any other measure.
+      // A collapsed block's end barline reflects the last underlying measure (e.g. "final" at score end).
       const barlineMeasureIndex = measure.isCollapsedBlock
         ? measure.measureIndex + (measure.collapsedCount ?? 1) - 1
         : measure.measureIndex

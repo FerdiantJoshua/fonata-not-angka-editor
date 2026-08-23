@@ -210,7 +210,7 @@ describe("note entry mode", () => {
     expect(replaced.type).toBe("note")
     expect(replaced.degree).toBe(5)
     expect(replaced.duration).toBe("quarter")
-    // Cursor stays put — select mode edits in place, it never advances (task 4.1).
+    // Cursor stays put — select mode edits in place, it never advances.
     expect(ctx.setEditorState).not.toHaveBeenCalled()
   })
 
@@ -249,7 +249,7 @@ describe("note entry mode", () => {
     expect(replaced.duration).toBe("quarter") // the slot's own duration, NOT activeDuration
     expect(replaced.id).toBe(originalId)
     expect(replaced.degree).toBeNull()
-    // Cursor stays put and no other slot is touched — in-place, not a consume-forward insert.
+    // In-place, not a consume-forward insert.
     expect(ctx.setEditorState).not.toHaveBeenCalled()
     expect(newScore.parts[0].measures[0].notes.length).toBe(score.parts[0].measures[0].notes.length)
   })
@@ -267,8 +267,7 @@ describe("note entry mode", () => {
     expect(ctx.setScore).toHaveBeenCalledTimes(1)
     expect(ctx.setEditorState).toHaveBeenCalled()
     const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
-    // Input-mode dot insertion pushes/replaces forward via placeSequence — the note at
-    // index 0 becomes the dot itself (consuming the rest that was there).
+    // Pushes/replaces forward via placeSequence, consuming the rest that was there.
     expect(newScore.parts[0].measures[0].notes[0].type).toBe("dot")
   })
 
@@ -472,7 +471,7 @@ describe("annotation mode", () => {
   })
 })
 
-// ── Selected slur (M7.5) ─────────────────────────────────────────────────────
+// ── Selected slur ────────────────────────────────────────────────────────────
 
 describe("selected slur Delete branch", () => {
   it("Delete removes the selected slur instead of converting the cursor note to a rest", () => {
@@ -511,7 +510,7 @@ describe("selected slur Delete branch", () => {
   })
 })
 
-// ── Tuplet toggle: Alt+2–Alt+7 (M7.5-fix) ────────────────────────────────────
+// ── Tuplet toggle: Alt+2–Alt+7 ────────────────────────────────────────────────
 
 describe("tuplet toggle (Alt+digit)", () => {
   function makeNoteAt(id: string, degree: 1 | 2 | 3 | 4): import("@/src/model").Note {

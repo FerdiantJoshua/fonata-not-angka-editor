@@ -2,15 +2,13 @@ import type { Score, Note, Measure, LyricLine, Annotation, Slur } from "./types"
 import { DEFAULT_DISPLAY_SETTINGS } from "./constants"
 
 // ─────────────────────────────────────────────────────────────────────────────
-// DEMO SCORE — M1–M6 feature coverage + "Bagimu Negeri" (appended M21–M30).
-// This file mirrors sample/demo-score-sample.json (regenerated from it); if you
-// edit one, keep the other in sync.
+// DEMO SCORE — feature-coverage fixtures (M0-M20) + "Bagimu Negeri" (appended M21-M30).
+// Mirrors sample/demo-score-sample.json — keep both in sync when editing either.
 //
-// Deliberate test fixtures (M6 measure validation):
-//   - Soprano M15 is UNDER-FULL (3 beats in 4/4)  → orange flag, Soprano only
-//   - Alto    M16 is OVER-FULL  (5 beats in 4/4)  → orange flag, Alto only
-//   - M17 changes meter to 3/4 (valid 3-beat content, must NOT flag);
-//     M18 reverts to 4/4
+// Deliberate invalid-measure fixtures:
+//   - Soprano M15 is under-full (3 beats in 4/4) → orange flag, Soprano only
+//   - Alto    M16 is over-full  (5 beats in 4/4) → orange flag, Alto only
+//   - M17 changes meter to 3/4 (valid, must NOT flag); M18 reverts to 4/4
 // ─────────────────────────────────────────────────────────────────────────────
 
 type Pos = "start" | "middle" | "end"
@@ -213,7 +211,7 @@ const sopranoMeasures: Measure[] = [
     n("s14-2", 5, "half", { tuplet: t32("end") }),
   ]),
 
-  // M15 — DELIBERATELY UNDER-FULL (3 of 4 beats) — must be orange-flagged for Soprano only
+  // M15 — under-full on purpose (3/4 beats), triggers the invalid-measure flag
   measure(15, [
     r("nmqnkao711", "quarter"),
     r("nmqnkao712", "quarter"),
@@ -524,7 +522,7 @@ const altoMeasures: Measure[] = [
     r("nmqnkao718", "quarter"),
   ]),
 
-  // M16 — DELIBERATELY OVER-FULL (5 of 4 beats) — must be orange-flagged for Alto only
+  // M16 — over-full on purpose (5/4 beats), triggers the invalid-measure flag
   measure(16, [
     r("nmqnkaolyd", "quarter"),
     r("nmqnkaolye", "quarter"),

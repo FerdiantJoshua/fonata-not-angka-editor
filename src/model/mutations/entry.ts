@@ -293,20 +293,11 @@ export function insertRestAtCursor(
   return placeSequence(score, cursor, insertSeq)
 }
 
-// ── replaceDurationAtCursor (select-mode duration re-place, §3.4.1/§7.1) ──────────
-// Shift+1–6 in select mode: re-places the cursor note/rest at a new duration using the
-// same tick-consume/rest-fill resolution as insert (D2), but seeded from the existing
-// slot's own identity (degree/octave/accidental/articulations/tied survive; a rest stays
-// a rest) instead of the toolbar's entry defaults. The cursor is never advanced — only
-// clamped if the measure's note count shrank underneath it.
+// ── replaceDurationAtCursor (select-mode duration re-place) ────────────────────
+// Re-places at a new duration via insert's tick-consume/rest-fill, seeded from the existing slot's
+// identity. Cursor never advances, only clamps if the note count shrank.
 
-// Build the duration re-place insertion sequence, seeded from the existing note's own
-// pitch/rest identity. Mirrors insertNoteAtCursor/insertRestAtCursor's whole/half
-// quarter-plus-dots expansion, but keeps the existing note's tied/articulations state
-// (a fresh insert always starts plain; a re-place should not clobber it). The FIRST note
-// of the returned sequence keeps the existing note's own `id` (not regenerated) — this is
-// an in-place edit, and lyrics/annotations/slurs are keyed by noteId, so keeping the id
-// keeps them attached to the slot instead of orphaning them.
+// First note keeps the existing id (not regenerated) so lyrics/annotations/slurs stay attached.
 function buildReplaceSeq(existing: Note, duration: Duration): Note[] {
   const voice = existing.voice
   let seq: Note[]
@@ -376,11 +367,7 @@ interface ConsumeEntry {
   ticks: number
 }
 
-// Phase 1: walk forward from the cursor collecting consumable notes until insertTicks
-// is covered, auto-appending a fresh measure to EVERY part when the score runs out.
-// Mutates the copy-on-write parts (auto-append + final-barline handoff on the previous
-// last measure) via partForWrite. The loop always terminates: insertTicks is finite and
-// each auto-append iteration adds one more measure's worth of capacity.
+// Phase 1: walk forward consuming notes until insertTicks is covered, auto-appending measures when the score runs out.
 function buildConsumeChain(
   newParts: Score["parts"],
   partForWrite: (i: number) => Score["parts"][number],
@@ -441,11 +428,7 @@ function trimChain(consumeChain: ConsumeEntry[], insertTicks: number): number {
   return consumeEnd
 }
 
-// Phase 3: splice insertSeq into the consumed measures. Each measure receives the
-// insertSeq notes whose ticks fit within its consumed budget, plus a remainder-rest
-// fill for leftover ticks. Because insertSeq notes are quarter-or-shorter and
-// measures are quarter-aligned, note boundaries always align with measure boundaries.
-// Mutates newParts in place.
+// Phase 3: splice insertSeq into the consumed measures, rest-filling leftover ticks. Mutates newParts in place.
 function distributeSequence(
   newParts: Score["parts"],
   partIdx: number,
@@ -518,14 +501,8 @@ function distributeSequence(
   return { newCursorMeasureIdx, newCursorNoteIdx, seqNoteMeasureIdx }
 }
 
-// Phase 4: validate the distribution. Returns a warning (and the caller rejects,
-// returning the original unmutated score) when:
-//   • a "dot" note (sustain continuation, not an independent pitch) would land in a
-//     different measure than its head note — a dot is meaningless without its head; or
-//   • a tuplet group would be split across a measure boundary — the entry engine can
-//     only place a tuplet group atomically.
-// Regular note/dot entry never crosses a measure boundary with these shapes, so both
-// checks only bite multi-measure paste content.
+// Phase 4: rejects (caller returns the original score) a dot split from its head note, or a tuplet
+// group split across measures — only reachable via multi-measure paste, never regular entry.
 function validateDotAndTupletPlacement(
   insertSeq: Note[],
   seqNoteMeasureIdx: Map<string, number>,
@@ -559,10 +536,8 @@ function validateDotAndTupletPlacement(
   return null
 }
 
-// Core placement engine — handles the §3.4.1 Replace-with-Remainder-Fill model.
-// insertSeq must use only quarter-or-shorter durations (whole/half already expanded).
-// Any note type at cursor position and beyond is consumable (not just rests).
-// insertSeq is distributed across measures when the sequence overflows the current measure.
+// Core placement engine (Replace-with-Remainder-Fill). insertSeq must be quarter-or-shorter
+// (whole/half already expanded); any note type at/after cursor is consumable, not just rests.
 export function placeSequence(
   score: Score,
   cursor: CursorPosition,
@@ -570,11 +545,8 @@ export function placeSequence(
 ): InsertResult {
   const insertTicks = insertSeq.reduce((sum, n) => sum + noteTicks(n), 0)
 
-  // Copy-on-write: start from a shallow parts-array copy and clone a part (with a
-  // copied measures array) only when it is actually written. Untouched parts and
-  // measures keep reference identity, so renderer memos and zundo snapshots see
-  // minimal churn. Measure objects themselves are replaced (never mutated) at their
-  // write sites in distributeSequence / buildConsumeChain.
+  // Copy-on-write: clone a part only when actually written, so untouched parts/measures keep
+  // reference identity (renderer memos, zundo snapshots see minimal churn).
   const newParts = score.parts.slice()
   const clonedParts = new Set<number>()
   const partForWrite = (i: number): Score["parts"][number] => {
@@ -602,8 +574,7 @@ export function placeSequence(
 
   const consumeEnd = trimChain(consumeChain, insertTicks)
 
-  // Capture the original target-side note IDs about to be replaced, before any splicing —
-  // paste uses this to detach stale slur/annotation/lyric references (see InsertResult).
+  // Captured before splicing — paste uses this to detach stale slur/annotation/lyric references.
   const consumedNoteIds: string[] = []
   for (let i = 0; i < consumeEnd; i++) {
     const { measureIdx, noteIdx } = consumeChain[i]
@@ -616,9 +587,7 @@ export function placeSequence(
   const warning = validateDotAndTupletPlacement(insertSeq, seqNoteMeasureIdx)
   if (warning) return { score, newCursor: cursor, warning }
 
-  // Repair Measure.index only where it actually diverges from the array position
-  // (placeSequence never reorders measures; auto-appended ones are created with the
-  // right index already). Identity-preserving so untouched measures stay shared.
+  // Only repair Measure.index where it diverges, to keep untouched measures shared.
   for (let pi = 0; pi < newParts.length; pi++) {
     if (newParts[pi].measures.some((m, i) => m.index !== i)) {
       const part = partForWrite(pi)

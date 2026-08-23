@@ -85,17 +85,11 @@ function renderGroup(
   // Reference y: top of the highest note in the group
   const groupTopY = Math.min(...group.map((n) => n.topY))
 
-  // Anchor every member (even ones with overlineCount 0, e.g. a quarter-duration tuplet
-  // member sitting alongside subdivided ones) to the level-1 y, so articulations/brackets
-  // stay aligned across the whole group regardless of which members actually get a line.
+  // Anchor every member to the level-1 y so articulations/brackets stay aligned even for overlineCount:0 members.
   const l1y = levelY(groupTopY, 1, maxLevel)
   for (const note of group) articulationAnchors.set(note.noteId, l1y)
 
-  // All levels (including the primary, level 1) draw only over contiguous sub-spans of
-  // members whose own overlineCount reaches that level — never the whole group
-  // unconditionally. A tuplet group unconditionally includes every member (even
-  // overlineCount:0 ones, like a plain quarter-duration member) so the bracket spans the
-  // full group, but those members must not receive a beam/overline of their own.
+  // Each level draws only over contiguous sub-spans whose members reach that level, not the whole group.
   for (let level = 1; level <= maxLevel; level++) {
     const ly = levelY(groupTopY, level, maxLevel)
     let spanStart: OverlineNoteInfo | null = null

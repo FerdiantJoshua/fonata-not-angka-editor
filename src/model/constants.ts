@@ -14,8 +14,7 @@ export const DEFAULT_DISPLAY_SETTINGS: ScoreDisplaySettings = {
   margins: { top: 15, right: 15, bottom: 15, left: 15 },
 }
 
-// Overline count per duration. Used by both note renderer and overline renderer.
-// Dot notes (type:"dot") use this same mapping — their overline count = OVERLINE_COUNT[dot.duration].
+// Overline count per duration. Dot notes use this same mapping, keyed by their own duration.
 export const OVERLINE_COUNT: Record<Duration, number> = {
   whole: 0,
   half: 0,

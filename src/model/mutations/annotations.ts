@@ -1,10 +1,8 @@
 import type { Score, Annotation, AnnotationType, KeyChange } from "../types"
 import { makeId } from "../accessors/id"
 
-// ── Annotation mutations (M5) ───────────────────────────────────────────────────
-// All pure: return a new Score, never mutate in place. Annotations live in
-// score.annotations and are anchored by { partId, measureIndex, noteId }. The
-// `keyChange` type does NOT exist — key changes are written via setMeasureKeyChange.
+// ── Annotation mutations ─────────────────────────────────────────────────────
+// Anchored by { partId, measureIndex, noteId }. No `keyChange` type — those go via setMeasureKeyChange.
 
 export interface CreateAnnotationOptions {
   partId: string | null
@@ -80,9 +78,7 @@ export function deleteAnnotation(score: Score, id: string): { score: Score } {
   return { score: { ...score, annotations: score.annotations.filter((a) => a.id !== id) } }
 }
 
-// Re-anchors an existing annotation to a new slot/band — the mutation behind mouse
-// drag-to-reposition (M7.5 §3.11): horizontal = slot (noteId/measureIndex), vertical =
-// band (partId null for system, else that part). One undo step, applied on drop only.
+// Horizontal = slot (noteId/measureIndex), vertical = band (partId null for system, else that part).
 export function reanchorAnnotation(
   score: Score,
   id: string,
@@ -121,9 +117,7 @@ export function findAnnotationAtSlot(
   return undefined;
 }
 
-// Write or clear Measure.keyChange at a measure index across every part (measures are
-// mirrored across parts). Never touches score.annotations or Score.tonicMode — the
-// change's tonic mode is localized to the KeyChange object itself (see effectiveTonicMode).
+// Never touches Score.tonicMode — the tonic mode is localized to the KeyChange object (see effectiveTonicMode).
 export function setMeasureKeyChange(
   score: Score,
   measureIndex: number,
@@ -140,10 +134,7 @@ export function setMeasureKeyChange(
   }
 }
 
-// Write or clear Measure.timeSignatureChange at a measure index across every part (measures
-// are mirrored across parts) — sibling to setMeasureKeyChange. Never touches notes or
-// annotations: existing content in a re-metered measure may fall out of sync with the new
-// meter, but per M6 behavior it only flags (computeInvalidMeasures), never blocks (design D8).
+// Never touches notes — content that falls out of sync with the new meter is only flagged, never blocked.
 export function setMeasureTimeSignatureChange(
   score: Score,
   measureIndex: number,

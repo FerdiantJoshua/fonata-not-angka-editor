@@ -59,7 +59,7 @@ function annotationAt(measureIndex: number, patch: Partial<Annotation> = {}): An
   }
 }
 
-// ── deleteMeasureAtCursor bookkeeping (spec: Measure-level mutations) ─────────
+// ── deleteMeasureAtCursor bookkeeping ────────────────────────────────────────
 
 describe("deleteMeasureAtCursor bookkeeping", () => {
   it("shifts later annotation anchors down by one", () => {
@@ -131,7 +131,7 @@ describe("deleteMeasureAtCursor bookkeeping", () => {
   })
 })
 
-// ── placeSequence structural sharing (copy-on-write clone) ───────────────────
+// ── placeSequence structural sharing ─────────────────────────────────────────
 
 describe("placeSequence structural sharing", () => {
   it("keeps untouched parts and measures reference-identical after note entry", () => {
@@ -152,7 +152,7 @@ describe("placeSequence structural sharing", () => {
   })
 })
 
-// ── Block-aware line break (task 6.3, design D6) ─────────────────────────────
+// ── Block-aware line break ────────────────────────────────────────────────────
 
 describe("toggleLineBreakAfterMeasure — collapsed-block awareness", () => {
   // 6 measures, all rest-only, collapse measures 2-4 (0-based) into one block of 3.

@@ -7,7 +7,7 @@ import type { EditorState } from "@/src/store/useEditorStore"
 const SLUR_STROKE_COLOR = "#1a1a1a"
 const SLUR_SELECTED_COLOR = "rgba(59, 130, 246, 0.9)"
 const SLUR_STROKE_WIDTH = 0.75
-const SLUR_HIT_CORRIDOR_WIDTH = 6  // px — invisible widened stroke for a forgiving click target (M7.5)
+const SLUR_HIT_CORRIDOR_WIDTH = 6  // px — invisible widened stroke for a forgiving click target
 const ARC_HEIGHT_MIN = 6    // px minimum arc height
 const ARC_HEIGHT_MAX = 20   // px maximum arc height
 const ARC_HEIGHT_SCALE = 0.08  // scales linearly with horizontal span
@@ -18,9 +18,7 @@ function arcHeight(span: number): number {
   return Math.min(ARC_HEIGHT_MAX, Math.max(ARC_HEIGHT_MIN, span * ARC_HEIGHT_SCALE))
 }
 
-// Y coordinate where the slur arc endpoint sits — just above the topmost overline.
-// For notes with no overlines, just above the numeral cap.
-// Articulations live further up but are rendered below slurs in DOM order (Pass 3b < Pass 8).
+// Just above the topmost overline, or above the numeral cap if there are none.
 function noteSlurAnchorY(noteLayout: NoteLayout): number {
   const overlineTopY = noteLayout.overlineCount > 0
     ? noteLayout.topY - OVERLINE_BOTTOM_GAP - noteLayout.overlineCount * (OVERLINE_STROKE_WIDTH + OVERLINE_INTER_GAP)
@@ -59,8 +57,7 @@ function resolveNote(
   return null
 }
 
-// Renders one visible arc `<path>` plus an invisible widened hit-corridor `<path>`
-// sharing the same `d`, both carrying the slur's `data-hit` value (M7.5 §4.5 / D1).
+// Renders a visible arc plus an invisible widened hit-corridor sharing the same `d`.
 function renderArcWithHitCorridor(key: string, d: string, slurId: string, selected: boolean): React.ReactElement[] {
   const hitValue = slurHitValue(slurId)
   return [
@@ -104,8 +101,7 @@ export function renderSlurs(
     const selected = editorState?.selectedSlurId === slur.id
 
     if (startRow.rowIndex === endRow.rowIndex) {
-      // Same row: single arc. Use the higher (smaller Y) of the two anchor points
-      // so the arc clears both notes' overlines.
+      // Use the higher (smaller Y) of the two anchor points so the arc clears both notes' overlines.
       const baselineY = Math.min(noteSlurAnchorY(startNl), noteSlurAnchorY(endNl))
       const d = buildArcPath(startNl.x, endNl.x, baselineY, Math.abs(endNl.x - startNl.x))
       elements.push(...renderArcWithHitCorridor(`slur-${slur.id}`, d, slur.id, selected))
@@ -130,8 +126,6 @@ function renderSplitSlur(
   const elements: React.ReactElement[] = []
 
   // Start-row: arc rises from the note, exits at the row right edge going upward.
-  // Control point at (rowRightEdge, startAnchorY) makes the arc start horizontal and
-  // curve smoothly up to the exit point at (rowRightEdge, startAnchorY - SLUR_RISE).
   const startAnchorY = noteSlurAnchorY(startNl)
   const lastStartMeasure = startRow.measures[startRow.measures.length - 1]
   const rowRightEdge = lastStartMeasure ? lastStartMeasure.x + lastStartMeasure.width : startNl.x
@@ -152,8 +146,7 @@ function renderSplitSlur(
     selected,
   ))
 
-  // Interior rows (3+ row spans): shallow dome arc near the overline level of that row.
-  // Use 30% from partTop toward partBaseline — avoids sticking to the very top of above-space.
+  // Interior rows (3+ row spans): shallow dome arc 30% from partTop toward partBaseline.
   for (let ri = startRow.rowIndex + 1; ri < endRow.rowIndex; ri++) {
     const interiorRow = plan.rows[ri]
     if (!interiorRow) continue

@@ -42,11 +42,7 @@ function displayText(annotation: Annotation): string {
   return annotation.value
 }
 
-// Pass 10 — annotation renderer (M5).
-// Draws dynamic / text / modulationCue / tempoChange annotations in the system band
-// (partId:null) or per-part bands, anchored at the note's x. keyChange is NOT handled
-// here — it is rendered by renderKeyChangeLabels from Measure.keyChange. Also draws the
-// selection highlight and the transient annotation-mode cursor (reserves no space).
+// keyChange is not handled here — renderKeyChangeLabels draws it from Measure.keyChange.
 export function renderAnnotations(
   plan: LayoutPlan,
   score: Score,
@@ -95,15 +91,10 @@ export function renderAnnotations(
 
   const inAnnotationMode = editorState.mode === "annotation"
 
-  // Types this pass is responsible for. keyChange is NOT one of them — it is drawn by
-  // renderKeyChangeLabels from Measure.keyChange. This guard also defends against stale
-  // persisted data that may still contain a legacy "keyChange" annotation.
+  // Also guards against stale persisted data that may still contain a legacy "keyChange" annotation.
   const RENDERABLE = new Set(["dynamic", "text", "modulationCue", "tempoChange"])
 
-  // Precompute vertical stack index and group size for co-located annotations
-  // (same partId + measureIndex + noteId). Annotations stack bottom-up: the first
-  // annotation in score.annotations sits closest to the notes; subsequent ones
-  // appear above it, away from the notes.
+  // Stack index/size for co-located annotations; stacks bottom-up (first in score.annotations closest to the notes).
   const stackIndexMap = new Map<string, number>()
   const groupSizeMap = new Map<string, number>()
   {
@@ -125,10 +116,8 @@ export function renderAnnotations(
   // Layout reserves band height with the same step (computeAnnotationBandMetrics).
   const STACK_STEP = fontSize + ANNOTATION_STACK_STEP_EXTRA
 
-  // Row-wide max depth per (rowIndex, partId or system): the layout allocates band height based on
-  // the deepest co-located stack in the row. Single annotations must anchor to the BOTTOM
-  // of this full band (not the top), so the stacking formula needs the row-wide max depth,
-  // not just the local group size.
+  // Row-wide max depth per (rowIndex, partId/system): a single annotation must still anchor to the
+  // bottom of the full band, so stacking needs the row-wide max depth, not just the local group size.
   const rowPartMaxDepthMap = new Map<string, number>()
   for (const a of score.annotations) {
     if (!RENDERABLE.has(a.type) || a.partId === null) continue
@@ -186,8 +175,7 @@ export function renderAnnotations(
       )
     }
 
-    // Invisible bounding hit target behind the glyph ink, so a click anywhere on/around
-    // the glyph (not just on painted strokes) resolves to this annotation (M7.5-fix §5.2).
+    // Bounding hit target behind the glyph ink so a near-miss click still resolves to this annotation.
     const hitW = measureText(text, fontSize, bold)
     elements.push(
       <rect

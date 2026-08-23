@@ -1,6 +1,6 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.24  
+**Version:** 0.25  
 **Status:** Draft — under review  
 **Last updated:** 2026-07-19
 
@@ -171,7 +171,7 @@ A band reserves vertical space only when it actually contains an annotation in t
 **Lyrics in multi-voice Mode A:**  
 Each part's verses render in a **per-part lyric band** directly beneath that part's own notes, pushing the next part down (see §4.2). When two voices sing the same text (common in SATB choral — S with A, T with B), the user simply enters the lyrics under whichever part they prefer as the carrier (e.g. only under Alto for S+A, only under Bass for T+B) and leaves the other part's verses empty. This reproduces the reference score convention without any dedicated shared-lyrics mechanism.
 
-> **Design note (M6):** an earlier draft reserved a `sharedLyricsWith` model field (S→A, T→B lyric sharing) and a `displaySettings` hook for grouping all parts' lyrics under the bottom-most part. Both were **removed** in M6: manual carrier placement achieves the same printed result with none of the model or renderer complexity.
+> A dedicated `sharedLyricsWith` field was considered and removed — see `decision-history.md` (M6) for why.
 
 #### Mode B — Two voices per row (v2)
 
@@ -327,7 +327,7 @@ Tuplet input is **selection-first**, but the selection is deliberately unconstra
 | `Alt+6` | 6 | 4 | Sextuplet: 6 notes in the space of 4 |
 | `Alt+7` | 7 | 4 | Septuplet: 7 notes in the space of 4 (`normal=6` for a 3-beat span is deferred — only `normal=4` is implemented in v1) |
 
-> **Binding note (M7.5-fix):** the original design called for `Ctrl+2`–`Ctrl+7`. `Ctrl`+digit is a Chrome/Edge browser-chrome tab-switching accelerator (`Ctrl+1`–`Ctrl+8` jump to the Nth tab, `Ctrl+9` to the last) handled at the browser-chrome level, below page JavaScript — `preventDefault()` on the page's `keydown` handler cannot intercept it. `Alt+2`–`Alt+7` is used instead, per the table above. `Alt+<digit>` is not otherwise reserved in Chrome/Edge/Firefox on Windows or Linux; on macOS, `Alt`(Option)+digit can produce alternate characters on some keyboard layouts, a known minor risk accepted for v1 (same category of risk already accepted for `Ctrl+Alt+<letter>` mode entry, §3.11).
+> **Binding note:** `Ctrl+2`–`Ctrl+7` was tried first and rejected — `Ctrl`+digit is a Chrome/Edge tab-switching accelerator that page JS can't intercept. `Alt+2`–`Alt+7` is used instead; full rationale and accepted risk (macOS Option+digit) in `decision-history.md`.
 
 The `tuplet.type` enum (`"triplet"`, `"quintuplet"`, etc.) is removed from the data model. Tuplets are identified solely by `ratio: { actual, normal }` and `position`. The bracket numeral displayed above the group is `ratio.actual`.
 
@@ -416,7 +416,7 @@ The toolbar is always visible below the top bar and provides mouse-accessible eq
 - **Select mode:** every button reflects and edits the note/rest under the cursor, applied immediately (identical to the §3.4.2 shortcuts). All buttons are enabled iff a note or rest is under the cursor. Duration buttons are additionally disabled when the cursor is on a `type:"dot"` slot (a dot has no independent duration); accidental/octave/tie/articulation buttons are disabled on rests and dots (pitch-only — meaningless without a pitch).
 - **Input mode:** duration buttons keep reflecting/setting `editorState.activeDuration` — deferred until the next insert, unchanged from pre-v24 behavior. Every other button (octave/accidental/articulation/tie) applies to the cursor note **immediately**, exactly like its keyboard shortcut already does in input mode (e.g. `Ctrl+↑`/`Ctrl+↓` has always shifted the cursor note's own octave directly, never a pre-armed entry value) — v24 just makes the toolbar match.
 
-**No pre-armed accidental/articulation entry state** (v24, see §7.1): earlier versions of this spec described toolbar accidental/articulation buttons as setting `editorState.activeAccidental`/`activeArticulations`, pre-arming the *next* inserted note. That entry state is removed entirely — accidentals and articulations always apply to an existing note, never to a future insert. `editorState.activeOctaveShift` is unaffected by this removal and stays as pitch-entry ergonomics for input mode (consecutive same-octave entries) — it is distinct from the toolbar's octave buttons, which (per the mode split above) always act on the cursor note directly in both modes.
+**No pre-armed accidental/articulation entry state** (v24, see §7.1): accidentals and articulations always apply to an existing note, never pre-arm a future insert. `editorState.activeOctaveShift` is unaffected — it stays as pitch-entry ergonomics for input mode (consecutive same-octave entries), distinct from the toolbar's octave buttons, which always act on the cursor note directly in both modes. Rationale for the removal: `decision-history.md`.
 
 #### Duration mode strip (always visible)
 
@@ -1288,63 +1288,28 @@ Pressing `?` opens a modal overlay with all shortcuts organized by category.
 
 ## 7. Open Questions
 
-### 7.1 Sharp shortcut conflict (resolved)
-`Shift+S` = sharp, `Shift+F` = flat. `Alt+3` = triplet, `Alt+5` = quintuplet (rebound from the originally-proposed `Ctrl+3`/`Ctrl+5` — see §3.5's binding note). **No conflict.** ✅
+All resolved. This section is now a decision log — the outcome of each question, one line each. Full rationale (why, alternatives considered, risks accepted) is in `decision-history.md` § Spec-level resolved decisions.
 
-### 7.2 PDF rendering approach (resolved)
-v1: Browser Print API + print CSS. Architecture keeps the SVG renderer decoupled so a PDF library can be added in v2 without restructuring. ✅
-
-### 7.3 Font choice (resolved)
-Start with **EB Garamond** (Google Fonts, open-source) as default. Cambria Math as system font fallback. Font exposed as CSS variable for easy swapping. ✅
-
-### 7.4 MusicXML round-trip (resolved)
-All core music data maps to standard MusicXML 4.0. Custom extension namespace needed only for: voice label names and layout mode (A/B). ✅
-
-### 7.5 `.notangka` format versioning ✅
-**Resolved.** Version string: `"MAJOR.MINOR"`, initial version `"1.0"`. Migration module interface defined in §3.18. Detailed per-version migration guides are not required now — the interface contract is sufficient to implement before M1.
-
-### 7.6 Overline rendering for mixed durations ✅
-**Resolved.** A dedicated overline/beam-grouping algorithm spec will be written as a subtask of M1, before the renderer is implemented. The algorithm must cover: primary overline per beat group, partial secondary overlines for shorter notes, three-overline stacking for 32nd notes, and interaction with tuplet brackets.
-
-### 7.7 Collapsed multi-rest MusicXML ✅
-**Resolved.** Export individual rest-filled measures. Safer for import compatibility with MuseScore and other tools.
-
-### 7.8 Staccato key conflict ✅
-**Resolved.** `Shift+D` is safe. Shift-based shortcuts do not conflict with OS or browser shortcuts. Only `Ctrl`/`Alt` combinations need checking; those are used sparingly in this spec.
-
-### 7.9 Framework: Vite vs Next.js ✅
-**Resolved.** Migrate to Vite. The UI prototype scaffold (Next.js 16.2) was used to generate the baseline UI, but Vite is the correct choice for a pure client-side app: smaller bundle, no SSR concepts leaking into editor code, aligns with spec §4.1 from the start. Migration cost is low at this stage.
-
-### 7.10 Data model: articulation representation ✅
-**Resolved.** Use `articulations: ("accent" | "staccato" | "fermata")[]` (extensible array). Spec §4.3 `Note` updated accordingly. The three separate boolean fields are removed.
-
-### 7.11 Data model: slur storage location ✅
-**Resolved.** Canonical model: `Score.slurs: Slur[]`. The UI prototype's per-Note slur flags (`slurStart`, `slurEnd`, `slurPosition`) are acceptable for demo purposes only and must not be carried forward to M3 implementation.
-
-### 7.12 Data model: dynamics and text annotation storage ✅
-**Resolved.** Canonical model: `Score.annotations: Annotation[]`. Annotations are not stored on `Note`. This supports mid-measure placement and span-based annotations correctly.
-
-### 7.13 Data model: line break storage location ✅
-**Resolved.** Canonical model: `Score.lineBreaks: number[]` (sorted array of measure indices with forced breaks) as specified in §4.3. The per-`Measure` `lineBreakAfter` flag in the prototype is not carried forward.
-
-### 7.14 DisplaySettings: where to store ✅
-**Resolved.** Split:
-- **Per-score** (in `Score.displaySettings: ScoreDisplaySettings`): font size, line spacing, voice row height, voice label width, margins. Persisted in `.notangka`. Affects print/PDF output. Defined in §4.3.
-- **Per-user view** (`UserViewState` in localStorage): zoom only. Not part of the file.
-
-### 7.15 Duration shortcut scheme ✅
-**Resolved.** Switched to sequential scheme: `Shift+1`–`Shift+6` map to whole through 32nd (see §3.4). The old denominator-based mapping is dropped. All six shortcuts are safe — `Shift+1`–`Shift+6` produce `!@#$%^` on standard layouts, none of which conflict with browser or OS shortcuts. Sharp/flat remain on `Shift+S` / `Shift+F`.
-
-### 7.16 Half/whole rest expansion ✅
-**Resolved.** Half/whole rest input (`Shift+1` or `Shift+2` followed by `0`) expands to a sequence of quarter rests — half rest = `[rest quarter, rest quarter]` (renders as `0 0`), whole rest = `[rest quarter, rest quarter, rest quarter, rest quarter]` (renders as `0 0 0 0`). The dot-after-rest validation rule is preserved; rests never have dots in this data model. See §3.4 for the keystroke spec.
-
-### 7.17 MusicXML round-trip ✅
-**Resolved.** Two-part rule:
-- **Tuplet members** preserve `Note.duration` verbatim across import and export. `duration: "half"` and `duration: "whole"` are valid on tuplet notes (`Note.tuplet !== null`) and round-trip exactly. This carve-out keeps tuplets like a half-note triplet representable.
-- **Non-tuplet runs** use the **single-dot-max collapse** rule on export: emit `<note>` with at most one `<dot/>`; anything that would require two or more `<dot/>` (e.g., a double-dotted note) is emitted as a **tied chain** instead. Import expands MusicXML's larger-than-quarter notes and dotted notes into the data model's quarter-plus-dots representation. Rests never carry dots in the data model — they expand into sequences of quarter rests. See §4.4.1 for the full rule tables and examples.
-
-### 7.18 Pre-armed accidental/articulation entry state (resolved, select-mode-editing-and-layout-fixes v24) ✅
-**Resolved: removed.** `EditorState.activeAccidental` and `activeArticulations` — a pre-armed state that the toolbar wrote and every subsequent insert consumed — are gone. Two sources of truth existed on the same toolbar buttons before this change: the toolbar wrote `editorState.activeAccidental`/`activeArticulations` for the *next* insert, while the equivalent keyboard shortcuts (`Shift+S`/`Shift+F`/`N`, `Shift+A`/`D`/`E`) always mutated the *cursor note directly* — a hidden-mode UX gap where the toolbar and its own listed keyboard shortcut didn't do the same thing. Removed in favor of a single "enter plain, then modify" convention (matching mainstream notation editors: MuseScore, Sibelius): `insertNoteAtCursor` always inserts `accidental: null, articulations: []`; accidental/articulation gestures — keyboard, toolbar, or the properties panel — always apply to an existing note (§3.4.2, §3.9). `EditorState.activeOctaveShift` is unaffected and stays: octave is pitch-entry ergonomics for consecutive same-octave entries during input-mode typing, a genuinely different concern from a per-note accidental/articulation exception.
+| # | Question | Resolution |
+|---|---|---|
+| 7.1 | Sharp/accidental + tuplet shortcut conflicts | `Shift+S`/`Shift+F` for sharp/flat; `Alt+2`–`Alt+7` for tuplets (rebound from `Ctrl+2`–`Ctrl+7`, §3.5). No conflicts. |
+| 7.2 | PDF rendering approach | Browser Print API + print CSS for v1; SVG renderer kept decoupled for a v2 PDF-library upgrade. |
+| 7.3 | Font choice | EB Garamond (Google Fonts) default; Cambria Math system fallback; exposed as a CSS variable. |
+| 7.4 | MusicXML round-trip scope | Standard MusicXML 4.0 for all music data. Custom extension only for voice label names + layout mode (A/B). |
+| 7.5 | `.notangka` format versioning | `"MAJOR.MINOR"` string, initial `"1.0"`. Migration module interface in §3.18. |
+| 7.6 | Overline rendering for mixed durations | Dedicated beam-grouping algorithm spec written as an M1 subtask before the renderer was implemented. |
+| 7.7 | Collapsed multi-rest MusicXML | Export individual rest-filled measures (safer import compatibility than `<measure-rest/>` alone). |
+| 7.8 | Staccato key conflict | `Shift+D` is safe — no OS/browser conflict. |
+| 7.9 | Framework: Vite vs Next.js | Migrated to Vite — smaller bundle, no SSR leakage into editor code, low migration cost at that stage. |
+| 7.10 | Articulation representation | `articulations: ("accent"\|"staccato"\|"fermata")[]`, extensible array — not three booleans. |
+| 7.11 | Slur storage location | `Score.slurs: Slur[]` — not per-note slur flags (prototype's `slurStart`/`slurEnd` were demo-only). |
+| 7.12 | Dynamics/text annotation storage | `Score.annotations: Annotation[]` — not stored on `Note`, so mid-measure/span placement works. |
+| 7.13 | Line break storage location | `Score.lineBreaks: number[]` — not a per-measure `lineBreakAfter` flag. |
+| 7.14 | DisplaySettings: where to store | Per-score (`Score.displaySettings`, persisted, affects print) vs. per-user (`UserViewState.zoom`, localStorage only). |
+| 7.15 | Duration shortcut scheme | Sequential `Shift+1`–`Shift+6` (whole→32nd), replacing the old denominator-based mapping. |
+| 7.16 | Half/whole rest expansion | Expands to quarter-rest sequences (`0 0`, `0 0 0 0`) — rests never carry dots. |
+| 7.17 | MusicXML round-trip: dots/tuplets | Single-dot-max collapse on export (2+ dots → tied chain instead); tuplet members preserve `half`/`whole` verbatim. Full rule tables in §4.4.1. |
+| 7.18 | Pre-armed accidental/articulation entry state (v24) | Removed. Accidentals/articulations always apply to an existing note, never pre-arm a future insert (§3.4.2, §3.9). |
 
 ---
 
@@ -1387,4 +1352,4 @@ All core music data maps to standard MusicXML 4.0. Custom extension namespace ne
 
 ---
 
-*— End of Specification v0.24 —*
+*— End of Specification v0.25 —*

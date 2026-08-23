@@ -7,12 +7,8 @@ import { groupHeadAndSize } from "./navigation"
 import type { MutationResult } from "./entry"
 import type { CursorPosition, EditorState } from "../../store/useEditorStore"
 
-// ── Measure-level operations: insert / delete / duplicate / line breaks /
-//    multi-rest collapse (M2b + M7) ───────────────────────────────────────────
+// ── Measure-level operations: insert / delete / duplicate / line breaks / multi-rest collapse ──
 
-// Shared index-shift bookkeeping for inserting a measure at `insertAt`: bumps every
-// Score.lineBreaks entry and Annotation.measureIndex anchor at or after insertAt by one.
-// Measure.index itself is re-indexed separately by each caller (it maps 1:1 to array position).
 // Shared by insertMeasureAfterCursor and duplicateMeasure so their bookkeeping never diverges.
 function shiftMeasureIndicesForInsert(
   score: Score,
@@ -59,10 +55,7 @@ export function insertMeasureAfterCursor(score: Score, cursor: CursorPosition): 
 
 // ── deleteMeasureAtCursor ────────────────────────────────────────────────────
 
-// Symmetric counterpart of shiftMeasureIndicesForInsert: entries pointing past the
-// deleted measure shift down by one; entries pointing AT it are dropped (the anchor
-// measure no longer exists — note-anchored annotations there reference deleted notes
-// anyway, and a forced break at the deleted measure has no measure left to break before).
+// Symmetric to shiftMeasureIndicesForInsert: entries past the deleted measure shift down; entries AT it are dropped.
 function shiftMeasureIndicesForDelete(
   score: Score,
   deletedIndex: number,
@@ -82,8 +75,7 @@ export function deleteMeasureAtCursor(score: Score, cursor: CursorPosition): Mut
   const totalMeasures = score.parts[0]?.measures.length ?? 0
   if (totalMeasures <= 1) return { score, newCursor: cursor }  // can't delete last measure
 
-  // Note IDs living in the deleted measure column (every part) — their slur/annotation/
-  // lyric references must not survive as orphans.
+  // Their slur/annotation/lyric references must not survive as orphans.
   const deletedNoteIds: string[] = []
   for (const p of score.parts) {
     const m = p.measures[measureIndex]
@@ -108,8 +100,6 @@ export function deleteMeasureAtCursor(score: Score, cursor: CursorPosition): Mut
   const measure = part?.measures[newMeasureIdx]
   const noteIndex = Math.min(cursor.noteIndex, (measure?.notes.length ?? 1) - 1)
 
-  // Index bookkeeping (lineBreaks + annotation anchors), then orphan-reference
-  // detachment — see the score-mutations spec's "Measure-level mutations" requirement.
   const shifted = shiftMeasureIndicesForDelete(score, measureIndex)
   const deletedIdSet = new Set(deletedNoteIds)
   const nextScore: Score = {
@@ -147,9 +137,8 @@ export function measureHasNonRest(score: Score, partId: string, measureIndex: nu
   return measure.notes.some((n) => n.type === "note" || n.type === "dot")
 }
 
-// ── Duplicate measure (M7) ───────────────────────────────────────────────────
-// Column-wise: clones measureIndex across every part into insertAt = measureIndex + 1.
-// keyChange/timeSignatureChange are point events and are deliberately NOT copied.
+// ── Duplicate measure ────────────────────────────────────────────────────────
+// Column-wise clone into insertAt = measureIndex + 1. keyChange/timeSignatureChange are point events, not copied.
 
 export function duplicateMeasure(score: Score, measureIndex: number): MutationResult {
   const insertAt = measureIndex + 1
@@ -245,13 +234,10 @@ export function duplicateMeasure(score: Score, measureIndex: number): MutationRe
   }
 }
 
-// ── Manual line break (M7 / M7.5-fix "after bar N" UI mapping, design D4) ────────
-// Storage semantics are unchanged: an index in Score.lineBreaks means "this measure
-// starts a new row." toggleLineBreak is the raw primitive over that stored index — the
-// `↵` marker's own data-hit carries the stored index directly, so marker click/remove
-// keeps calling this unchanged. The UI reads "break after bar N," so every OTHER toggle
-// surface (Ctrl+Shift+Enter on the cursor's bar, the context-menu item) goes through
-// toggleLineBreakAfterMeasure, which maps bar N to stored index N+1.
+// ── Manual line break ────────────────────────────────────────────────────────
+// An index in Score.lineBreaks means "this measure starts a new row." toggleLineBreak is the raw
+// primitive over that stored index; the UI-facing "break after bar N" gesture maps to it via
+// toggleLineBreakAfterMeasure (bar N → stored index N+1) so the two never diverge.
 
 export function toggleLineBreak(score: Score, measureIndex: number): { score: Score } {
   if (measureIndex <= 0) return { score }
@@ -262,15 +248,8 @@ export function toggleLineBreak(score: Score, measureIndex: number): { score: Sc
   return { score: { ...score, lineBreaks } }
 }
 
-// Maps the UI-facing "break after bar N" gesture to the Score.lineBreaks stored index,
-// block-aware (design D6): a collapsed multi-rest block is atomic — it can only ever break
-// BEFORE its own start, never mid-group. If either the target bar N itself or the naive
-// stored index N+1 falls inside a collapsed group, the stored index is redirected to that
-// group's head — "this block starts a new row" — so the stored index, the `↵` marker
-// position, and reflow all agree, and it survives a later expand without breaking
-// mid-former-block. Returns null on the part's last measure (no next bar to push into a
-// new row). Exported so the context-menu label check (App.tsx) can never diverge from what
-// the toggle itself actually stores.
+// Block-aware: a collapsed multi-rest block can only break before its own start, never mid-group, so a
+// target falling inside one redirects to the group's head. Null on the part's last measure.
 export function resolveLineBreakAfterMeasureStoredIndex(score: Score, measureIndex: number): number | null {
   const lastIndex = (score.parts[0]?.measures.length ?? 0) - 1
   if (measureIndex >= lastIndex) return null
@@ -288,17 +267,14 @@ export function toggleLineBreakAfterMeasure(score: Score, measureIndex: number):
   return toggleLineBreak(score, stored)
 }
 
-// ── Multi-rest collapse/expand (M7) ──────────────────────────────────────────
-// Measure-column scope: Mode A's aligned barlines make per-part collapse geometrically
-// impossible, so the precondition (and the collapsed/collapseGroupSize flags) always apply
-// uniformly across every part.
+// ── Multi-rest collapse/expand ───────────────────────────────────────────────
+// Measure-column scope: aligned barlines make per-part collapse geometrically impossible, so the
+// precondition and collapsed/collapseGroupSize flags always apply uniformly across every part.
 
 export type CollapseRejectReason = "not-all-rest" | "structural-event-in-range" | "invalid-range"
 
-// Shared collapse/expand command resolution — dispatched by both the Ctrl+Shift+M
-// keyboard shortcut and the toolbar collapse button so the two can never diverge.
-// "expand" wins when the cursor sits on a collapsed block; otherwise the selection's
-// measure-column range becomes a "collapse" action.
+// Shared by the Ctrl+Shift+M shortcut and the toolbar button so they can never diverge.
+// "expand" wins when the cursor sits on a collapsed block; else the selection's range collapses.
 export type CollapseAction =
   | { kind: "expand"; measureIndex: number }
   | { kind: "collapse"; startIndex: number; count: number }

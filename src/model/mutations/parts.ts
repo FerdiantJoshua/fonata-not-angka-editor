@@ -6,7 +6,7 @@ import { effectiveTimeSignatures } from "../accessors/access"
 import type { CursorPosition, EditorState } from "../../store/useEditorStore"
 import { clamp } from "@/lib/utils"
 
-// ── Part management (M6) ────────────────────────────────────────────────────
+// ── Part management ──────────────────────────────────────────────────────────
 
 function nextPartName(existingNames: string[]): string {
   const used = new Set(existingNames)
@@ -18,11 +18,7 @@ function nextPartName(existingNames: string[]): string {
   return `V${n}`
 }
 
-// Appends a new Part whose measures mirror the structural attributes (barlineEnd,
-// keyChange, timeSignatureChange, collapsed, collapseGroupSize) of score.parts[0],
-// with fresh rest-filled notes. No part-count cap. Uses the shared effective-time-signature
-// walk (effectiveTimeSignatures) so each measure is filled against the meter actually in
-// effect there.
+// Mirrors score.parts[0]'s structural attributes per measure, filled against the meter actually in effect there.
 export function addPart(score: Score): { score: Score; newPartId: string } {
   const source = score.parts[0]
   const id = makeId()
@@ -103,10 +99,7 @@ export function removePart(
   return { score: nextScore, editorState: nextEditorState }
 }
 
-// Reorders parts by splicing score.parts only (M7.5). Part IDs are stable, so
-// cursorPosition/selection/activePart/slurs/annotations/lyrics all remain valid without
-// repair — layout consequences (bar-number box, system band, band stacking order) follow
-// array order automatically on the next render.
+// Part IDs are stable, so no cursor/selection/annotation repair is needed after reorder.
 export function reorderParts(score: Score, partId: string, toIndex: number): { score: Score } {
   const fromIndex = score.parts.findIndex((p) => p.id === partId)
   if (fromIndex < 0) return { score }

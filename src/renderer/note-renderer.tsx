@@ -153,8 +153,7 @@ function renderDotNote(note: Note, noteLayout: NoteLayout): React.ReactElement {
   )
 }
 
-// Returns the RowLayout index that contains the given measure index, or -1 if not found.
-// Rows are ordered and each row holds a contiguous range of measures, so binary search works.
+// Rows hold a contiguous range of measures, so binary search works.
 function noteRowIndex(plan: LayoutPlan, measureIndex: number): number {
   const rows = plan.rows
   let lo = 0, hi = rows.length - 1
@@ -238,7 +237,6 @@ export function renderNotes(
   const fontSize = displaySettings.fontSize
   const elements: React.ReactElement[] = []
   const measureData: MeasureOverlineData[] = []
-  // Effective (mid-score) time signature per measure — M1 known limitation #9 fix.
   const tsPerMeasure = effectiveTimeSignatures(score)
 
   // Build flat map of all noteLayouts for tie arc resolution

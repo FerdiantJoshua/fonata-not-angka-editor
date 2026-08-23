@@ -15,9 +15,7 @@ const ATTR_BOTTOM_GAP = 4           // px below attribute line
 const ARRANGER_FONT_SCALE = 0.85
 const ARRANGER_BOTTOM_GAP = 2       // px below arranger line
 const KEY_TIME_BOTTOM_GAP = 6       // px below key/time/tempo line
-// KEY_CHANGE_FONT_SCALE is imported from layout.ts — computeLabelBandH's row-height
-// reservation (design D8) must use the exact same font scale this pass renders with, or
-// the reserved band and the actual label size could silently drift apart.
+// KEY_CHANGE_FONT_SCALE imported from layout.ts so the reserved band size can't drift from the rendered label.
 const KEY_CHANGE_X_INSET = 4        // px inset from measure left edge for key change label
 const KEY_CHANGE_Y_GAP = 4          // px above part top for key change label
 const FOOTER_FONT_SCALE = 0.75
@@ -251,9 +249,7 @@ function measureText(text: string, size: number): number {
 const METER_LABEL_GAP = 4  // px gap between the key-change label and the meter label when both sit on one measure
 
 // ── renderKeyChangeLabels ────────────────────────────────────────────────────
-// Also renders the meter-change label (M7.5-fix spec §2.4/§4.6) in the same pass, same
-// font conventions. When a measure carries both a key change and a time signature change,
-// the labels stack side by side (key first, meter label offset to its right).
+// A measure with both a key change and a time signature change stacks the labels side by side (key first).
 
 export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.ReactElement[] {
   const elements: React.ReactElement[] = []

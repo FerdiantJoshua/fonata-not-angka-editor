@@ -9,15 +9,11 @@ import { createAnnotation } from "./annotations"
 import { addVerse, setSyllable } from "./lyrics"
 import type { CursorPosition } from "../../store/useEditorStore"
 
-// ── Clipboard engine (M7) ────────────────────────────────────────────────────
-// Pure functions only — the internal clipboard singleton itself lives in ./clipboard.ts.
-// Original note IDs inside a ClipboardPayload act as internal cross-references (slur
-// endpoints, annotation anchors, lyric slots) until remapIds() gives them fresh ones.
+// ── Clipboard engine ─────────────────────────────────────────────────────────
+// Pure functions only — the internal clipboard singleton lives in ./clipboard.ts. Note IDs inside a
+// ClipboardPayload are internal cross-references until remapIds() gives them fresh ones.
 
-// Widen [startId, endId] (inclusive) within partId's voice-1 sequence so no tuplet group is
-// split and no type:"dot" note is separated from its head note. Only the range's leading edge
-// can ever hold a "stranded" dot — any dot in the interior always has its head earlier in the
-// same contiguous range, since a dot immediately follows its head in the note sequence.
+// Widens the range so no tuplet group is split and no dot note is separated from its head note.
 export function normalizeSelectionForClipboard(
   score: Score,
   partId: string,
@@ -211,11 +207,7 @@ export function pasteAtCursor(score: Score, cursor: CursorPosition, payload: Cli
   return { score: nextScore, newCursor: result.newCursor }
 }
 
-// Cut = copy (payload built by the caller from the expanded range) + delete-to-rest + detach,
-// as one logical operation. The caller is responsible for writing `payload` to the clipboard.
-// Single pass over the part's measures (previously one full-score scan + rebuild per note);
-// each selected note becomes a rest with the same duration/voice/tuplet, exactly like
-// deleteAtCursor's replacement shape.
+// Cut = delete-to-rest + detach; the caller writes the copy payload to the clipboard separately.
 export function cutSelection(
   score: Score,
   partId: string,

@@ -147,7 +147,7 @@ describe("toggleTupletOnSelection — apply", () => {
   it("rejects a selection whose derived member duration isn't representable", () => {
     const notes = [makeNote(1), makeNote(2), makeNote(3), makeNote(4), makeNote(5)]
     const score = makeScore([makePartWithNotes("s", "S", notes, { numerator: 5, denominator: 4 })])
-    // 3 selected quarters (3 beats) for a quintuplet (normal=4): 3*120/4 = 90 ticks — not representable.
+    // 3 quarters / normal=4 = 90 ticks, not a representable duration.
     const result = toggleTupletOnSelection(score, [notes[0].id, notes[1].id, notes[2].id], "s", 5)
     expect(result.rejected).toBe("invalid-member-duration")
   })

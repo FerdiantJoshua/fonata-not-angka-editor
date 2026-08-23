@@ -1,0 +1,162 @@
+# Decision History
+
+Why things are the way they are. Not needed for day-to-day work — `CLAUDE.md` and the spec cover current state. Read this when you need the backstory behind a design choice, or when a limitation looks like a bug but isn't.
+
+Organized newest-first by change/milestone.
+
+---
+
+## select-mode-editing-and-layout-fixes (2026-07-19)
+
+Spec bumped v23→v24. All 28 tasks + same-day follow-ups done, `pnpm build`/`pnpm test` clean (103 tests). Not archived.
+
+**What changed and why:**
+- Select mode became the edit mode (`1`–`7`/`0` replace pitch in place, `Shift+1`–`6` re-place duration, cursor never moves). Before this, select mode was read-only and `replaceInPlaceAtCursor` existed but was dead code.
+- Removed pre-armed `activeAccidental`/`activeArticulations` entry state. Reason: two sources of truth existed on the same toolbar buttons — toolbar armed state for the *next* insert, keyboard shortcuts always mutated the cursor note directly. Now everything follows "enter plain, then modify."
+- Toolbar became a note inspector (shared dispatch vocabulary with keyboard shortcuts and the properties panel).
+- Block-aware line break: toggling "after bar N" when N (or N+1) falls inside a collapsed block now redirects to the block's head measure, not an interior index. Previously the marker rendered at the block's right edge while the stored index implied "before" — marker and reflow disagreed, and expanding a block could break mid-former-block.
+- `Measure.keyChange` became `{ key, tonicMode }` instead of a bare string — a key change's tonic mode is now localized to that change instead of overwriting `Score.tonicMode`. `effectiveTonicMode()` resolves the mode in effect at a measure by walking changes forward.
+- Conditional label band reserved for rows with a key/meter change, so labels never collide with tall overline stacks.
+
+**Same-day follow-up fixes:**
+- Select-mode replace now preserves `Note.id` instead of regenerating it — regenerating orphaned lyric syllables/annotations/slur endpoints keyed by `noteId`.
+- Removed the vestigial "Dynamic"/"Text Above Note" properties-panel fields — never wired to any real field, and a note-scoped dynamic would conflict with the existing per-slot `Annotation` system.
+- `.` (dot) in select mode became an in-place replace like `1`–`7`/`0`, instead of using `activeDuration` and pushing the sequence right (which was inconsistent with every other select-mode action).
+
+**Known limitation kept on purpose:** batch range edits (duration/pitch replace across a multi-note selection) are out of scope — a lengthening re-place can consume a neighbor that's itself selected, invalidating later selected note IDs mid-batch. Not worth the complexity for v1.
+
+---
+
+## post-m7-5-fixes-and-adjustments (same repo era, before the above)
+
+Spec bumped v21→v22→v23 across this change. All 29 tasks done, 63 tests.
+
+**Nine issues from manual M7.5 use, fixed in one pass:**
+- Annotation glyphs gained bounding-rect hit targets (near-miss clicks on thin italic glyphs used to fall through to the note underneath).
+- Annotation-mode Delete now re-selects whatever remains at that slot (previously left selection empty, forcing a cursor round-trip between deletes).
+- `Alt+↑/↓` cycles a co-located annotation stack; canvas got `user-select: none` so `Shift+Click` range selection doesn't also paint native text selection.
+- Context-menu "Collapse to multi-rest" now honors an active range selection.
+- Line-break UI reframed as "toggle after bar N" (storage unchanged — still stores N+1).
+- Lyrics-mode draft renders as a transient overlay even before any syllable is committed in that row (chicken-and-egg: no band exists until something's committed).
+- Time-signature-change dialog (`Ctrl+Shift+K`) added, and the layout engine's beat-boundary math now honors the *effective* (not just score-level) time signature — closes a known M1 limitation.
+- Tuplet keyboard flow (`Alt+2`–`Alt+7`) finally wired in — was fully specified since earlier but never built.
+
+**Binding decision:** `Ctrl+2`–`Ctrl+7` (original plan) was rejected — Chrome/Edge treat `Ctrl+1`–`Ctrl+9` as browser-chrome tab-switching accelerators that page JS cannot `preventDefault()`. Used `Alt+2`–`Alt+7` instead. Not empirically spiked against a real multi-tab session — a documented judgment call, not a verified one. `Alt`+digit has a known minor risk on macOS (Option+digit can produce alternate characters on some layouts) — accepted, same risk class as `Ctrl+Alt+<letter>` mode entry.
+
+**Same-day follow-up fixes (four more issues from hands-on testing):**
+- Note click didn't show Note Properties — `selectedNoteId` only derived from range selection, not a plain cursor position. Fixed with a fallback to `noteAtCursor`.
+- Dead-space click was a no-op — now deselects everything and shows an explicit "Nothing Selected" panel state.
+- Clicking an annotation glyph did nothing despite the pointer cursor — root cause: `setPointerCapture` on every annotation pointerdown (not just drags) can retarget the browser's native `click` event away from the glyph. Fixed by having `pointerup` dispatch the click itself when the gesture didn't cross the drag threshold.
+- **Tuplet input model reworked** (superseding the original coalescing design): selection is now any number of notes/rests, validated by beat-multiple + exact-division rules instead of requiring the selection to already match the tuplet's member count. No same-shape no-op is possible — `K < actual` always required at apply time (later relaxed, see below).
+- **Un-tuplet redesigned twice in the same day.** First pass: delete the auto-generated rest padding, keep real notes verbatim. Turned out to silently drop or gain ticks whenever every member was real (compressed durations aren't representable at their own written value). Final fix: divide the group's total real ticks evenly across the real members and decompose each share via `decomposeToPlain` — always tick-exact, self-contained, no rebalancing of neighboring content needed. Trade-off: un-tupling no longer always restores the original note shapes exactly (may produce e.g. an eighth+sixteenth-dot pair instead of the original note) — but the total duration is always right, which is what mattered.
+- Septuplets with `{actual:7, normal:6}` (the 3-beat-span variant) could never be un-tupled via `Alt+7` because the un-tuplet check compared the *pressed* ratio to the *existing* group's ratio exactly. Fixed to only require `actual` to match, then un-tuple using the group's own ratio.
+- Overline rendering bug: a tuplet's primary (level-1) overline was drawn as one line across the *whole* group regardless of which members were actually subdivided. Fixed to use the same per-level contiguous-span logic as levels 2+.
+- User removed the apply-time "too many notes" hard reject — over-selecting now succeeds but silently truncates extra note identities (ticks stay correct via the compressed-total math) and surfaces a non-blocking warning toast instead.
+- Added a `warning` toast variant — the CSS var backing it (`--warning`/`--warning-foreground`) didn't exist in the Tailwind v4 `@theme` block, so it rendered invisible until added.
+
+**Testing-methodology note:** live-editing source files while a dev-server tab is open can leave a stale HMR module instance behind that the mounted React tree still uses, while a *fresh* dynamic `import()` in devtools gets the new instance — so a direct store write can silently target a module nothing renders from. Always reload the page before live-store verification after a source edit.
+
+---
+
+## M7.5 — Mouse editing conveniences
+
+Spec bumped v20→v21. All tasks done and manually verified.
+
+Added the mouse-driven twin of every keyboard flow: hybrid hit-testing (`hitTest()` over `LayoutPlan` geometry, plus `data-hit` overlay attributes for thin/text-shaped elements like slur arcs and annotation glyphs — deliberately not DOM bounding-box tracking). Click/double-click/drag semantics for notes, slurs, annotations, lyrics, collapsed blocks, line-break markers, and voice-panel reordering.
+
+**Testing gotchas worth remembering:**
+- `document.querySelector('svg')` matches the *first* SVG in DOM order — a toolbar icon, not the score canvas. Cost real time chasing a phantom bug.
+- Synthetic `DragEvent`/pointer sequences dispatched back-to-back in one script tick can read stale React state (e.g. `dragover` seeing `draggingPartId` still `null` before `dragstart`'s `setState` committed). Insert ~50ms gaps between dispatches when testing multi-step gestures.
+
+**Deferred:** voice-panel drag handle is the whole row (HTML5 DnD requires `draggable` on the gesture-starting element — narrowing to just the grip icon needs a different DnD approach). Context-menu collapse only targets the single right-clicked measure (fixed in the post-m7-5-fixes-and-adjustments change above).
+
+---
+
+## M7 — Layout control + editing conveniences
+
+Spec bumped v19→v20. Tasks 1–7 complete.
+
+Added full-fidelity clipboard (copy/cut/paste with slur/annotation/lyric remapping, auto-expand to whole tuplet groups so a paste never splits one), select-all, duplicate measure, and multi-rest collapse/expand rendering for model fields that had existed unrendered since M1.
+
+**Found during fixture testing:** copying an arbitrary sub-range of tuplet content can produce a payload whose tick length isn't evenly representable by the rest-duration ladder (e.g. 40 ticks = one sixteenth + an unrepresentable 10-tick remainder) — a data-model granularity limit shared by the whole tick engine, not paste-specific. `DEFAULT_DIVISION=120` covers eighths/sixteenths/32nds/triplets/quintuplets natively, but arbitrary ratios + sub-range copies can still land on non-representable remainders. Not fixed — measure stays editable and flagged, which is the designed behavior for incomplete measures anyway.
+
+**Deferred:** no coalesce-to-tuplet mutation existed yet at this point (built in post-m7-5-fixes-and-adjustments) — the tuplet-reject fixture test had to hand-construct `Note` objects with `tuplet` fields directly.
+
+---
+
+## M6 — Multi-voice hardening
+
+Spec bumped v17→v18 (later renamed v19). Archived 2026-07-04.
+
+Removed the `sharedLyricsWith` model field and its `displaySettings` hook entirely — an earlier draft grouped S+A / T+B lyrics under a designated carrier part automatically. Replaced with manual carrier placement (user types lyrics under whichever part they prefer, leaves the other part's verses empty) — same printed result, none of the model/renderer complexity.
+
+Added `addPart`/`removePart` with unbounded voice count, S/A/T/B/Dsc./V6/V7… naming, and measure-duration validation (orange border flag on incomplete measures).
+
+**Found:** a pre-existing tick-sum bug in the demo score — Soprano/Alto measure 9 summed to 510 ticks instead of 480 because the last note was an eighth where a sixteenth was intended. Existed since M1, invisible until M6's validation flag caught it. Fixed in the post-M6 demo-score regeneration; deliberate invalid measures (Soprano M15 under-full, Alto M16 over-full) were added on purpose afterward to keep the flag exercised.
+
+**Deferred:** part drag-and-drop reorder (built in M7.5). Voice count cap removed entirely — tall multi-part rows on one page are a pre-existing pagination concern, independent of this change.
+
+---
+
+## M5 — Dynamics & annotations
+
+Spec bumped v16→v17.
+
+`AnnotationType` dropped `"keyChange"` — key changes are a measure-boundary event (mid-measure pitch shifts are accidentals, not key changes), so they live on `Measure.keyChange`, never as an annotation. Corrected a stale CLAUDE.md claim that a `uuid()` helper existed in `lib/utils.ts` — the real id helper was always `makeId()`.
+
+**Deferred to v2:** mouse click-to-place / drag-to-reposition (would need an `xOffset` model field — M5 repositions via arrow keys only; drag-to-reposition was later added in M7.5, still without free-pixel `xOffset`).
+
+---
+
+## M3 — Slur input + renderer
+
+Reassigned octave shift from `Shift+↑/↓` to `Ctrl+↑/↓` specifically to free up `Shift+arrow` for range selection.
+
+---
+
+## Code-quality consolidation refactor (2026-07-05)
+
+Behavior-preserving except one deliberate fix: `deleteMeasureAtCursor` now shifts `Score.lineBreaks` and `Annotation.measureIndex` past the deleted measure, and detaches slurs/annotations/lyric syllables referencing its notes. Previously the model went silently inconsistent — it *looked* fine because annotation-renderer resolves by `noteId` (masking the dangling reference), but annotation-mode selection, cross-row band reservation, and `lineBreaks` all read the stale index.
+
+Also fixed a long-standing "Dsc" vs "Dsc." naming inconsistency by making `PART_NAME_DEFAULTS`/`PART_COLOR_MAP` the single source of truth.
+
+Vitest was introduced in this change (previously no test runner existed).
+
+---
+
+## Post-M6 refinements (2026-07-04)
+
+Spec bumped v18→v19. Active part now follows the cursor on every navigation key (previously only voice-panel selection and lyrics/annotation mode switches updated it). Voice color became user-editable via `Part.color` (the old name-keyed `voiceColorMap` silently broke on renamed parts).
+
+---
+
+## Framework note: Next.js → Vite (M1, 2026)
+
+The UI prototype scaffold used Next.js 16.2 to generate the baseline UI, but a pure client-side app doesn't need SSR — Vite was chosen for smaller bundle size and to avoid SSR concepts leaking into editor code. Migration was done early (M1) while the cost was still low.
+
+---
+
+## Spec-level resolved decisions (from spec §7 Open Questions)
+
+Condensed from the product spec's "Open Questions" section — kept here so the spec itself can stay terse. All resolved, all still in effect:
+
+- **Tuplet binding:** `Alt+2`–`Alt+7`, not `Ctrl+2`–`Ctrl+7` — see the post-m7-5-fixes-and-adjustments entry above for the browser-chrome reason.
+- **PDF rendering:** Browser Print API + print CSS for v1; SVG renderer kept decoupled from the print mechanism so a real PDF library (jsPDF/Puppeteer) can be dropped in for v2 without restructuring.
+- **Font:** EB Garamond (Google Fonts, open-source) as default; Cambria Math as a system fallback for offline use. Chosen for being free, open, and closest to the printed not-angka aesthetic.
+- **MusicXML round-trip:** all core music data maps to standard MusicXML 4.0. Only two things need a custom extension: voice label names, and layout mode (A/B) — neither has a MusicXML equivalent.
+- **Duration shortcut scheme:** switched from denominator-based (`Shift+4`=quarter, `Shift+8`=eighth) to sequential (`Shift+1`=whole…`Shift+6`=32nd) because the denominator scheme didn't scale to 32nds cleanly.
+- **Half/whole rests:** expand to a sequence of quarter rests (e.g. half rest = `0 0`) rather than any dot-based representation — rests never carry dots in this data model.
+- **MusicXML dot collapse:** single-dot-max on export; anything needing 2+ dots (e.g. double-dotted) exports as a tied chain instead, because double-dotted notation is inconsistently rendered by downstream tools while tied notes are universally portable. Tuplet members are the one exception — they preserve `duration: "half"/"whole"` verbatim, since MusicXML supports them natively on tuplets.
+- **Pre-armed accidental/articulation entry state:** removed entirely (see select-mode-editing-and-layout-fixes above) — this used to be spec'd as `EditorState.activeAccidental`/`activeArticulations` before it was found to create the toolbar/keyboard divergence bug.
+- **Slur storage:** canonical model is `Score.slurs: Slur[]`, not per-note slur flags (the UI prototype's `slurStart`/`slurEnd`/`slurPosition` fields were demo-only, never carried into M3).
+- **Line-break storage:** canonical model is `Score.lineBreaks: number[]`, not a per-measure `lineBreakAfter` flag (also prototype-only).
+- **DisplaySettings split:** font/spacing/margins live in `Score.displaySettings` (per-score, persisted, affects print); zoom lives in `UserViewState` in localStorage only (per-user view state, not part of the file).
+
+---
+
+## Past mistakes — see CLAUDE.md
+
+The day-to-day "don't re-trip on this" list lives in `CLAUDE.md` under **Past Mistakes to Avoid**, since it's useful every session, not just when digging into history. Two extra ones only relevant here (archived-spec drift, not an active gotcha):
+
+- **Archived spec/code interface drift** (`overline-algorithm/spec.md` vs `note-renderer.tsx`) — several field names diverged over time (`width`→`slotWidth`, `y`→`topY`, etc.) and were never reconciled. When writing new delta specs touching these interfaces, match the **code's** field names, not the archived spec's.
+- **Stale abbreviations in one archived spec** (`openspec/specs/score-renderer/spec.md` still says `nl.x`, `nl.y`). Known, not cleaned up — don't copy the abbreviated names into new work.

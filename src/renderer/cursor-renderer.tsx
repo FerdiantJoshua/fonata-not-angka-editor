@@ -8,7 +8,7 @@ const CURSOR_SELECT_STROKE = "rgba(59, 130, 246, 0.9)"
 const SELECTION_FILL       = "rgba(59, 130, 246, 0.12)"   // lighter tint for selection range
 const CURSOR_RADIUS = 2
 const CURSOR_DESCENDER = 6  // px below baseline to extend the cursor rect
-const ACTIVE_PART_BAR_WIDTH = 3  // px — active-part row highlight (M6 §3.14)
+const ACTIVE_PART_BAR_WIDTH = 3  // px — active-part row highlight
 
 // Build a flat map of noteId → NoteLayout for all notes in the plan.
 function buildNoteLayoutMap(plan: LayoutPlan): Map<string, { noteLayout: { slotX: number; topY: number; slotWidth: number; y: number }; partId: string; measureIndex: number }> {
@@ -23,7 +23,6 @@ function buildNoteLayoutMap(plan: LayoutPlan): Map<string, { noteLayout: { slotX
   return map
 }
 
-// Colored left-margin bar spanning the active part's band in every row (M6 §3.14).
 // Transient editor overlay — reserves no layout space, so switching parts never reflows.
 function renderActivePartHighlight(plan: LayoutPlan, score: Score, activePart: string | null): React.ReactElement[] {
   if (activePart === null) return []
@@ -37,8 +36,6 @@ function renderActivePartHighlight(plan: LayoutPlan, score: Score, activePart: s
 
   const elements: React.ReactElement[] = []
   for (const row of plan.rows) {
-    // partContentTops excludes the bar-number box row + system annotation band for the
-    // first part, so the bar starts at the part's own annotation band (e.g. dynamics).
     const top = row.partContentTops[activePart]
     if (top === undefined) continue
     const bottom = nextPartId !== undefined ? row.partTops[nextPartId] : row.rowContentBottom
@@ -57,9 +54,8 @@ function renderActivePartHighlight(plan: LayoutPlan, score: Score, activePart: s
   return elements
 }
 
-// Cursor overlay spanning a collapsed block's full x-extent, within the active part's band
-// (M7). Only draws when the block's own MeasureLayout entry is found at exactly this
-// measureIndex (the group's head) — matches the single-navigation-stop invariant.
+// Only draws when the block's own MeasureLayout entry is found at exactly this measureIndex
+// (the group's head) — matches the single-navigation-stop invariant.
 function renderCollapsedBlockCursor(
   plan: LayoutPlan,
   partId: string,
@@ -116,9 +112,7 @@ export function renderCursor(
   const nlMap = buildNoteLayoutMap(plan)
   const cursorNlEntry = nlMap.get(note.id)
   if (!cursorNlEntry) {
-    // Collapsed multi-rest block: cursorPosition is represented as the group's first
-    // measure/note 0 (per editor-state-management), which has no NoteLayout of its own —
-    // render a block-spanning cursor overlay instead of a per-note one.
+    // A collapsed block's cursorPosition is the group's first measure/note 0, which has no NoteLayout.
     if (measure.collapsed) {
       return [...activePartHighlight, ...renderCollapsedBlockCursor(plan, partId, measureIndex, mode)]
     }

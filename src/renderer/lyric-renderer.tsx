@@ -43,10 +43,6 @@ interface SlotEntry {
   row: RowLayout
 }
 
-// Pass 9 — lyric renderer (M4).
-// Renders, for each visible part and each verse, syllable text centered on noteheads,
-// hyphen connectors (distributed across wide gaps), and extend/melisma lines. The active
-// lyric-cursor slot shows the live draft + a caret while in lyrics mode.
 export function renderLyrics(
   plan: LayoutPlan,
   score: Score,
@@ -88,11 +84,7 @@ export function renderLyrics(
       return top + verse * LYRIC_LINE_H
     }
 
-    // Transient draft overlay (M7.5-fix design D7): when the active lyrics-mode cursor
-    // sits in a row with no reserved lyric band for this part (no committed syllables in
-    // that row yet), compute a would-be baseline without reserving any layout space —
-    // content bottom = the next visible part's content top, or the row's content bottom
-    // if this is the last visible part.
+    // When the row has no reserved lyric band yet for this part, compute a would-be baseline without reserving layout space.
     const fallbackBaseline = (entry: SlotEntry, verse: number): number => {
       const visibleParts = score.parts.filter((p) => p.visible)
       const partIdx = visibleParts.findIndex((p) => p.id === part.id)
@@ -136,10 +128,7 @@ export function renderLyrics(
 
         const text = isActive ? editorState.lyricDraft : textOf(i)
 
-        // Invisible hit target spanning the slot, so an empty (untyped) slot is still
-        // clickable to enter lyrics mode there (M7.5 §5.2 — "including an empty slot").
-        // Skipped for the transient draft overlay: no reserved band exists there yet, and
-        // the cursor is already active at this slot.
+        // Empty (untyped) slots stay clickable too; skipped for the draft overlay since the cursor is already there.
         if (!isDraftOverlay) {
           elements.push(
             <rect
@@ -244,16 +233,12 @@ export function renderLyrics(
       }
 
       // ── Extend / melisma lines ──
-      // Each empty extend slot (committed text === "") gets its own underline spanning
-      // the full slot width. Slots with text never receive an underline.
-      // Orphaned extends (no prior syllable chain) are skipped.
       for (let i = 0; i < entries.length; i++) {
         const entry = entries[i]
         if (!entry || sylOf(i)?.connector !== "extend") continue
         if ((sylOf(i)?.text ?? "") !== "") continue
 
-        // Verify there is a non-empty syllable somewhere before this in the chain.
-        // Walk backward: stop at null entries (gap) or non-extend connectors.
+        // Orphaned extends (no prior non-empty syllable in the chain) are skipped.
         let inChain = false
         for (let k = i - 1; k >= 0; k--) {
           const prevSyl = sylOf(k)

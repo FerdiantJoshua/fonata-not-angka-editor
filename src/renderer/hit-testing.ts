@@ -1,12 +1,10 @@
 import type { Score } from "@/src/model"
 import type { LayoutPlan } from "./layout"
 
-// M7.5 hit testing (design D1 / product spec §4.5): a hybrid of pure geometric lookup
-// over LayoutPlan for rectangular regions (notes, empty measure space, collapsed blocks,
-// header, dead space) and declarative `data-hit` overlay attributes (resolved by the
-// pointer handler via `event.target.closest("[data-hit]")`) for thin/text-shaped
-// elements the plan doesn't describe precisely enough — slur arcs, annotation glyphs,
-// lyric syllables, `↵` line-break markers. This module never touches the DOM.
+// Hybrid hit testing: pure geometric lookup over LayoutPlan for rectangular regions (notes, dead
+// space, collapsed blocks, header), plus declarative `data-hit` attributes (resolved by the pointer
+// handler via `closest("[data-hit]")`) for thin/text-shaped elements the plan can't describe
+// precisely — slur arcs, annotation glyphs, lyric syllables, line-break markers. Never touches the DOM.
 
 export type HitRegion =
   | { kind: "note"; partId: string; measureIndex: number; noteIndex: number; noteId: string }
@@ -70,9 +68,7 @@ export function parseDataHit(value: string): HitRegion | null {
 }
 
 // ── Geometric hit test ───────────────────────────────────────────────────────
-// Pure (x, y) -> HitRegion resolution over LayoutPlan geometry alone. Priority order
-// against data-hit overlay targets is enforced by the caller (the pointer handler
-// checks closest("[data-hit]") first and only calls this on a miss).
+// Fallback only — the caller checks closest("[data-hit]") first and calls this on a miss.
 export function hitTest(x: number, y: number, plan: LayoutPlan, score: Score): HitRegion {
   const firstRow = plan.rows[0]
   if (!firstRow || y < firstRow.y) {
@@ -136,12 +132,9 @@ export function hitTest(x: number, y: number, plan: LayoutPlan, score: Score): H
   return { kind: "note", partId: bandPartId, measureIndex: measure.measureIndex, noteIndex: last.noteIndex, noteId: last.noteId }
 }
 
-// ── Annotation drag-drop target resolution (M7.5 §3.11 / design D5) ─────────────
-// Unlike hitTest(), this also recognizes the system annotation band — the zone above
-// the first part's own content (bar-number box row + system band), which hitTest()
-// deliberately treats as dead space for ordinary note clicks. Horizontal resolution
-// (which note anchors the annotation) is shared with hitTest's slot logic; vertical
-// resolution picks the band: `partId: null` (system) or a specific part's band.
+// ── Annotation drag-drop target resolution ───────────────────────────────────
+// Unlike hitTest(), this also recognizes the system annotation band (above the first part's
+// content), which hitTest() treats as dead space for ordinary note clicks.
 export function resolveAnnotationDropTarget(
   x: number,
   y: number,

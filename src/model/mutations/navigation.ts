@@ -2,9 +2,7 @@ import type { Score, Part } from "../types"
 import { partById, noteAtCursor } from "../accessors/access"
 import type { CursorPosition } from "../../store/useEditorStore"
 
-// A collapsed multi-rest block (M7) is a single navigation stop: only the group's head
-// measure carries collapseGroupSize; interior measures just carry collapsed:true. This walks
-// backward from any collapsed measure to find its group's head + size.
+// Only the group's head measure carries collapseGroupSize; interior measures just carry collapsed:true.
 export function groupHeadAndSize(part: Part, measureIndex: number): { headIndex: number; size: number } | null {
   const m = part.measures[measureIndex]
   if (!m?.collapsed) return null

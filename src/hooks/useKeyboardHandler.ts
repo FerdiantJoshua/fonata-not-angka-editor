@@ -52,9 +52,7 @@ type StoreSlice = Pick<EditorStore, "score" | "editorState" | "setScore" | "setE
   redo: () => void
 }
 
-// Everything a key handler needs: the event plus the store slice captured at
-// dispatch time. Handlers are module-level (not per-event closures) so they can
-// be unit-tested by constructing a KeyContext directly.
+// Module-level (not per-event closures) so handlers are unit-testable via a plain KeyContext.
 export type KeyContext = StoreSlice & { e: KeyboardEvent }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -70,9 +68,7 @@ const DEGREE_KEYS: Record<string, 1 | 2 | 3 | 4 | 5 | 6 | 7> = {
   "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7,
 }
 
-// Shift+1..6 map to durations.
-// US layout produces symbol keys (!, @, #, $, %, ^); CDT synthetic keys and some
-// non-US layouts send the raw digit instead. We accept both.
+// Accepts both US symbol keys and raw digits — some layouts/synthetic events send digits instead.
 const SHIFT_DURATION_MAP: Record<string, Duration> = {
   "!": "whole",    "1": "whole",
   "@": "half",     "2": "half",
@@ -103,8 +99,7 @@ export function handleGlobalKey(ctx: KeyContext): boolean {
   }
 
   // Ctrl+Alt+K — enter annotation mode (M5)
-  // Establishes the Ctrl+Alt+<letter> mode-entry convention. Checked before
-  // the Ctrl+K key-change handler (which requires !altKey).
+  // Checked before the Ctrl+K key-change handler, which requires !altKey.
   if (e.ctrlKey && e.altKey && (e.code === "KeyK" || e.key === "k" || e.key === "K")) {
     e.preventDefault()
     let pos = cursorPosition
@@ -132,15 +127,15 @@ export function handleGlobalKey(ctx: KeyContext): boolean {
   }
 
   // Ctrl+K — open key-change dialog at the cursor measure (M5)
-  // Browser-reserved (omnibox); captured via preventDefault. Provisional.
+  // Browser-reserved (omnibox); captured via preventDefault.
   if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.code === "KeyK" || e.key === "k" || e.key === "K") && mode !== "lyrics") {
     e.preventDefault()
     setUiState({ keyChangeDialogOpen: true, keyChangeMeasureIndex: cursorPosition?.measureIndex ?? 0 })
     return true
   }
 
-  // Ctrl+Shift+K — open time-signature-change dialog at the cursor measure (M7.5-fix
-  // spec §2.4/§4.3). Provisional binding (user prefers Ctrl+T, browser-reserved new-tab).
+  // Ctrl+Shift+K — open time-signature-change dialog at the cursor measure
+  // Ctrl+T is browser-reserved (new tab), hence Ctrl+Shift+K instead.
   if (e.ctrlKey && e.shiftKey && !e.altKey && (e.code === "KeyK" || e.key === "k" || e.key === "K") && mode !== "lyrics") {
     e.preventDefault()
     setUiState({ timeSignatureDialogOpen: true, timeSignatureMeasureIndex: cursorPosition?.measureIndex ?? 0 })
@@ -167,9 +162,8 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
   const band = editorState.annotationBand
   const annPartId = band === "system" ? null : cursorPosition.partId
 
-  // Delete / Backspace — remove the selected annotation, then reselect whatever
-  // remains at the same slot/band (top-of-stack) so repeated deletes don't force
-  // a cursor round-trip to pick the next annotation back up.
+  // Delete / Backspace — remove the selected annotation,
+  // Then reselect whatever remains at the same slot so repeated deletes don't need a round-trip.
   if (e.key === "Delete" || e.key === "Backspace") {
     e.preventDefault()
     if (editorState.selectedAnnotationId) {
@@ -192,9 +186,8 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
     return
   }
 
-  // Alt+↑ / Alt+↓ — cycle selection through co-located (stacked) annotations at the
-  // current slot/band, with wrap-around. Band never changes (design D3). Guarded before
-  // the plain-arrow band-navigation branch below.
+  // Alt+↑ / Alt+↓ — Cycles co-located (stacked) annotations with wrap-around; must be checked before the
+  // plain-arrow band-navigation branch below, since band never changes here.
   if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
     e.preventDefault()
     const curNote = noteAtCursor(score, cursorPosition)
@@ -247,14 +240,11 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
   const curNote = noteAtCursor(score, cursorPosition)
   const curNoteId = curNote?.id ?? null
 
-  // Commit the current draft to the current slot; return score unchanged when
-  // nothing actually changes (so pure navigation creates no undo entry).
+  // Returns score unchanged when nothing changes, so pure navigation creates no undo entry.
   const commit = (connector: "none" | "hyphen" | "extend" | "preserve"): Score => {
     if (!curNoteId || !part) return score
     const existing = part.lyricLines[activeLyricLine]?.syllables[curNoteId]
     const conn = connector === "preserve" ? (existing?.connector ?? "none") : connector
-    // Clear when: draft is empty and connector is "none", OR when navigating away
-    // ("preserve") after the user explicitly deleted text that was previously there.
     const willClear = lyricDraft === "" && (
       conn === "none" ||
       (connector === "preserve" && (existing?.text ?? "") !== "")
@@ -268,7 +258,6 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
     return setSyllable(score, cursorPosition.partId, activeLyricLine, curNoteId, lyricDraft, conn).score
   }
 
-  // Read the committed syllable text at a position in a given verse (to seed the draft).
   const draftAt = (s: Score, pos: CursorPosition, verse: number): string => {
     const p = partById(s, pos.partId)
     const n = noteAtCursor(s, pos)
@@ -346,8 +335,7 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
     return
   }
 
-  // Backspace — delete last draft character; or delete the whole syllable when
-  // draft is already empty (allows removing extend/connector-only markers).
+  // Backspace — On empty draft: delete the whole syllable, so extend/connector-only markers are removable too.
   if (e.key === "Backspace") {
     e.preventDefault()
     if (lyricDraft === "") {
@@ -374,10 +362,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
   const { e, score, editorState, setScore, setEditorState, setUiState } = ctx
   const { mode, cursorPosition, activeDuration, activeOctaveShift } = editorState
 
-  // If the cursor sits on a collapsed multi-rest block, any content-changing key must
-  // expand it first (its own undo step) before the edit applies (a second undo step) —
-  // per the multi-rest-collapse capability. Returns the score content-mutating handlers
-  // should use in place of the outer `score`.
+  // A content-changing key on a collapsed block expands it first (its own undo step).
   function scoreForEdit(): Score {
     if (cursorPosition && measureAtCursor(score, cursorPosition)?.collapsed) {
       const result = expandMeasures(score, cursorPosition.measureIndex)
@@ -387,10 +372,8 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     return score
   }
 
-  // Ctrl+Alt+L — enter lyrics mode at the current cursor (M4)
-  // Ctrl+L alone is a browser-reserved shortcut (focus the address bar) that
-  // web pages cannot intercept — preventDefault is ignored for it — so lyrics
-  // entry is bound to Ctrl+Alt+L, which is not browser-reserved.
+  // Ctrl+Alt+L — enter lyrics mode at the current cursor
+  // Ctrl+L alone is browser-reserved (address bar focus) and can't be preventDefault'd.
   if (e.ctrlKey && e.altKey && (e.key === "L" || e.key === "l")) {
     e.preventDefault()
     let pos = cursorPosition
@@ -443,9 +426,8 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     return
   }
 
-  // ── Selected slur: Delete/Backspace removes it (M7.5) ────────────────────
-  // Runs before the note delete-to-rest path below — a selected slur takes priority
-  // over whatever the cursor happens to be sitting on.
+  // ── Selected slur: Delete/Backspace removes it
+  // A selected slur takes priority over delete-to-rest below.
   if (editorState.selectedSlurId && (e.key === "Delete" || e.key === "Backspace")) {
     e.preventDefault()
     setScore(removeSlurById(score, editorState.selectedSlurId).score)
@@ -545,7 +527,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     return
   }
 
-  // ── Collapse/expand multi-rest: Ctrl+Shift+M (M7) ────────────────────────
+  // ── Collapse/expand multi-rest: Ctrl+Shift+M
   // Shares resolveCollapseAction with the toolbar button (App.tsx).
   if (e.ctrlKey && e.shiftKey && e.key === "M") {
     e.preventDefault()
@@ -610,10 +592,8 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     return
   }
 
-  // Duration shortcuts (Shift+1–6). Input mode: sets activeDuration only (deferred until
-  // the next insert — unchanged). Select mode: re-places the cursor note/rest at the new
-  // duration immediately via replaceDurationAtCursor, AND updates activeDuration so
-  // switching back to input mode continues from the last chosen duration (task 4.2).
+  // Duration shortcuts (Shift+1–6)
+  // Select mode also updates activeDuration, so switching to input mode continues from it.
   const durFromShift = e.shiftKey ? SHIFT_DURATION_MAP[e.key] : undefined
   if (durFromShift) {
     e.preventDefault()
@@ -654,7 +634,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     return
   }
 
-  // Navigation (mode-independent) — collapses selection (task 4.2).
+  // Navigation (mode-independent) — collapses selection
   // One block for all four arrows; Tab/Shift+Tab jump a whole measure.
   const navDirection = !e.ctrlKey && !e.shiftKey ? NAV_DIRECTION[e.key] : undefined
   if (navDirection) {
@@ -707,11 +687,8 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     // Tie: -
     if (e.key === "-" && !e.ctrlKey) { e.preventDefault(); setScore(toggleTiedOnNote(scoreForEdit(), cursorPosition)); return }
 
-    // Dot: . — select mode treats dot identically to a degree replace (task: dot as an
-    // 8th pseudo-degree): in-place, preserving the existing slot's own duration/tuplet/
-    // voice/id — never activeDuration, and it never consumes/pushes neighboring content.
-    // Input mode keeps the original insertion behavior (§3.4: appends a dot after the
-    // cursor note using activeDuration, pushing the remaining sequence right).
+    // Dot: . — Select mode replaces the slot in place (preserving its duration);
+    // Input mode still inserts via activeDuration and pushes the sequence right.
     if (e.key === "." && !e.ctrlKey && !e.shiftKey) {
       e.preventDefault()
       if (mode === "select") {
@@ -743,11 +720,9 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     }
   }
 
-  // ── Tuplet toggle: Alt+2–Alt+7 (M7.5-fix spec §3.5) ──────────────────────
-  // Ctrl+2–Ctrl+7 are Chrome/Edge browser-chrome tab-switching accelerators that cannot
-  // be intercepted via preventDefault from page JS (spike finding — see spec §3.5 note);
-  // Alt+<digit> is the pre-agreed fallback. Selection-first: falls back to the cursor's
-  // own note when nothing is selected (also covers "cursor on an existing tuplet member").
+  // ── Tuplet toggle: Alt+2–Alt+7
+  // Alt+digit, not Ctrl+digit — Chrome/Edge treat Ctrl+2-7 as tab-switching accelerators
+  // that page JS can't intercept. Falls back to the cursor's own note when nothing is selected.
   if (e.altKey && !e.ctrlKey && !e.shiftKey && cursorPosition) {
     const digit = Number(e.key)
     if (digit >= 2 && digit <= 7) {
@@ -774,11 +749,9 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
   }
 
   // Select-mode pitch/rest replace: 1–7 replaces the cursor note's pitch in place; 0
-  // replaces it with a rest of the same slot duration. Cursor never moves — editing, not
-  // entering (task 4.1). Slot duration/tuplet/voice are preserved by the spread inside
-  // replaceInPlaceAtCursor's build callback, making this tuplet-safe for free. The note's
-  // own `id` is deliberately kept (not regenerated) — this is an in-place edit, and lyrics/
-  // annotations/slurs are keyed by noteId, so keeping the id keeps them attached.
+  // replaces it with a rest of the same slot duration.
+  // Cursor never moves here — an in-place edit, not an insert. `id` is kept (not
+  // regenerated) so lyrics/annotations/slurs keyed by noteId stay attached.
   if (mode === "select" && cursorPosition) {
     const selectDegree = !e.shiftKey && !e.ctrlKey ? DEGREE_KEYS[e.key] : undefined
     if (selectDegree !== undefined) {

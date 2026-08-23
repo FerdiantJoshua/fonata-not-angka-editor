@@ -40,10 +40,7 @@ export interface MeasureLayout {
   tickSlots: TickSlot[]
   noteLayouts: Record<string, NoteLayout>  // noteId → NoteLayout
   division: number
-  // Multi-rest collapse (M7): when set, this entry stands in for `collapsedCount` consecutive
-  // real measures starting at `measureIndex` (all rest-only, per the multi-rest-collapse
-  // capability's precondition). It carries no TickSlots/noteLayouts — the barline pass draws
-  // it as a single fixed-width block using x/width above.
+  // When set, stands in for `collapsedCount` consecutive rest-only measures; no TickSlots/noteLayouts.
   isCollapsedBlock?: boolean
   collapsedCount?: number
 }
@@ -54,11 +51,11 @@ export interface RowLayout {
   height: number         // total height including all parts + lyric lines + spacing
   measures: MeasureLayout[]
   partTops: Record<string, number>      // partId → absolute SVG y (top of part's allocated space)
-  partContentTops: Record<string, number> // partId → absolute SVG y of the part's visual content top (its annotation band + note content). For the first part this excludes the bar-number box row and the system annotation band, unlike partTops.
+  partContentTops: Record<string, number> // partId → visual content top; excludes bar-number box + system annotation band for the first part
   partBaselines: Record<string, number> // partId → absolute SVG y of the numeral baseline
-  partLyricTops: Record<string, number> // partId → absolute SVG y baseline of that part's verse 0 (verse v = + v*LYRIC_LINE_H). Absent for parts with no lyric lines.
-  partAnnotationTops: Record<string, number> // partId → absolute SVG y baseline of that part's annotation band (M5). Absent for parts with no annotations in the row.
-  systemAnnotationTop: number | null  // absolute SVG y of the topmost annotation's baseline in the system band, right below barNumberBoxBottom (M5). null when the row has no partId:null annotations.
+  partLyricTops: Record<string, number> // partId → baseline of verse 0 (verse v = + v*LYRIC_LINE_H); absent if no lyric lines
+  partAnnotationTops: Record<string, number> // partId → baseline of the part's annotation band; absent if no annotations in the row
+  systemAnnotationTop: number | null  // topmost system-band (partId:null) annotation baseline; null if none in the row
   barlineTop: number     // absolute SVG y where barlines start (below bar-number-box padding, above first-part note content)
   barNumberBoxBottom: number  // absolute SVG y of the bottom of the bar-number box row; use for key-change label placement
   contentX: number       // absolute SVG x where measures begin (after label + bar-number box)
@@ -71,7 +68,7 @@ export interface LayoutPlan {
   canvasHeight: number
   partOrder: string[]   // visible partIds in display order
   headerHeight: number  // height reserved for score header
-  invalidMeasures: Set<string>  // `${partId}:${measureIndex}` pairs whose voice-1 notes don't sum to the measure's expected tick total (M6)
+  invalidMeasures: Set<string>  // `${partId}:${measureIndex}` pairs whose voice-1 notes don't sum to the expected tick total
 }
 
 // ── Internal pipeline types ─────────────────────────────────────────────────
@@ -122,13 +119,11 @@ interface RowPositions {
 
 // ── Numeral geometry helpers ─────────────────────────────────────────────────
 
-// Approximate cap height of a numeral glyph above its baseline.
-// Used by both the layout engine (to size rows) and the note/articulation renderers.
+// Approximate cap height of a numeral glyph above its baseline; shared by layout and note/articulation renderers.
 export function numeralCapH(fontSize: number): number { return fontSize * 0.75 }
 
 // ── Duration helpers ────────────────────────────────────────────────────────
-// Tick arithmetic lives in the shared model module (src/model/accessors/ticks.ts);
-// re-exported here because the layout pipeline is this function's main consumer.
+// Tick arithmetic lives in src/model/accessors/ticks.ts; re-exported for the layout pipeline.
 
 export { computeNoteTicks }
 
@@ -184,10 +179,7 @@ function slotMinWidth(note: Note, fontSize: number): number {
 }
 
 // ── Header height estimate ───────────────────────────────────────────────────
-// These constants approximate the vertical space header-renderer.tsx actually draws
-// into (title, subtitle, attribution, key/time/tempo lines). They are a height
-// *budget*, not shared drawing coordinates — keep them in sync with that renderer
-// when its vertical rhythm changes.
+// A height budget approximating header-renderer.tsx's actual draw — keep in sync if that renderer's rhythm changes.
 
 const HEADER_TITLE_FONT_SCALE = 2.2      // title block height as a fontSize multiple
 const HEADER_TITLE_GAP = 12              // px — initial top pad + gap after title
@@ -230,7 +222,7 @@ const PART_ANNOTATION_TOP_GAP = 4           // px gap between bar-number box bot
 export const KEY_CHANGE_FONT_SCALE = 0.75   // key/meter-change label text size relative to score fontSize (shared with header-renderer)
 const LABEL_BAND_BOTTOM_GAP = 4             // px gap below a key/meter-change label before note content
 export const LYRIC_LINE_H = 14            // px — height per lyric text line (verse spacing)
-export const LYRIC_FIRST_BASELINE_GAP = 12 // px — gap from a part's content bottom to verse-0 baseline; also used by the M7.5-fix transient draft overlay (design D7)
+export const LYRIC_FIRST_BASELINE_GAP = 12 // px — gap from a part's content bottom to verse-0 baseline; also used by the transient draft overlay
 const LYRIC_BAND_BOTTOM_PAD = 4           // px — descender pad below the last verse of a part
 const LYRIC_BOTTOM_PAD = 8                // px — inter-row padding at the bottom of each row
 
@@ -238,17 +230,14 @@ export const OVERLINE_BOTTOM_GAP = 3   // px gap between note-y to the bottom-mo
 export const OVERLINE_STROKE_WIDTH = 1
 export const OVERLINE_INTER_GAP = 2
 
-// Canonical formula for the top of a note's visual content above its baseline.
-// Accounts for the numeral cap height, a clearance gap, and octave dot height.
-// This is THE single source of truth for groupTopY used by the overline renderer.
+// Single source of truth for groupTopY, used by the overline renderer.
 export function noteVisualTopY(noteBaseline: number, octave: number, fontSize: number): number {
   const topY = noteBaseline - numeralCapH(fontSize) - NOTE_TOP_CLEARANCE
   if (octave <= 0) return topY
   return topY - (octave - 1) * OCTAVE_DOT_STEP
 }
 
-// Total pixel height above the numeral baseline a note requires, including overlines,
-// tuplet brackets, and articulation symbols. Used by computeLayout to size rows.
+// Used by computeLayout to size rows.
 function noteAboveBaselineH(note: Note, fontSize: number): number {
   const octave = note.octave ?? 0
   // Numeral cap + clearance gap + octave dot zone (mirrors noteVisualTopY)
@@ -290,8 +279,7 @@ function buildPrelimMeasures(
   const result: PrelimMeasure[] = []
 
   for (let mi = 0; mi < numMeasures; mi++) {
-    // Collapsed multi-rest group: collapseMeasures sets `collapsed`/`collapseGroupSize`
-    // uniformly across every part, so any visible part's measure reflects the group state.
+    // collapseMeasures sets collapsed/collapseGroupSize uniformly, so any visible part reflects the group state.
     const headMeasure = visibleParts[0]?.measures[mi]
     if (headMeasure?.collapsed) {
       if (headMeasure.collapseGroupSize !== null) {
@@ -405,11 +393,9 @@ function buildPrelimMeasures(
   return result
 }
 
-// ── Phase 1b: measure duration validation (M6) ──────────────────────────────
+// ── Phase 1b: measure duration validation ───────────────────────────────────
 
-// Walks each part's timeSignatureChange marks (score-wide SSOT is duplicated across
-// parts) to find the meter in effect at every measure, and flags (part, measure)
-// pairs whose voice-1 notes don't sum to that meter's expected tick total.
+// Flags (part, measure) pairs whose voice-1 notes don't sum to the effective meter's expected tick total.
 function computeInvalidMeasures(
   score: Score,
   visibleParts: Part[],
@@ -440,8 +426,7 @@ function computeInvalidMeasures(
 
 // ── Phase 2: pack measures into rows ────────────────────────────────────────
 
-// A lineBreaks entry pointing inside a collapsed group is treated as pointing at the
-// group's first measure — the block is atomic and can only break before its start.
+// A collapsed block is atomic, so a lineBreaks entry inside it maps to the group's first measure.
 function pmHasForcedBreak(pm: PrelimMeasure, lineBreakSet: Set<number>): boolean {
   if (pm.isCollapsedBlock) {
     const count = pm.collapsedCount ?? 1
@@ -548,10 +533,8 @@ function computeAnnotationBandMetrics(
 }
 
 // ── Phase 3a2: key/meter-change label band height ───────────────────────────
-// Conditional per-row label band (design D8, spec §4.5): rows containing a key-change or
-// time-signature-change label reserve height for it; label-free rows get 0 (pixel-identical
-// to before this band existed). One shared band serves both label kinds — they already
-// render side-by-side on one baseline (header-renderer's renderKeyChangeLabels).
+// Rows with a key/meter-change label reserve height for it (0 otherwise); one shared band
+// serves both label kinds since they render side-by-side on one baseline.
 
 function groupHasChangeLabel(score: Score, group: RowGroup): boolean {
   const source = score.parts[0]
@@ -608,13 +591,8 @@ function computePartHeightBudgets(
         belowH = Math.max(belowH, noteBelowBaselineH(note, fontSize))
       }
     }
-    // First part: reserve space so the bar number box sits above note visual content.
-    // When the first part has annotations, the annotation band must sit entirely BELOW
-    // barNumberBoxBottom (not inside the box), so we compute minAboveForBox to push the
-    // note baseline far enough that barNumberBoxBottom + bandH + gap + noteAbove fits.
-    // labelBandH (design D8) sits between barNumberBoxBottom and the system annotation
-    // band — key/meter-change labels always clear the box, and the system band (if also
-    // present) shifts down below the label band, same conditional-reservation pattern.
+    // First part reserves space so the bar-number box, label band, and any annotation band
+    // all sit above note content without overlapping the box.
     if (part.id === partOrder[0]) {
       firstPartNaturalAbove = aboveH
       const barNumBoxBottom = fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA + BAR_NUMBER_BOX_TOP_MARGIN
@@ -649,8 +627,6 @@ function computeRowPositions(
   const firstPartId = partOrder[0]
 
   const barNumberBoxBottom = rowY + BAR_NUMBER_BOX_TOP_MARGIN + fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA
-  // System annotation band sits immediately below barNumberBoxBottom; systemAnnotationTop is
-  // the topmost annotation's baseline (= barNumberBoxBottom + annotationAscent).
   const systemAnnotationTop: number | null = sysMaxDepth > 0
     ? barNumberBoxBottom + ascent
     : null
@@ -671,23 +647,16 @@ function computeRowPositions(
     const boxPad = isFirst ? maxAbove[part.id] - firstPartNaturalAbove : 0
 
     partTops[part.id] = partY
-    // Visual content top: below the bar-number box row + system band (folded into boxPad
-    // for the first part; boxPad is 0 for all other parts). This is where the part's own
-    // annotation band starts when present, else the top of the note content zone.
     partContentTops[part.id] = partY + boxPad
     if (aboveBand > 0) {
-      // Annotation baseline of the first (topmost) stacked annotation.
       partAnnotationTops[part.id] = partY + boxPad + ascent
     }
-    // The band pushes the note baseline (and everything below) down by aboveBand.
     partBaselines[part.id] = partY + maxAbove[part.id] + aboveBand
     if (isFirst) {
-      // Barlines start below the box row + the first part's annotation band.
       barlineTop = partY + boxPad + aboveBand
     }
 
     const contentBottom = partBaselines[part.id] + maxBelow[part.id]
-    // Reserve a lyric band directly under this part's notes (M4 per-part bands).
     const verseCount = part.lyricLines.length
     let lyricBandH = 0
     if (verseCount > 0) {

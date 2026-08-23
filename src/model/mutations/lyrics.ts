@@ -1,7 +1,7 @@
 import type { Score, Syllable } from "../types"
 import { partById } from "../accessors/access"
 
-// ── Lyric helpers & mutations (M4) ─────────────────────────────────────────────
+// ── Lyric helpers & mutations ───────────────────────────────────────────────────
 // Slot navigation (lyricCursorStep) lives in ./navigation as an alias of cursorSlotStep.
 
 // Internal: replace one part by id, leaving others untouched.
