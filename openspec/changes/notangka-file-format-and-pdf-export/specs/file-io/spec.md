@@ -1,0 +1,204 @@
+# file-io — Delta Spec
+
+## Purpose
+
+Defines how a score leaves and re-enters the application as a `.notangka` file on the user's disk: the envelope format, which file shapes are accepted, how version mismatches and malformed content are handled, and how the editor tracks the current filename and unsaved-changes state.
+
+## ADDED Requirements
+
+### Requirement: `.notangka` envelope format
+
+A saved `.notangka` file SHALL be UTF-8 JSON containing a single envelope object with these fields:
+
+- `format`: the literal string `"notangka"`. Identifies the file as belonging to this application.
+- `version`: the `.notangka` format version at time of save, as a `"MAJOR.MINOR"` string (spec §3.18).
+- `score`: the complete `Score` object.
+- `exportPrefs`: an object reserved for output-target preferences that are not part of the score itself. It SHALL be written on every save and defaulted to an empty object when absent on read.
+- `savedAt`: an ISO 8601 timestamp of when the file was written.
+
+The envelope SHALL NOT carry editor or view state. Zoom, cursor position, active part, selection and panel state remain outside the file (spec §4.3).
+
+#### Scenario: Saved file carries the envelope
+
+- **WHEN** the user saves a score
+- **THEN** the written file parses as JSON with `format: "notangka"`, a `version` string, a `score` object, an `exportPrefs` object and a `savedAt` timestamp
+
+#### Scenario: View state is excluded
+
+- **WHEN** a saved `.notangka` file is inspected
+- **THEN** it contains no `zoom`, no cursor position, no active part and no panel state
+
+#### Scenario: Round-trip preserves the score
+
+- **WHEN** a score is saved to `.notangka` and that file is re-opened
+- **THEN** the resulting `Score` is deeply equal to the score that was saved
+
+---
+
+### Requirement: Save writes a file to disk
+
+The editor SHALL provide a Save action, reachable from the File menu and from `Ctrl+S`, that writes the current score as a `.notangka` file to the user's chosen location.
+
+Save SHALL always present a destination choice — there is no silent overwrite of a previously opened file. The suggested filename SHALL derive from the current filename when one is known, and from the score title otherwise.
+
+#### Scenario: Save produces a download
+
+- **WHEN** the user triggers Save
+- **THEN** the browser offers a `.notangka` file for the user to place on disk
+
+#### Scenario: Ctrl+S is equivalent to the menu item
+
+- **WHEN** the user presses `Ctrl+S`
+- **THEN** the same Save behaviour occurs and the browser's own save-page action does not fire
+
+#### Scenario: Suggested name follows the current filename
+
+- **WHEN** the user opened `hymn.notangka` and then triggers Save
+- **THEN** the suggested filename is `hymn.notangka`
+
+---
+
+### Requirement: Open accepts three file shapes
+
+The Open action, reachable from the File menu and from `Ctrl+O`, SHALL accept a user-selected file and recognise three input shapes:
+
+1. **Envelope** — an object with `format: "notangka"`. The score is taken from `score` and preferences from `exportPrefs`.
+2. **Bare score** — an object carrying `Score` fields directly, with no envelope wrapper. This is the shape held in browser storage. `exportPrefs` defaults to empty.
+3. **Storage dump** — an object with a single key `"not-angka-score-v1"` whose value is a JSON string. The inner string is parsed and treated as a bare score.
+
+Shape recognition SHALL happen before validation, so that an unrecognised shape is reported as such rather than as a list of missing fields.
+
+#### Scenario: Envelope file opens
+
+- **WHEN** the user opens a file whose top level has `format: "notangka"`
+- **THEN** the score inside `score` is loaded and `exportPrefs` is restored
+
+#### Scenario: Bare score file opens
+
+- **WHEN** the user opens a file whose top level is a `Score` object with no envelope wrapper
+- **THEN** the score is loaded and `exportPrefs` defaults to empty
+
+#### Scenario: Storage dump opens
+
+- **WHEN** the user opens a file shaped `{"not-angka-score-v1": "<json string>"}`
+- **THEN** the inner string is parsed and the score it holds is loaded
+
+#### Scenario: Unrecognised shape is rejected by shape, not by field
+
+- **WHEN** the user opens a JSON file that matches none of the three shapes
+- **THEN** the editor reports that the file is not a recognised score file, and does not list individual missing score fields
+
+---
+
+### Requirement: Two-tier failure model on open
+
+Failures while opening SHALL be separated into two tiers with different outcomes.
+
+**Hard failures** leave the current score untouched and report an error. These are:
+
+- content that is not valid JSON,
+- content that matches none of the three accepted shapes,
+- a file whose `version` is newer than the version the application supports,
+- a file whose `version` has no resolvable upgrade path to the current version.
+
+**Soft failures** are files that parse and match an accepted shape but do not satisfy the score schema. For these the editor SHALL report which fields are invalid and offer the user the choice to load the file anyway. Declining leaves the current score untouched.
+
+The New Score action SHALL remain available and functional regardless of what was loaded, so a user who loads an invalid file always has a way out.
+
+#### Scenario: Malformed JSON is a hard failure
+
+- **WHEN** the user opens a file that is not valid JSON
+- **THEN** an error is reported and the score currently in the editor is unchanged
+
+#### Scenario: Newer format version is a hard failure
+
+- **WHEN** the user opens a file whose `version` is greater than the application's current version
+- **THEN** an error explains the file was created with a newer version of the editor, and the current score is unchanged
+
+#### Scenario: Schema violation is a soft failure the user can override
+
+- **WHEN** the user opens a structurally recognisable file that violates the score schema
+- **THEN** the editor lists the offending fields and offers to load the file anyway
+
+#### Scenario: Declining a soft failure preserves the current score
+
+- **WHEN** the user is offered an invalid file and declines to load it
+- **THEN** the score currently in the editor is unchanged
+
+#### Scenario: Recovery is always possible
+
+- **WHEN** the user has loaded an invalid file and the editor is in a bad state
+- **THEN** New Score still produces a clean, working score
+
+---
+
+### Requirement: Version gating and migration on load
+
+Every score entering the application SHALL pass through a version gate before it is used.
+
+- A file at the current version loads directly.
+- A file at an older version SHALL be upgraded to the current version by applying each registered migration step in order. Migrations are registered as ordered single-version steps (spec §3.18).
+- A file at a version with no resolvable path to the current version SHALL be a hard failure.
+- A MINOR version difference SHALL NOT require a migration step: fields added in a MINOR bump are optional on read and take documented defaults when absent.
+- Scores that predate the current `Measure.keyChange` object shape SHALL still load, with a legacy string key change normalised to the object form using the score's tonic mode.
+
+#### Scenario: Older file is upgraded
+
+- **WHEN** a file at an older format version is opened and a migration path exists
+- **THEN** the migrations are applied in order and the resulting score is at the current version
+
+#### Scenario: MINOR-older file loads without a migration step
+
+- **WHEN** a file at version `1.0` is opened while the current version is `1.1`
+- **THEN** it loads successfully and the fields introduced in `1.1` take their documented default values
+
+#### Scenario: Unreachable version is refused
+
+- **WHEN** a file's version has no resolvable upgrade path to the current version
+- **THEN** the load is a hard failure and the current score is unchanged
+
+#### Scenario: Legacy string key change is normalised
+
+- **WHEN** a loaded score has a measure whose `keyChange` is a bare string
+- **THEN** it becomes `{ key: <that string>, tonicMode: <the score's tonic mode> }` before any renderer or mutation sees it
+
+---
+
+### Requirement: Current filename and unsaved-changes tracking
+
+The editor SHALL track the current filename and whether the score has unsaved changes.
+
+- The current filename SHALL be the name of the file last opened or last saved, and SHALL be empty until the score has been opened from or saved to a file.
+- The top bar SHALL display the current filename, falling back to the score title when no filename is known, and SHALL show a visible modified indicator whenever there are unsaved changes.
+- Any score-modifying edit SHALL mark the score as having unsaved changes. A successful Save SHALL clear that state.
+- Actions that discard the current score — New Score and Open — SHALL prompt for confirmation when there are unsaved changes, and SHALL proceed without prompting when there are none.
+
+#### Scenario: Editing marks the score modified
+
+- **WHEN** the user makes any change to the score
+- **THEN** the top bar shows a modified indicator
+
+#### Scenario: Saving clears the modified state
+
+- **WHEN** the user saves a modified score
+- **THEN** the modified indicator disappears and the top bar shows the saved filename
+
+#### Scenario: Opening prompts when work is unsaved
+
+- **WHEN** the user triggers Open while the score has unsaved changes
+- **THEN** a confirmation is required before the current score is replaced
+
+#### Scenario: New Score prompts when work is unsaved
+
+- **WHEN** the user triggers New Score while the score has unsaved changes
+- **THEN** a confirmation is required before the current score is discarded
+
+#### Scenario: No prompt when nothing is unsaved
+
+- **WHEN** the user triggers Open or New Score with no unsaved changes
+- **THEN** the action proceeds immediately with no confirmation
+
+#### Scenario: Filename falls back to the title
+
+- **WHEN** no file has been opened or saved in this session
+- **THEN** the top bar shows the score title in place of a filename
