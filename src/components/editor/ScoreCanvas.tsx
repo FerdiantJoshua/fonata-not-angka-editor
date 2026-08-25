@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import type { Score, ScoreDisplaySettings } from "@/src/model"
 import { PAGE_PIXEL_SIZES } from "@/src/model"
 import { computeLayout, assertTickAlignment, type ViewMode, type LayoutPlan } from "@/src/renderer/layout"
@@ -26,6 +27,11 @@ export interface ScoreCanvasProps {
 }
 
 const DRAG_THRESHOLD = 4  // px — pointer movement before a pointerdown on an annotation becomes a drag
+
+// PAGE_PIXEL_SIZES rounds A4/A3 up by ~0.5px. Firefox print fragmentation has zero overflow
+// tolerance (Chrome does), so that rounding alone spills a blank page after every page.
+// Trim the wrapper below it — svg itself is untouched, so no visual distortion.
+const PRINT_HEIGHT_GUARD_PX = 1
 
 // beforeprint/afterprint, plus matchMedia("print") for browsers that only fire the media-query event.
 function usePrintDetection(): boolean {
@@ -310,15 +316,21 @@ export function ScoreCanvas({
   }
 
   return (
-    <div className="score-canvas-container flex-1 overflow-auto bg-[var(--score-canvas)] select-none">
-      <style>{`@page { size: ${pageSizeCssKeyword[score.displaySettings.pageSize]}; margin: 0; }`}</style>
+    <div className="score-canvas-container flex-1 overflow-auto bg-[var(--score-canvas-workspace)] select-none">
+      {createPortal(
+        <style>{`@page { size: ${pageSizeCssKeyword[score.displaySettings.pageSize]}; margin: 0; }`}</style>,
+        document.head,
+      )}
       {plan.pages.map((page) => (
         <div
           key={page.pageIndex}
-          className="score-page"
+          className="score-page bg-[var(--score-canvas)] mx-auto"
           style={{
             breakInside: "avoid",
-            breakAfter: page.pageIndex < plan.pages.length - 1 ? "page" : "auto",
+            breakBefore: page.pageIndex > 0 ? "page" : "auto",  // break before, not after — see PRINT_HEIGHT_GUARD_PX note above
+            width: plan.canvasWidth * effectiveZoom,  // match svg width so this never clips/pads horizontally
+            height: page.height * effectiveZoom - PRINT_HEIGHT_GUARD_PX,  // see PRINT_HEIGHT_GUARD_PX above
+            overflow: "hidden",
           }}
         >
           <svg
@@ -326,7 +338,7 @@ export function ScoreCanvas({
             width={plan.canvasWidth * effectiveZoom}
             height={page.height * effectiveZoom}
             viewBox={`0 ${page.y} ${plan.canvasWidth} ${page.height}`}
-            style={{ display: "block" }}
+            style={{ display: "block", width: plan.canvasWidth * effectiveZoom, height: page.height * effectiveZoom }}
             onClick={handleClick}
             onDoubleClick={handleDoubleClick}
             onContextMenu={handleContextMenu}
@@ -346,7 +358,7 @@ export function ScoreCanvas({
             <g id="footer">{footerElementsByPage[page.pageIndex]}</g>
             <g id="lyrics">{lyricElements[page.pageIndex]}</g>
             <g id="annotations">{annotationElements[page.pageIndex]}</g>
-            <g id="cursor">{cursorElements[page.pageIndex]}</g>
+            <g id="cursor" className="score-cursor-overlay">{cursorElements[page.pageIndex]}</g>
             <g id="slurs">{slurElements[page.pageIndex]}</g>
             {effectiveViewMode === "page" && page.pageIndex < plan.pages.length - 1 && (
               // Drawn inside the page's own svg, not as document whitespace, so pages stay
@@ -360,7 +372,7 @@ export function ScoreCanvas({
               />
             )}
             {dragState?.dragging && ghostPageIndex === page.pageIndex && (
-              <g id="annotation-drag-ghost" pointerEvents="none" opacity={0.6}>
+              <g id="annotation-drag-ghost" className="score-cursor-overlay" pointerEvents="none" opacity={0.6}>
                 <text
                   x={dragState.curX}
                   y={dragState.curY}

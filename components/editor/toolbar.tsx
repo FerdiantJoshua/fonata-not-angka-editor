@@ -140,7 +140,7 @@ export function Toolbar({
   const durationDisabled = isSelectMode && !noteState
 
   return (
-    <div className="flex h-11 items-center gap-1 border-b border-border bg-[var(--toolbar-bg)] px-3">
+    <div className="editor-toolbar flex h-11 items-center gap-1 border-b border-border bg-[var(--toolbar-bg)] px-3">
       {/* Duration Section */}
       <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         {durations.map(({ value, label, tooltip, shortcut }) => (

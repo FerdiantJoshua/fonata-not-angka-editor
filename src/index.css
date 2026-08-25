@@ -44,6 +44,7 @@
   
   /* Score-specific tokens */
   --score-canvas: oklch(0.98 0.005 90);
+  --score-canvas-workspace: oklch(0.09 0.005 260);  /* area behind the page, so the page reads as a sheet */
   --score-numeral: oklch(0.15 0 0);
   --score-barline: oklch(0.3 0 0);
   --score-cursor: oklch(0.55 0.2 220);
@@ -204,25 +205,47 @@
 
 /* Print styles for PDF export */
 @media print {
-  body {
+  html, body {
+    height: auto !important;
+    overflow: visible !important;
     background: white !important;
     color: black !important;
   }
-  
-  /* Hide UI elements */
-  header,
-  .toolbar-btn,
-  [data-slot="tooltip"],
-  [role="dialog"] {
-    display: none !important;
+
+  /* Release the shell's viewport-filling flex layout — fixes missing pages, not chrome. */
+  .app-shell,
+  .editor-body {
+    height: auto !important;
+    display: block !important;
+    overflow: visible !important;
   }
-  
-  /* Show only the score canvas — let paginated content flow past one viewport height
-     instead of being clipped by the editor's scrollable canvas container. */
+
   .score-canvas-container {
     overflow: visible !important;
     height: auto !important;
+    flex: none !important;
     background: white !important;
+  }
+
+  .score-page {
+    background: white !important;
+    margin: 0 !important;
+  }
+
+  /* Hide chrome — containers too, not just their controls, so nothing leaves a blank band. */
+  header,
+  .editor-toolbar,
+  .toolbar-btn,
+  [data-slot="tooltip"],
+  [role="dialog"],
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="popover-content"],
+  [data-slot="context-menu-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="dropdown-menu-sub-content"],
+  .toast-viewport {
+    display: none !important;
   }
 
   /* Hide panels */
@@ -230,9 +253,8 @@
     display: none !important;
   }
 
-  /* Hide cursor and selection in print */
-  .score-cursor,
-  [fill="var(--score-selection)"] {
+  /* Cursor, selection, active-part bar, drag ghost — id="cursor" repeats per page, use class */
+  .score-cursor-overlay {
     display: none !important;
   }
 

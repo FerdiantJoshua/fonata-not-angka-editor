@@ -769,7 +769,7 @@ export default function NotAngkaEditor() {
   }, [selectedNoteId, score])
 
   return (
-    <div className="flex h-screen flex-col bg-background">
+    <div className="app-shell flex h-screen flex-col bg-background">
       <TopBar
         filename={uiState.currentFilename || score.title || "Untitled Score"}
         isDirty={uiState.isDirty}
@@ -784,7 +784,7 @@ export default function NotAngkaEditor() {
         canUndo={canUndo}
         canRedo={canRedo}
         onShowShortcuts={() => setUiState({ shortcutsModalOpen: true })}
-        onOpenSettings={() => {}}
+        onOpenSettings={() => setUiState({ panelMode: "score" })}
         viewMode={uiState.viewMode}
         onToggleViewMode={() => setUiState({ viewMode: uiState.viewMode === "page" ? "pageless" : "page" })}
       />
@@ -813,7 +813,7 @@ export default function NotAngkaEditor() {
         onCollapseToggle={handleCollapseToggle}
       />
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="editor-body flex flex-1 overflow-hidden">
         <VoicePanel
           parts={score.parts}
           activePartId={editorState.activePart ?? ""}

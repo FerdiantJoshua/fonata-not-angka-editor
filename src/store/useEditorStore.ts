@@ -104,7 +104,6 @@ export interface UiState {
   viewMode: "page" | "pageless"   // per-user, localStorage-only — never in score/.notangka
   currentFilename: string
   isDirty: boolean
-  printSettingsDialogOpen: boolean
   validationWarningOpen: boolean
 }
 
@@ -151,7 +150,6 @@ export const useEditorStore = create<EditorStore>()(
         viewMode: loadViewMode(),
         currentFilename: "",
         isDirty: false,
-        printSettingsDialogOpen: false,
         validationWarningOpen: false,
       },
       exportPrefs: {},

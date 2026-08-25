@@ -147,6 +147,7 @@ function drawInvalidMeasureBorders(plan: LayoutPlan, row: RowLayout): React.Reac
       elements.push(
         <rect
           key={`invalid-${key}-r${row.rowIndex}`}
+          className="screen-only"
           x={measure.x} y={top}
           width={measure.width} height={bottom - top}
           fill="none" stroke={INVALID_MEASURE_COLOR} strokeWidth={INVALID_MEASURE_STROKE_WIDTH}

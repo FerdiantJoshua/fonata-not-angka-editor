@@ -12,6 +12,7 @@ import {
   Undo2,
   Redo2,
   HelpCircle,
+  Printer,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -98,6 +99,11 @@ export function TopBar({
               <FileText className="mr-2 h-4 w-4" />
               Save
               <DropdownMenuShortcut>Ctrl+S</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={onExportPdf}>
+              <Printer className="mr-2 h-4 w-4" />
+              Print / Export PDF...
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onImportMusicXml}>

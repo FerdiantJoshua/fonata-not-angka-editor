@@ -17,8 +17,8 @@ The following SHALL be absent from printed output:
 - the top bar, the toolbar, and any side panels — including their container elements, not merely the controls inside them, so that no empty band or residual border is printed where a hidden control used to sit,
 - the editing cursor, the selection highlight, and the active-part indicator,
 - the annotation drag ghost, if a drag happens to be in progress,
-- any dialog, popover, context menu, tooltip or toast that happens to be open, including a modal's backdrop overlay as well as its content,
-- screen-only editing affordances such as line-break markers, page-break markers and the page-separation hairline,
+- any dialog, popover, context menu, dropdown menu (including the top bar's File/Edit/View menus), tooltip or toast that happens to be open, including a modal's backdrop overlay as well as its content — these portal outside the top bar's own container, so hiding the top bar does not hide them on its own,
+- screen-only editing affordances such as line-break markers, page-break markers, the page-separation hairline, and the measure-duration validation border (the orange outline flagging a measure with the wrong number of beats),
 - part rows whose visibility is off.
 
 The score itself SHALL render identically on screen and in print, preserving the WYSIWYG guarantee: the same layout engine and the same visual output, differing only in what surrounding interface is shown.
@@ -42,6 +42,11 @@ The score itself SHALL render identically on screen and in print, preserving the
 
 - **WHEN** a toast, popover or modal dialog is open and the user prints
 - **THEN** neither the overlay content nor any backdrop dimming appears in the output
+
+#### Scenario: An open top bar menu is suppressed
+
+- **WHEN** the user opens the File menu and prints (for example, by selecting "Print / Export PDF" itself, or via Ctrl+P while the menu happens to still be open)
+- **THEN** the menu's items do not appear in the output
 
 #### Scenario: Hidden parts stay hidden
 
@@ -137,20 +142,20 @@ Every one of these SHALL be stored on the score, so each persists with the file 
 
 ---
 
-### Requirement: Printing is reachable from the toolbar
+### Requirement: Printing is reachable from the File menu
 
-Printing SHALL be available as a direct action in the toolbar, in addition to its existing entry in the File menu. Invoking it SHALL open the browser's print flow, from which the user can print or save as PDF.
+Printing SHALL be available as a "Print / Export PDF" item in the File menu, positioned after Save and before the MusicXML import/export items — grouped with the other ways of getting the score out of the editor, rather than with the note-editing tools in the toolbar. Invoking it SHALL open the browser's print flow, from which the user can print or save as PDF.
 
 Because the score's page settings are applied continuously to the visible canvas, the action requires no intermediate confirmation step.
 
-#### Scenario: Toolbar action prints
+#### Scenario: File menu action prints
 
-- **WHEN** the user activates the toolbar's print action
+- **WHEN** the user activates "Print / Export PDF" from the File menu
 - **THEN** the browser's print flow opens, offering save-as-PDF
 
-#### Scenario: Menu and toolbar agree
+#### Scenario: Menu and top-bar button agree
 
-- **WHEN** the user prints from the File menu and from the toolbar
+- **WHEN** the user prints from the File menu and from the top bar's Export PDF button
 - **THEN** both produce the same output through the same code path
 
 ---

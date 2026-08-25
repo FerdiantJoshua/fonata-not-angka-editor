@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { Slider } from "@/components/ui/slider"
+import { Switch } from "@/components/ui/switch"
 import { ChevronRight, Music2, FileText, Settings2, Type, MousePointer2 } from "lucide-react"
 import {
   Accordion,
@@ -21,7 +22,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion"
 import { keySignatureToName, nameToKeySignature } from "@/src/model/key-mapping"
-import type { Score, ScoreDisplaySettings, Duration, Accidental, ArticulationMark, Annotation } from "@/src/model"
+import type { Score, ScoreDisplaySettings, PageSize, Duration, Accidental, ArticulationMark, Annotation } from "@/src/model"
 
 type PanelMode = "none" | "score" | "note" | "slur" | "annotation"
 
@@ -62,6 +63,7 @@ interface PropertiesPanelProps {
 
 const keys = ["C", "Db", "D", "Eb", "E", "F", "F#", "Gb", "G", "Ab", "A", "Bb", "B"]
 const timeSignatures = ["2/4", "3/4", "4/4", "5/4", "6/8", "9/8", "12/8"]
+const pageSizes: PageSize[] = ["A4", "Letter", "A3"]
 
 export function PropertiesPanel({
   mode,
@@ -406,6 +408,32 @@ function ScoreSettingsForm({
                 max={60}
                 step={2}
                 className="w-full"
+              />
+            </div>
+
+            <Separator />
+
+            {/* Page Size */}
+            <div className="flex flex-col gap-1">
+              <Label className="text-xs text-muted-foreground">Page Size</Label>
+              <Select
+                value={displaySettings.pageSize}
+                onValueChange={(v) => onDisplayChange({ pageSize: v as PageSize })}
+              >
+                <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {pageSizes.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Show Bar Numbers */}
+            <div className="flex items-center justify-between">
+              <Label htmlFor="showBarNumbers" className="text-xs text-muted-foreground">Show Bar Numbers</Label>
+              <Switch
+                id="showBarNumbers"
+                checked={displaySettings.showBarNumbers}
+                onCheckedChange={(checked) => onDisplayChange({ showBarNumbers: checked })}
               />
             </div>
 
