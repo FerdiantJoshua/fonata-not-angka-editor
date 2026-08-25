@@ -28,10 +28,10 @@ export interface ScoreCanvasProps {
 
 const DRAG_THRESHOLD = 4  // px — pointer movement before a pointerdown on an annotation becomes a drag
 
-// PAGE_PIXEL_SIZES rounds A4/A3 up by ~0.5px. Firefox print fragmentation has zero overflow
-// tolerance (Chrome does), so that rounding alone spills a blank page after every page.
-// Trim the wrapper below it — svg itself is untouched, so no visual distortion.
-const PRINT_HEIGHT_GUARD_PX = 1
+// Trims each printed page's wrapper height so Firefox never sees it as taller than the
+// physical sheet (its print fragmentation has zero overflow tolerance, unlike Chrome).
+// 1px wasn't enough — bumped to 4px. Still invisible against normal margins (10mm+).
+const PRINT_HEIGHT_GUARD_PX = 4
 
 // beforeprint/afterprint, plus matchMedia("print") for browsers that only fire the media-query event.
 function usePrintDetection(): boolean {
@@ -329,7 +329,8 @@ export function ScoreCanvas({
             breakInside: "avoid",
             breakBefore: page.pageIndex > 0 ? "page" : "auto",  // break before, not after — see PRINT_HEIGHT_GUARD_PX note above
             width: plan.canvasWidth * effectiveZoom,  // match svg width so this never clips/pads horizontally
-            height: page.height * effectiveZoom - PRINT_HEIGHT_GUARD_PX,  // see PRINT_HEIGHT_GUARD_PX above
+            // guard only while printing — on screen it clipped the page-separation hairline (drawn at the exact bottom edge)
+            height: page.height * effectiveZoom - (isPrinting ? PRINT_HEIGHT_GUARD_PX : 0),
             overflow: "hidden",
           }}
         >
