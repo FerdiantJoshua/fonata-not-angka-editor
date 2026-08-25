@@ -1,5 +1,6 @@
 import type { Score } from "@/src/model"
 import type { LayoutPlan } from "./layout"
+import { flattenRows } from "./layout"
 
 // Hybrid hit testing: pure geometric lookup over LayoutPlan for rectangular regions (notes, dead
 // space, collapsed blocks, header), plus declarative `data-hit` attributes (resolved by the pointer
@@ -15,6 +16,7 @@ export type HitRegion =
   | { kind: "annotation"; annotationId: string }
   | { kind: "lyric"; partId: string; verseIndex: number; noteId: string }
   | { kind: "lineBreak"; measureIndex: number }
+  | { kind: "pageBreak"; measureIndex: number }
 
 // ── data-hit attribute values ────────────────────────────────────────────────
 // Centralized here so every render pass that emits one imports from a single source
@@ -33,6 +35,9 @@ export function lyricHitValue(partId: string, verseIndex: number, noteId: string
 }
 export function lineBreakHitValue(measureIndex: number): string {
   return `linebreak:${measureIndex}`
+}
+export function pageBreakHitValue(measureIndex: number): string {
+  return `pagebreak:${measureIndex}`
 }
 
 // Parses a `data-hit` attribute value back into a typed HitRegion.
@@ -62,6 +67,11 @@ export function parseDataHit(value: string): HitRegion | null {
       if (Number.isNaN(measureIndex)) return null
       return { kind: "lineBreak", measureIndex }
     }
+    case "pagebreak": {
+      const measureIndex = Number(rest)
+      if (Number.isNaN(measureIndex)) return null
+      return { kind: "pageBreak", measureIndex }
+    }
     default:
       return null
   }
@@ -70,15 +80,16 @@ export function parseDataHit(value: string): HitRegion | null {
 // ── Geometric hit test ───────────────────────────────────────────────────────
 // Fallback only — the caller checks closest("[data-hit]") first and calls this on a miss.
 export function hitTest(x: number, y: number, plan: LayoutPlan, score: Score): HitRegion {
-  const firstRow = plan.rows[0]
+  const rows = flattenRows(plan)
+  const firstRow = rows[0]
   if (!firstRow || y < firstRow.y) {
-    const left = score.displaySettings.margins.left
-    const right = plan.canvasWidth - score.displaySettings.margins.right
+    const left = plan.marginsPx.left
+    const right = plan.canvasWidth - plan.marginsPx.right
     if (x >= left && x <= right) return { kind: "header" }
     return { kind: "deadSpace" }
   }
 
-  const row = plan.rows.find((r) => y >= r.y && y < r.y + r.height)
+  const row = rows.find((r) => y >= r.y && y < r.y + r.height)
   if (!row) return { kind: "deadSpace" }
 
   // Resolve the part band under y (mirrors the active-part-highlight/invalid-measure
@@ -141,7 +152,7 @@ export function resolveAnnotationDropTarget(
   plan: LayoutPlan,
   score: Score,
 ): { partId: string | null; measureIndex: number; noteId: string | null } | null {
-  const row = plan.rows.find((r) => y >= r.y && y < r.y + r.height)
+  const row = flattenRows(plan).find((r) => y >= r.y && y < r.y + r.height)
   if (!row) return null
 
   const firstPartId = plan.partOrder[0]

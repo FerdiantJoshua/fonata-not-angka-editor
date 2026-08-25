@@ -6,6 +6,24 @@ Organized newest-first by change/milestone.
 
 ---
 
+## print-pagination (2026-08-25)
+
+Spec bumped v26→v27. All 35 tasks done (`pnpm build`/`tsc --noEmit`/`pnpm test` clean. Live browser verification (chrome-devtools MCP, mid-session) confirmed: 3-page pagination of `DEMO_SCORE` with no split rows; pageless view producing exactly one page with rows repacked continuously (no dead space); view-mode persistence across reload; `beforeprint`/`afterprint` forcing page geometry even when the on-screen mode is pageless, and reverting after; manual page-break toggle via the context menu creating a new page with the `↵`/`⤓` markers stacked (not overlapping) and the marker removable by click; annotation drag across a page boundary with the ghost's parent `<svg>` switching to the destination page mid-drag; Escape-cancel, below-threshold select, and shift+click range selection all still correct; and `@page`/dimensions verified correct for A4, Letter and A3. The 80%-print-scale scenario (9.3) was verified by structure (the `break-after`/`@page` CSS is correctly emitted) rather than by a rendered print-scale pixel diff, since no print-preview capture was available.
+
+**What changed and why:**
+- `LayoutPlan.rows: RowLayout[]` became `LayoutPlan.pages: PageLayout[]`, each page owning its `rows`. `RowLayout` also gained a `pageIndex` field (an implementation convenience beyond the design doc's `PageLayout` shape) so every render pass can bucket its output by page with a single field lookup instead of re-deriving page membership.
+- All 10 render passes now return output grouped by page (`ReactElement[][]`) instead of a flat array, while staying whole-score functions invoked once per render — never once per page, since slur/annotation resolution scans every row per lookup and would go quadratic otherwise.
+- `ScoreCanvas` renders one `<svg>` per page, each `viewBox`'d to its own absolute-coordinate band, wrapped in a `<div>` carrying `break-after`/`break-inside`. Mouse coordinate conversion moved from a single stored `svgRef` to `e.currentTarget` for discrete gestures and a new `clientToScore()` helper (picks the page by the pointer's `clientY`, with a nearest-page fallback) for drag-time conversion, since pointer capture retargets events to the capturing page.
+- `Score.displaySettings.margins` is now actually interpreted as millimetres (it was always documented that way but consumed as raw pixels) — converted to px at the layout boundary via `PX_PER_MM`. This is a visible ~4x margin increase on every existing score; expected and called out in the proposal, not a regression.
+- `Score.pageBreaks: number[]` added (format v1.1→v1.2, additive), same storage convention as `Score.lineBreaks` but a fully independent array — a page break forces a row break on its own (the row-packing pass unions both arrays into its forced-break set), so `togglePageBreak` never writes to `Score.lineBreaks`. An earlier version of this change had it write both arrays "to be safe," which just meant removing a page break left an orphaned line break behind and required two undo-worthy toggles to fully clear one break — corrected same-day after review. Wired into the measure context menu and a `⤓` on-canvas marker (offset one line below the `↵` line-break marker only to avoid overlap on the rare bar where a user has set both independently).
+- Page/pageless view mode added to `UserViewState`, persisted to its own localStorage key (`not-angka-view-state-v1`) — `uiState.zoom` was found to *not* actually persist across reloads today despite `UserViewState` being documented as localStorage-backed; view mode gets its own real persistence rather than inheriting that pre-existing gap.
+- Print always forces page-view geometry via a `beforeprint`/`afterprint` + `matchMedia("print")` listener in `ScoreCanvas`, regardless of the on-screen view mode.
+- Deleted three long-dead constants (`SLUR_BAND_HEIGHT`, `SLUR_CLEARANCE_GAP`, `ARC_STROKE_THICKNESS`) that documented a slur-arc height budget that was never implemented.
+
+**Known limitation kept on purpose (per proposal non-goals):** slur arcs still have no term in the row height budget and can overflow their row band by ~28-31px — safe under page-sized viewports, would not have been safe under row-level viewports. PDF generation is still the browser Print API, not a library.
+
+---
+
 ## select-mode-editing-and-layout-fixes (2026-07-19)
 
 Spec bumped v23→v24. All 28 tasks + same-day follow-ups done, `pnpm build`/`pnpm test` clean (103 tests). Not archived.

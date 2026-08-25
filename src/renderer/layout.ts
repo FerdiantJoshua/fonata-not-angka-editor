@@ -9,7 +9,11 @@ import {
   BAR_NUMBER_BOX_HEIGHT_EXTRA,
   BAR_NUMBER_BOX_TOP_MARGIN,
   OVERLINE_COUNT,
+  PAGE_PIXEL_SIZES,
+  PX_PER_MM,
 } from "@/src/model"
+
+export type ViewMode = "page" | "pageless"
 
 // ── Public interfaces ───────────────────────────────────────────────────────
 
@@ -47,6 +51,7 @@ export interface MeasureLayout {
 
 export interface RowLayout {
   rowIndex: number
+  pageIndex: number      // index into LayoutPlan.pages of the page this row belongs to
   y: number              // absolute SVG y (top of row)
   height: number         // total height including all parts + lyric lines + spacing
   measures: MeasureLayout[]
@@ -62,13 +67,30 @@ export interface RowLayout {
   rowContentBottom: number  // absolute SVG y of the bottom of the last part's content (for barlines)
 }
 
-export interface LayoutPlan {
+// A page owns its rows. Pageless is exactly one page covering the whole score — not a
+// separate mode or a branch in any render pass.
+export interface PageLayout {
+  pageIndex: number
+  y: number        // absolute SVG y (top of page, in the score's absolute coordinate space)
+  width: number
+  height: number
   rows: RowLayout[]
+}
+
+export interface LayoutPlan {
+  pages: PageLayout[]
   canvasWidth: number
   canvasHeight: number
   partOrder: string[]   // visible partIds in display order
-  headerHeight: number  // height reserved for score header
+  headerHeight: number  // height reserved for the full title block (page 0 only)
+  runningHeadHeight: number  // height reserved for the running head (pages 1+)
+  marginsPx: { top: number; right: number; bottom: number; left: number }  // Score.displaySettings.margins converted from mm to px
   invalidMeasures: Set<string>  // `${partId}:${measureIndex}` pairs whose voice-1 notes don't sum to the expected tick total
+}
+
+// rowIndex is global, so flattening back to one ordered list is always safe.
+export function flattenRows(plan: LayoutPlan): RowLayout[] {
+  return plan.pages.flatMap((p) => p.rows)
 }
 
 // ── Internal pipeline types ─────────────────────────────────────────────────
@@ -200,11 +222,16 @@ function estimateHeaderHeight(score: Score): number {
   return Math.ceil(h)
 }
 
-// ── Note vertical geometry ────────────────────────────────────────────────────
+// One-line running head on continuation pages — shorter than the page-0 title block.
+const RUNNING_HEAD_FONT_SCALE = 1.0
+const RUNNING_HEAD_GAP = 10  // px — initial top pad + gap before the first row
 
-export const SLUR_CLEARANCE_GAP = 4     // px gap between note top content and slur arc endpoint
-export const ARC_STROKE_THICKNESS = 1  // px stroke width of slur/tie arcs
-export const SLUR_BAND_HEIGHT = 24     // total px reserved above note content for slur arcs per row
+function estimateRunningHeadHeight(score: Score): number {
+  const fontSize = score.displaySettings.fontSize
+  return Math.ceil(fontSize * RUNNING_HEAD_FONT_SCALE + RUNNING_HEAD_GAP)
+}
+
+// ── Note vertical geometry ────────────────────────────────────────────────────
 
 const NOTE_TOP_CLEARANCE = 4      // px gap between numeral cap and the note's visual top boundary
 const NOTE_BOTTOM_CLEARANCE = 4   // px gap below numeral baseline for descenders and layout comfort
@@ -441,13 +468,15 @@ function pmHasForcedBreak(pm: PrelimMeasure, lineBreakSet: Set<number>): boolean
 function packMeasuresIntoRows(
   prelimMeasures: PrelimMeasure[],
   lineBreaks: number[],
+  pageBreaks: number[],
   measuresPerRow: number,
   maxRowWidth: number,
 ): RowGroup[] {
   const rowGroups: RowGroup[] = []
   let currentGroup: PrelimMeasure[] = []
   let currentGroupWidth = 0
-  const lineBreakSet = new Set(lineBreaks)
+  // A page break forces a row break too — union both sets.
+  const lineBreakSet = new Set([...lineBreaks, ...pageBreaks])
 
   for (let mi = 0; mi < prelimMeasures.length; mi++) {
     const pm = prelimMeasures[mi]
@@ -769,36 +798,75 @@ export function computeLayout(
   score: Score,
   canvasWidth: number,
   measureText: MeasureTextFn = defaultMeasureText,
+  viewMode: ViewMode = "page",
 ): LayoutPlan {
   const { displaySettings } = score
   const visibleParts = score.parts.filter((p) => p.visible)
   const partOrder = visibleParts.map((p) => p.id)
   const numMeasures = score.parts[0]?.measures.length ?? 0
 
+  // Margins are stored in mm; converted to px once here, then read from plan.marginsPx everywhere else.
+  const marginsPx = {
+    top: displaySettings.margins.top * PX_PER_MM,
+    right: displaySettings.margins.right * PX_PER_MM,
+    bottom: displaySettings.margins.bottom * PX_PER_MM,
+    left: displaySettings.margins.left * PX_PER_MM,
+  }
+
   const headerH = estimateHeaderHeight(score)
+  const runningHeadH = estimateRunningHeadHeight(score)
+  // Pageless = one page of unbounded height. Infinity means the overflow check never trips.
+  const pageHeightPx = viewMode === "pageless" ? Number.POSITIVE_INFINITY : PAGE_PIXEL_SIZES[displaySettings.pageSize].height
+
   // Bar numbers off = box occupies no horizontal space it doesn't draw.
   const labelColWidth = displaySettings.voiceLabelWidth + (displaySettings.showBarNumbers ? BAR_NUMBER_BOX_WIDTH : 0)
-  const maxRowWidth = canvasWidth - displaySettings.margins.left - displaySettings.margins.right - labelColWidth
+  const maxRowWidth = canvasWidth - marginsPx.left - marginsPx.right - labelColWidth
 
   const prelimMeasures = buildPrelimMeasures(visibleParts, numMeasures, displaySettings, measureText)
   const invalidMeasures = computeInvalidMeasures(score, visibleParts, prelimMeasures)
-  const rowGroups = packMeasuresIntoRows(prelimMeasures, score.lineBreaks, score.measuresPerRow, maxRowWidth)
+  const rowGroups = packMeasuresIntoRows(prelimMeasures, score.lineBreaks, score.pageBreaks, score.measuresPerRow, maxRowWidth)
 
+  // p===0 is guarded explicitly: 0 * Infinity is NaN in JS, not 0.
+  function pageContentTop(p: number): number {
+    return (p === 0 ? 0 : p * pageHeightPx) + marginsPx.top + (p === 0 ? headerH : runningHeadH)
+  }
+  function pageContentBottom(p: number): number {
+    return (p === 0 ? pageHeightPx : (p + 1) * pageHeightPx) - marginsPx.bottom
+  }
+
+  const forcedPageBreakSet = new Set(score.pageBreaks)
   const rows: RowLayout[] = []
-  let rowY = headerH + displaySettings.margins.top
+  let rowY = pageContentTop(0)
+  let pageIndex = 0
 
   for (let ri = 0; ri < rowGroups.length; ri++) {
     const group = rowGroups[ri]
-    const contentX = displaySettings.margins.left + labelColWidth
+    const contentX = marginsPx.left + labelColWidth
     const groupMeasureIdxs = new Set(group.measures.map((pm) => pm.measureIndex))
+    const groupFirstMeasureIndex = group.measures[0]?.measureIndex
 
     const annMetrics = computeAnnotationBandMetrics(score.annotations, groupMeasureIdxs, displaySettings.fontSize)
     const labelBandH = computeLabelBandH(score, group, displaySettings.fontSize)
     const heights = computePartHeightBudgets(group, visibleParts, partOrder, annMetrics, labelBandH, displaySettings)
-    const positions = computeRowPositions(group, visibleParts, partOrder, heights, annMetrics, displaySettings, rowY)
 
+    // computeRowPositions is additive in rowY, so a y=0 trial call gives the row's true
+    // height before we know where it'll land.
+    const trialPositions = computeRowPositions(group, visibleParts, partOrder, heights, annMetrics, displaySettings, 0)
+    const thisRowH = trialPositions.rowContentBottom + LYRIC_BOTTOM_PAD
+
+    if (viewMode !== "pageless") {
+      const atPageTop = Math.abs(rowY - pageContentTop(pageIndex)) < 0.01
+      const forcedBreak = groupFirstMeasureIndex !== undefined && forcedPageBreakSet.has(groupFirstMeasureIndex)
+      // Skip the overflow check at a page's content top — an oversize row gets placed once
+      // and allowed to overflow, never bounced to another page.
+      if (!atPageTop && (forcedBreak || rowY + thisRowH > pageContentBottom(pageIndex))) {
+        pageIndex += 1
+        rowY = pageContentTop(pageIndex)
+      }
+    }
+
+    const positions = computeRowPositions(group, visibleParts, partOrder, heights, annMetrics, displaySettings, rowY)
     const { rowContentBottom, partBaselines } = positions
-    const thisRowH = rowContentBottom - rowY + LYRIC_BOTTOM_PAD
 
     const measureLayouts: MeasureLayout[] = []
     let measureX = contentX
@@ -809,6 +877,7 @@ export function computeLayout(
 
     rows.push({
       rowIndex: ri,
+      pageIndex,
       y: rowY,
       height: thisRowH,
       measures: measureLayouts,
@@ -827,15 +896,37 @@ export function computeLayout(
     rowY += thisRowH
   }
 
-  const canvasHeight = rowY + displaySettings.margins.bottom
+  const pageCount = viewMode === "pageless" ? 1 : pageIndex + 1
+  const canvasHeight = viewMode === "pageless" ? rowY + marginsPx.bottom : pageCount * pageHeightPx
 
-  return { rows, canvasWidth, canvasHeight, partOrder, headerHeight: headerH, invalidMeasures }
+  const pages: PageLayout[] = []
+  for (let p = 0; p < pageCount; p++) {
+    const pageHeight = viewMode === "pageless" ? canvasHeight : pageHeightPx
+    pages.push({
+      pageIndex: p,
+      y: p * pageHeight,
+      width: canvasWidth,
+      height: pageHeight,
+      rows: rows.filter((r) => r.pageIndex === p),
+    })
+  }
+
+  return {
+    pages,
+    canvasWidth,
+    canvasHeight,
+    partOrder,
+    headerHeight: headerH,
+    runningHeadHeight: runningHeadH,
+    marginsPx,
+    invalidMeasures,
+  }
 }
 
 // ── assertTickAlignment ──────────────────────────────────────────────────────
 
 export function assertTickAlignment(plan: LayoutPlan): void {
-  for (const row of plan.rows) {
+  for (const row of flattenRows(plan)) {
     for (const measure of row.measures) {
       // Collect all noteLayouts for this measure, group by tickOffset
       const byTick = new Map<number, number[]>()  // tickOffset → list of x values

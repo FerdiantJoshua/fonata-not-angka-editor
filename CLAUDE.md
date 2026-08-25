@@ -89,7 +89,7 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `not-angka-editor-spec-v26.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `not-angka-editor-spec-v27.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 
@@ -113,6 +113,8 @@ Other docs: `not-angka-editor-spec-v26.md` (source of truth), `decision-history.
 Audio playback, Mode B (2 voices/row), hairpin graphics, cloud sync, mobile/touch, MIDI import. See spec §6.
 
 ## Current Known Limitations
+
+- Slur arcs have no term in the row height budget: they overflow their row band by up to ~28px (~31px including the invisible hit corridor). The three constants that once documented a planned budget for this (`SLUR_BAND_HEIGHT`, `SLUR_CLEARANCE_GAP`, `ARC_STROKE_THICKNESS`) were dead code (declared, never read) and were deleted in `print-pagination`. Safe today only because a page viewport is far larger than 28px — would not be safe under row-level viewports.
 
 - No coalesce arbitrary-content-to-tuplet outside the `Alt+2`–`Alt+7` selection flow.
 - Septuplet's alternate `normal:6` (3-beat span) ratio not wired in — only `normal:4`.

@@ -37,6 +37,7 @@ function makeScore(parts: Part[], annotations: Annotation[] = []): Score {
     layoutMode: "onePerRow",
     measuresPerRow: 4,
     lineBreaks: [],
+    pageBreaks: [],
     slurs: [],
     annotations,
     displaySettings: DEFAULT_DISPLAY_SETTINGS,

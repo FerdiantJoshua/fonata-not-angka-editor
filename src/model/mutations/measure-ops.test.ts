@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { createMeasure } from "../accessors/factory"
 import { DEFAULT_DISPLAY_SETTINGS } from "../constants"
-import { deleteMeasureAtCursor, insertMeasureAfterCursor, collapseMeasures, toggleLineBreakAfterMeasure } from "./measure-ops"
+import { deleteMeasureAtCursor, insertMeasureAfterCursor, collapseMeasures, toggleLineBreakAfterMeasure, togglePageBreakAfterMeasure } from "./measure-ops"
 import { insertNoteAtCursor } from "./entry"
 import type { Score, Part, Annotation, Slur } from "../types"
 
@@ -37,6 +37,7 @@ function makeScore(parts: Part[], patch: Partial<Score> = {}): Score {
     layoutMode: "onePerRow",
     measuresPerRow: 4,
     lineBreaks: [],
+    pageBreaks: [],
     slurs: [],
     annotations: [],
     displaySettings: DEFAULT_DISPLAY_SETTINGS,
@@ -197,5 +198,49 @@ describe("toggleLineBreakAfterMeasure — collapsed-block awareness", () => {
     const score = makeScoreWithBlock()
     const result = toggleLineBreakAfterMeasure(score, 5)
     expect(result.score.lineBreaks).toEqual([])
+  })
+})
+
+// ── Manual page break ──────────────────────────────────────────────────────
+// pageBreaks and lineBreaks are independent arrays — toggling one never writes the other.
+
+describe("togglePageBreakAfterMeasure — independent of lineBreaks", () => {
+  it("stores only in pageBreaks, leaving lineBreaks untouched", () => {
+    const score = makeScore([makePart("p1", "S", 6)])
+    const result = togglePageBreakAfterMeasure(score, 1)
+    expect(result.score.pageBreaks).toEqual([2])
+    expect(result.score.lineBreaks).toEqual([])
+  })
+
+  it("is symmetric — toggling the same target twice removes the break, in one step", () => {
+    const score = makeScore([makePart("p1", "S", 6)])
+    const once = togglePageBreakAfterMeasure(score, 1).score
+    expect(once.pageBreaks).toEqual([2])
+    const twice = togglePageBreakAfterMeasure(once, 1).score
+    expect(twice.pageBreaks).toEqual([])
+  })
+
+  it("does not disturb an independently-set line break at the same measure", () => {
+    let score = makeScore([makePart("p1", "S", 6)])
+    score = toggleLineBreakAfterMeasure(score, 1).score
+    expect(score.lineBreaks).toEqual([2])
+    score = togglePageBreakAfterMeasure(score, 1).score
+    expect(score.pageBreaks).toEqual([2])
+    expect(score.lineBreaks).toEqual([2])  // unchanged by the page-break toggle
+    score = togglePageBreakAfterMeasure(score, 1).score  // remove the page break only
+    expect(score.pageBreaks).toEqual([])
+    expect(score.lineBreaks).toEqual([2])  // line break survives independently
+  })
+
+  it("block-aware targeting mirrors toggleLineBreakAfterMeasure", () => {
+    const score = collapseMeasures(makeScore([makePart("p1", "S", 6)]), 2, 3).score
+    const result = togglePageBreakAfterMeasure(score, 3)  // interior of the block
+    expect(result.score.pageBreaks).toEqual([2])
+  })
+
+  it("no-op on the part's last measure", () => {
+    const score = makeScore([makePart("p1", "S", 6)])
+    const result = togglePageBreakAfterMeasure(score, 5)
+    expect(result.score.pageBreaks).toEqual([])
   })
 })

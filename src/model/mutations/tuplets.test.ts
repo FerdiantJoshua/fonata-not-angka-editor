@@ -53,6 +53,7 @@ function makeScore(parts: Part[], timeSignature = { numerator: 4, denominator: 4
     layoutMode: "onePerRow",
     measuresPerRow: 4,
     lineBreaks: [],
+    pageBreaks: [],
     slurs: [],
     annotations: [],
     displaySettings: DEFAULT_DISPLAY_SETTINGS,

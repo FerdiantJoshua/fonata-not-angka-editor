@@ -1,8 +1,8 @@
 import type { Score, Note, ScoreDisplaySettings } from "@/src/model"
 import { OVERLINE_COUNT, SCORE_FONT } from "@/src/model"
 import { effectiveTimeSignatures } from "@/src/model/accessors"
-import type { LayoutPlan, NoteLayout, RowLayout } from "./layout"
-import { numeralCapH } from "./layout"
+import type { LayoutPlan, NoteLayout } from "./layout"
+import { numeralCapH, flattenRows } from "./layout"
 
 // ── Types exported for overline renderer ───────────────────────────────────
 
@@ -26,6 +26,7 @@ export interface PartOverlineData {
 export interface MeasureOverlineData {
   measureIndex: number
   rowIndex: number
+  pageIndex: number
   parts: PartOverlineData[]
   division: number
   timeSignature: { numerator: number; denominator: number }
@@ -155,7 +156,7 @@ function renderDotNote(note: Note, noteLayout: NoteLayout): React.ReactElement {
 
 // Rows hold a contiguous range of measures, so binary search works.
 function noteRowIndex(plan: LayoutPlan, measureIndex: number): number {
-  const rows = plan.rows
+  const rows = flattenRows(plan)
   let lo = 0, hi = rows.length - 1
   while (lo <= hi) {
     const mid = (lo + hi) >>> 1
@@ -169,38 +170,38 @@ function noteRowIndex(plan: LayoutPlan, measureIndex: number): number {
   return -1
 }
 
+// Pushes into the page bucket(s) it belongs to — a split tie's two segments can land on
+// different pages.
 function renderTieArc(
   plan: LayoutPlan,
   fromNoteLayout: NoteLayout,
   toNoteLayout: NoteLayout,
   fontSize: number,
   key: string,
-): React.ReactElement[] {
+  rowPageMap: Map<number, number>,
+  elementsByPage: React.ReactElement[][],
+): void {
   const fromRowIdx = noteRowIndex(plan, fromNoteLayout.measureIndex)
   const toRowIdx   = noteRowIndex(plan, toNoteLayout.measureIndex)
+  const fromPage = rowPageMap.get(fromRowIdx) ?? 0
+  const toPage = rowPageMap.get(toRowIdx) ?? 0
 
   const x1 = fromNoteLayout.x + numeralHalfW(fontSize)
   const x2 = toNoteLayout.x - numeralHalfW(fontSize)
   const y1 = fromNoteLayout.y
   const y2 = toNoteLayout.y
 
-  if (fromRowIdx === toRowIdx || fromRowIdx < 0 || toRowIdx < 0) {
+  const rows = flattenRows(plan)
+  const startRow = fromRowIdx >= 0 ? rows.find((r) => r.rowIndex === fromRowIdx) : undefined
+  const endRow = toRowIdx >= 0 ? rows.find((r) => r.rowIndex === toRowIdx) : undefined
+
+  if (fromRowIdx === toRowIdx || !startRow || !endRow) {
     // Same row (or layout not found): single-arc path (original behaviour)
     const cy = y1 + TIE_ARC_BULGE
     const midX = (x1 + x2) / 2
     const d = `M ${x1} ${y1} C ${midX} ${cy}, ${midX} ${cy}, ${x2} ${y2}`
-    return [<path key={key} d={d} fill="none" stroke="#1a1a1a" strokeWidth={1} />]
-  }
-
-  // Different rows: split into start-row and end-row segments
-  const startRow = plan.rows[fromRowIdx] as RowLayout | undefined
-  const endRow   = plan.rows[toRowIdx]   as RowLayout | undefined
-  if (!startRow || !endRow) {
-    // Fallback: single arc (won't look right but won't crash)
-    const cy = y1 + TIE_ARC_BULGE
-    const midX = (x1 + x2) / 2
-    const d = `M ${x1} ${y1} C ${midX} ${cy}, ${midX} ${cy}, ${x2} ${y2}`
-    return [<path key={key} d={d} fill="none" stroke="#1a1a1a" strokeWidth={1} />]
+    elementsByPage[fromPage]?.push(<path key={key} d={d} fill="none" stroke="#1a1a1a" strokeWidth={1} />)
+    return
   }
 
   // Right edge of start row (last measure's x + width)
@@ -218,10 +219,8 @@ function renderTieArc(
   const endMidX = (rowLeftEdge + x2) / 2
   const dEnd = `M ${rowLeftEdge} ${y2} C ${endMidX} ${y2 + TIE_ARC_BULGE}, ${endMidX} ${y2 + TIE_ARC_BULGE}, ${x2} ${y2}`
 
-  return [
-    <path key={`${key}-start`} d={dStart} fill="none" stroke="#1a1a1a" strokeWidth={1} />,
-    <path key={`${key}-end`}   d={dEnd}   fill="none" stroke="#1a1a1a" strokeWidth={1} />,
-  ]
+  elementsByPage[fromPage]?.push(<path key={`${key}-start`} d={dStart} fill="none" stroke="#1a1a1a" strokeWidth={1} />)
+  elementsByPage[toPage]?.push(<path key={`${key}-end`} d={dEnd} fill="none" stroke="#1a1a1a" strokeWidth={1} />)
 }
 
 // ── renderNotes ─────────────────────────────────────────────────────────────
@@ -230,18 +229,20 @@ export function renderNotes(
   plan: LayoutPlan,
   score: Score,
 ): {
-  elements: React.ReactElement[]
+  elements: React.ReactElement[][]
   measureData: MeasureOverlineData[]
 } {
   const displaySettings: ScoreDisplaySettings = score.displaySettings
   const fontSize = displaySettings.fontSize
-  const elements: React.ReactElement[] = []
+  const elements: React.ReactElement[][] = plan.pages.map(() => [])
   const measureData: MeasureOverlineData[] = []
   const tsPerMeasure = effectiveTimeSignatures(score)
 
-  // Build flat map of all noteLayouts for tie arc resolution
+  // Flat map of all noteLayouts for tie arc resolution, plus row → page for bucketing.
   const allNoteLayouts = new Map<string, NoteLayout>()
-  for (const row of plan.rows) {
+  const rowPageMap = new Map<number, number>()
+  for (const row of flattenRows(plan)) {
+    rowPageMap.set(row.rowIndex, row.pageIndex)
     for (const measure of row.measures) {
       for (const nl of Object.values(measure.noteLayouts)) {
         allNoteLayouts.set(nl.noteId, nl)
@@ -275,7 +276,8 @@ export function renderNotes(
   }
 
   // Render each row
-  for (const row of plan.rows) {
+  for (const row of flattenRows(plan)) {
+    const pageElements = elements[row.pageIndex]
     for (const measure of row.measures) {
       const overlineParts: PartOverlineData[] = []
 
@@ -294,15 +296,15 @@ export function renderNotes(
 
           // Render the note/rest/dot
           if (note.type === "dot") {
-            elements.push(renderDotNote(note, noteLayout))
+            pageElements.push(renderDotNote(note, noteLayout))
           } else if (note.type === "rest") {
-            elements.push(renderNumeral(note, noteLayout, fontSize))
+            pageElements.push(renderNumeral(note, noteLayout, fontSize))
           } else {
             // note
-            elements.push(renderNumeral(note, noteLayout, fontSize))
+            pageElements.push(renderNumeral(note, noteLayout, fontSize))
             const acc = renderAccidental(note, noteLayout, fontSize)
-            if (acc) elements.push(acc)
-            elements.push(...renderOctaveDots(note, noteLayout, fontSize))
+            if (acc) pageElements.push(acc)
+            pageElements.push(...renderOctaveDots(note, noteLayout, fontSize))
             // articulations are rendered in another pass articulation-renderer.tsx
           }
 
@@ -312,7 +314,7 @@ export function renderNotes(
             if (nxtId) {
               const nxtNl = allNoteLayouts.get(nxtId)
               if (nxtNl) {
-                elements.push(...renderTieArc(plan, noteLayout, nxtNl, fontSize, `${note.id}-tie`))
+                renderTieArc(plan, noteLayout, nxtNl, fontSize, `${note.id}-tie`, rowPageMap, elements)
               }
             }
           }
@@ -340,6 +342,7 @@ export function renderNotes(
       measureData.push({
         measureIndex: measure.measureIndex,
         rowIndex: row.rowIndex,
+        pageIndex: row.pageIndex,
         parts: overlineParts,
         division: measure.division,
         timeSignature: tsPerMeasure[measure.measureIndex] ?? score.timeSignature,

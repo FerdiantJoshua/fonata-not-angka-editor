@@ -1,7 +1,7 @@
 import type { Score, Annotation } from "@/src/model"
 import { SCORE_FONT, MEASURE_LEFT_PAD } from "@/src/model"
 import type { LayoutPlan, RowLayout, NoteLayout, MeasureLayout } from "./layout"
-import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA } from "./layout"
+import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA, flattenRows } from "./layout"
 import { annotationHitValue } from "./hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
 
@@ -47,8 +47,8 @@ export function renderAnnotations(
   plan: LayoutPlan,
   score: Score,
   editorState: Pick<EditorState, "mode" | "cursorPosition" | "selectedAnnotationId" | "annotationBand">,
-): React.ReactElement[] {
-  const elements: React.ReactElement[] = []
+): React.ReactElement[][] {
+  const elements: React.ReactElement[][] = plan.pages.map(() => [])
   const ds = score.displaySettings
   const fontSize = ds.fontSize * ANNOTATION_FONT_SCALE
 
@@ -56,7 +56,7 @@ export function renderAnnotations(
   const noteMap = new Map<string, { nl: NoteLayout; row: RowLayout }>()
   // measureIndex → { MeasureLayout, RowLayout }
   const measureMap = new Map<number, { ml: MeasureLayout; row: RowLayout }>()
-  for (const row of plan.rows) {
+  for (const row of flattenRows(plan)) {
     for (const ml of row.measures) {
       measureMap.set(ml.measureIndex, { ml, row })
       for (const id in ml.noteLayouts) {
@@ -143,6 +143,7 @@ export function renderAnnotations(
     if (!anchor) continue
     const baseline = bandBaseline(a, anchor.row)
     if (baseline === null) continue
+    const pageElements = elements[anchor.row.pageIndex]
 
     const stackIdx = stackIndexMap.get(a.id) ?? 0
     const groupSize = groupSizeMap.get(a.id) ?? 1
@@ -159,7 +160,7 @@ export function renderAnnotations(
 
     if (inAnnotationMode && a.id === editorState.selectedAnnotationId) {
       const w = measureText(text, fontSize, bold)
-      elements.push(
+      pageElements.push(
         <rect
           key={`ann-sel-${a.id}`}
           x={anchor.x - SELECTION_PAD}
@@ -177,7 +178,7 @@ export function renderAnnotations(
 
     // Bounding hit target behind the glyph ink so a near-miss click still resolves to this annotation.
     const hitW = measureText(text, fontSize, bold)
-    elements.push(
+    pageElements.push(
       <rect
         key={`annhit-${a.id}`}
         x={anchor.x - SELECTION_PAD}
@@ -190,7 +191,7 @@ export function renderAnnotations(
       />,
     )
 
-    elements.push(
+    pageElements.push(
       <text
         key={`ann-${a.id}`}
         x={anchor.x}
@@ -221,12 +222,13 @@ export function renderAnnotations(
       const hit = noteMap.get(cursorNote.id)
       if (hit) {
         const { nl, row } = hit
+        const pageElements = elements[row.pageIndex]
         if (editorState.annotationBand === "system") {
           // Full-width guide across the row, labeled ALL.
           const y = row.systemAnnotationTop ?? (row.barNumberBoxBottom + fontSize)
-          const x1 = ds.margins.left
-          const x2 = plan.canvasWidth - ds.margins.right
-          elements.push(
+          const x1 = plan.marginsPx.left
+          const x2 = plan.canvasWidth - plan.marginsPx.right
+          pageElements.push(
             <rect
               key="ann-cursor-sys-bg"
               x={x1}
@@ -263,7 +265,7 @@ export function renderAnnotations(
             </text>,
           )
           // Slot tick so the horizontal position is visible too.
-          elements.push(
+          pageElements.push(
             <line
               key="ann-cursor-sys-tick"
               x1={nl.slotX}
@@ -279,7 +281,7 @@ export function renderAnnotations(
           // Localized caret just above this part's notes, labeled with the part name.
           const caretBottom = nl.topY - 1
           const caretTop = caretBottom - fontSize
-          elements.push(
+          pageElements.push(
             <line
               key="ann-cursor-caret"
               x1={nl.slotX}

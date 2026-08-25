@@ -73,6 +73,7 @@ describe("round-trip: serialize -> parse deep equality", () => {
       layoutMode: "onePerRow",
       measuresPerRow: 4,
       lineBreaks: [],
+      pageBreaks: [],
       slurs: [],
       annotations: [],
       displaySettings: DEFAULT_DISPLAY_SETTINGS,

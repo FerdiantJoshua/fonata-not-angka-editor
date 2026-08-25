@@ -24,6 +24,7 @@ import {
   setMeasureTimeSignatureChange,
   addPart, removePart, collapseMeasures, expandMeasures, resolveCollapseAction,
   toggleLineBreak, toggleLineBreakAfterMeasure, resolveLineBreakAfterMeasureStoredIndex, noteIdToCursorPosition, reorderParts, reanchorAnnotation,
+  togglePageBreak, togglePageBreakAfterMeasure,
   insertMeasureAfterCursor, deleteMeasureAtCursor, duplicateMeasure, measureHasNonRest,
   replaceInPlaceAtCursor, replaceDurationAtCursor, shiftOctaveOnNote, toggleAccidentalOnNote,
   toggleArticulationOnNote, toggleTiedOnNote,
@@ -432,6 +433,9 @@ export default function NotAngkaEditor() {
       case "lineBreak":
         setScore(toggleLineBreak(score, region.measureIndex).score)
         return
+      case "pageBreak":
+        setScore(togglePageBreak(score, region.measureIndex).score)
+        return
       case "deadSpace":
         setEditorState({
           mode: "select",
@@ -519,6 +523,10 @@ export default function NotAngkaEditor() {
 
   const handleContextLineBreak = () => withValidTarget((t) => {
     setScore(toggleLineBreakAfterMeasure(score, t.measureIndex).score)
+  })
+
+  const handleContextPageBreak = () => withValidTarget((t) => {
+    setScore(togglePageBreakAfterMeasure(score, t.measureIndex).score)
   })
 
   const contextTargetMeasure = contextMenuTarget
@@ -777,6 +785,8 @@ export default function NotAngkaEditor() {
         canRedo={canRedo}
         onShowShortcuts={() => setUiState({ shortcutsModalOpen: true })}
         onOpenSettings={() => {}}
+        viewMode={uiState.viewMode}
+        onToggleViewMode={() => setUiState({ viewMode: uiState.viewMode === "page" ? "pageless" : "page" })}
       />
 
       <Toolbar
@@ -828,6 +838,7 @@ export default function NotAngkaEditor() {
               score={score}
               displaySettings={score.displaySettings}
               zoom={uiState.zoom}
+              viewMode={uiState.viewMode}
               selectedNoteId={selectedNoteId}
               editorState={editorState}
               onHit={handleCanvasHit}
@@ -853,6 +864,12 @@ export default function NotAngkaEditor() {
               score.lineBreaks.includes(resolveLineBreakAfterMeasureStoredIndex(score, contextMenuTarget.measureIndex) ?? -1)
                 ? "Remove line break"
                 : "Force line break after this bar"}
+            </ContextMenuItem>
+            <ContextMenuItem disabled={!contextMenuTarget} onSelect={handleContextPageBreak}>
+              {contextMenuTarget &&
+              score.pageBreaks.includes(resolveLineBreakAfterMeasureStoredIndex(score, contextMenuTarget.measureIndex) ?? -1)
+                ? "Remove page break"
+                : "Force page break after this bar"}
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>

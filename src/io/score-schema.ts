@@ -121,6 +121,8 @@ export const scoreSchema = z.object({
   layoutMode: z.literal("onePerRow"),
   measuresPerRow: z.number(),
   lineBreaks: z.array(z.number()),
+  // Added in v1.2 — .default([]) is the defaulting mechanism for scores saved at 1.1 or earlier.
+  pageBreaks: z.array(z.number()).default([]),
   slurs: z.array(slurSchema),
   annotations: z.array(annotationSchema),
   displaySettings: displaySettingsSchema,

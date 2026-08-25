@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.26  
+**Version:** 0.27  
 **Status:** Draft — under review  
-**Last updated:** 2026-08-24
+**Last updated:** 2026-08-25
 
 ---
 
@@ -518,6 +518,10 @@ The layout engine arranges measures into rows automatically. User sets a **maxim
 
 - Stored as `<print new-system="yes"/>` in MusicXML — **fully supported, no extension needed**.
 - Shown as a small `↵` marker beside the **right barline of the bar the break is set on** (i.e. at the end of the row, next to the last bar before the break) — a screen-only editing aid, excluded from print output and reserving no layout space. **M7.5:** a plain click on the marker removes the break immediately (`toggleLineBreak`, one undo step) without touching cursor position or editor mode — the mouse twin of re-pressing `Ctrl+Shift+Enter` on that same bar (§5.2).
+
+#### Manual page break (print-pagination, v27)
+
+The measure context menu offers "Force page break after this bar," mirroring the manual line-break affordance above — same head-of-collapsed-block redirection, same toggle behavior. Stored in `Score.pageBreaks: number[]` (§4.3), same storage convention as `Score.lineBreaks` (a sorted array of measure indices) but a **separate, independent array** — toggling a page break never writes to `Score.lineBreaks`. A page break forces a row break on its own, by definition (a page is a stronger break than a row): the layout engine's row-packing pass treats `Score.pageBreaks` as forcing a row boundary the same way it treats `Score.lineBreaks`, without the two arrays needing to be kept in sync. Because they're independent, a bar can carry a line break, a page break, or (redundantly, if the user sets both) either or both — the row-break effect is identical in every case. Shown as a small `⤓` marker one line below the `↵` marker when both happen to fall on the same bar, so neither is obscured; clicking it removes the break the same way. See §3.20 for the pagination behavior this drives.
 - **Block-aware targeting (select-mode-editing-and-layout-fixes, spec v24):** a collapsed multi-rest block (§3.15) is atomic — it can only ever break **before** its own start, never mid-group. If the bar *N* being targeted (or the naive stored index *N+1*) falls inside a collapsed group, the toggle redirects to that group's **first** measure instead of storing an interior index — "this block starts a new row." The `↵` marker then renders at the bar immediately *before* the block's start (the block's own left/start edge), consistent with the "break before bar N+1" semantics everywhere else — not at the block's right edge, which was the pre-v24 behavior and disagreed with both the marker's own "after bar N" framing and reflow (a later expand of the block could break mid-former-block). There is no "break after block" gesture — only break-before is offered.
 
 #### Measures per row
@@ -610,8 +614,8 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"1.1"` (adds `ScoreDisplaySettings.pageSize` and `.showBarNumbers`, §4.3 — additive, no migration registered for this step).
-- The app defines a single constant `CURRENT_VERSION = "1.1"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
+- Initial version: `"1.0"`. Current version: `"1.2"` (adds `Score.pageBreaks`, §3.20/§4.3 — additive, no migration registered for this step; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers`).
+- The app defines a single constant `CURRENT_VERSION = "1.2"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
 - Scores that predate the current `Measure.keyChange` object shape still load: a legacy bare-string `keyChange` is normalised to `{ key, tonicMode }` (using the score's tonic mode) by an unconditional legacy pre-pass that runs ahead of the version gate — it is not a registered migration, since no file was ever stamped with a version that shape belonged to.
 
 #### Migration module interface
@@ -654,14 +658,31 @@ interface Migration {
 - Lyrics, slurs, ties, dynamics, and tempo imported where present.
 - A **conversion report** is shown for unsupported or ambiguous elements.
 
-### 3.20 PDF Export
+### 3.20 Pagination and PDF Export
 
 - File → Export → PDF renders the score to a print-ready PDF.
 - **v1:** Browser Print API with a print-specific CSS stylesheet. The score SVG renders identically in print mode — same layout engine, same visual output, differing only in what surrounding interface chrome is shown. Interface chrome (top bar, toolbar, side panels), editing affordances (cursor, selection highlight, active-part indicator) and any open dialog/popover/toast are suppressed in print; hidden parts stay hidden.
 - **Architecture note:** The rendering layer is kept **decoupled from the print mechanism** from the start — the SVG renderer produces a self-contained SVG document that can be passed to any output pipeline. This makes it straightforward to add a PDF library (jsPDF, PDFKit) or a server-side Puppeteer pipeline in v2 without restructuring the renderer.
-- Print settings (v1): page size (A4/Letter/A3), margins, font size, measures per row override, bar numbers on/off. Page geometry (`@page` size + margins) and `break-inside: avoid` on system rows keep a row from splitting across a page boundary.
+- Print settings (v1): page size (A4/Letter/A3), margins, font size, measures per row override, bar numbers on/off.
 - **All print settings persist in the score** (`Score.displaySettings`, §4.3) — not in `UserViewState` — so a saved `.notangka` file reproduces the same printed output on any machine. A print-settings dialog, reached from the PDF export action, exposes all five controls; adjusting any control updates the on-screen canvas immediately (the dialog doubles as a live preview), and confirming invokes the browser's print flow (`window.print()`), from which the user saves as PDF.
 - `showBarNumbers` is a layout-engine input, not a CSS toggle: turning it off reclaims the bar-number gutter width for measure content rather than leaving an empty gap, identically on screen and in print (§4.5).
+
+**Pagination (print-pagination, v27).** A system row is never split across a page boundary. When a row's bottom edge would fall below the current page's content area (the page bounded by the score's top and bottom margins), the row starts at the top of the next page's content area instead, leaving the remaining space on the previous page empty. A row taller than a full page's content area — for example many parts each carrying several lyric verses — is placed at a page's content top and allowed to overflow past the content bottom; the layout never retries placement for it.
+
+**Structural, not geometric.** Page division is determined by the document's own page containers (`ScoreCanvas` emits one `<svg>` per page — §4.5), not by where the browser happens to crop a continuous image of the score. This is what lets a page's content survive the user's chosen print scale: printing at 80% still carries the same rows on each page, only smaller, and a six-page score's last page is unaffected — page assignment does not accumulate error down the document the way it would if pagination depended on a coordinate inside one tall SVG. Above 100% scale, or on a paper/`pageSize` mismatch, a page box exceeds its sheet and fragments — visibly and uniformly on the first page, not silently and progressively on later ones.
+
+**Manual page breaks.** The user can force a page break before a chosen measure independently of automatic pagination, mirroring the existing manual line-break affordance (§3.13). Forced page breaks are stored in `Score.pageBreaks: number[]` (§4.3) and persist with the score. A forced page break also forces a row break — the measure it precedes always begins a new system row as well as a new page.
+
+**Page furniture.** Each page carries: the full title block (title, subtitle, composer, lyricist, arranger, key/meter/tempo line) on the first page only; a running head (a shorter heading identifying the score) on every page after the first; the footer text at the bottom of every page; and a page number on every page.
+
+**Page and pageless view modes.** The editor offers two on-screen presentations:
+
+- **Page view** (default) — the score is divided into pages exactly as it will print, with page boundaries visibly drawn.
+- **Pageless view** — the score is presented as one continuous run of rows with no page division, matching the pre-pagination presentation (the MuseScore Continuous-view equivalent).
+
+The chosen mode is a per-user preference stored in `UserViewState` in localStorage (§4.3) — it is never part of `Score` and never travels with a shared `.notangka` file. Printing always produces paginated output regardless of the view mode being viewed on screen.
+
+**Margins are true millimetres.** `Score.displaySettings.margins` (§4.3) is interpreted as millimetres and converted to rendering pixels at the layout boundary (96dpi) — not consumed directly as pixel values. This is a visual break from pre-v27 behavior: margins grow from what had been an unlabelled 15px to their documented 15mm (~56.7px).
 
 ---
 
@@ -724,6 +745,7 @@ interface Score {
   layoutMode: "onePerRow";           // v1 only; "twoPerRow" reserved for v2
   measuresPerRow: number;            // default auto-layout target (default: 4)
   lineBreaks: number[];              // sorted measure indices where a forced line break occurs before that measure
+  pageBreaks: number[];              // sorted measure indices where a forced page break occurs before that measure (§3.20) — mirrors lineBreaks; implies a row break too
   slurs: Slur[];                     // all slur spans across all parts
   annotations: Annotation[];         // dynamics, text labels, key changes, modulation cues
   displaySettings: ScoreDisplaySettings;  // persisted per-score; affects print output
@@ -737,7 +759,8 @@ interface ScoreDisplaySettings {
   lineSpacing: number;               // extra vertical gap between voice rows in px (default: 6)
   voiceRowHeight: number;            // height of each voice row in px (default: 32)
   voiceLabelWidth: number;           // width of the voice label column in px (default: 28)
-  margins: {                         // page margins in mm (for print/PDF)
+  margins: {                         // page margins in true millimetres (for print/PDF) — converted to px
+                                      // at the layout boundary, 96dpi (§3.20, §4.5); stored values are mm
     top: number;                     // default: 15
     right: number;                   // default: 15
     bottom: number;                  // default: 15
@@ -752,6 +775,7 @@ interface ScoreDisplaySettings {
 // Stored in localStorage only — per-user, not part of the .notangka file.
 interface UserViewState {
   zoom: number;                      // canvas zoom level, default 1.0
+  viewMode: "page" | "pageless";     // on-screen pagination presentation (§3.20), default "page"
 }
 
 // Key signature: circle-of-fifths position, following MusicXML's <fifths> concept.
@@ -1019,7 +1043,7 @@ The importer treats each `<note>` (or `<rest>`) according to its tuplet membersh
 
 ### 4.5 Rendering Architecture
 
-The renderer is a **pure function component** (`ScoreCanvas`): `(Score, canvasWidth) → SVG`. It executes eight passes in order with explicit data contracts:
+The renderer is a **pure function component** (`ScoreCanvas`): `(Score, canvasWidth, viewMode) → SVG[]` — one `<svg>` per page (print-pagination, v27; see below). Passes stay whole-score functions invoked once per render; a pass is never invoked once per page or per row, because passes that resolve an element to its row by searching the layout (slur endpoint resolution, annotation anchoring) scan every row per lookup and would become quadratic in score size if called per container. What changed is that each pass now *groups* its `ReactElement` output by the page each element belongs to, rather than returning one flat collection — element coordinates are unaffected by this grouping; every element keeps the absolute coordinates it would have in a single unpaginated rendering. It executes ten passes in order with explicit data contracts (the diagram below predates lyric/annotation passes and per-page bucketing; kept for the shape of the pipeline, not an exhaustive pass count):
 
 ```
 Score + canvasWidth
@@ -1061,6 +1085,12 @@ ReactElement[] (SVG)
 **Pass 1 — Layout engine**
 
 Computes per-measure **dynamic division**, assigns each note a `tickOffset`, builds `TickSlot[]` per measure, packs measures into rows, computes y-positions for all parts. Output: one shared `LayoutPlan` for all parts.
+
+**Page-structured plan (print-pagination, v27).** `LayoutPlan` presents the score as an ordered `pages: PageLayout[]`, each owning the ordered `rows: RowLayout[]` placed on it — rows are never exposed as a single flat list independent of pages. Each `PageLayout` carries its `pageIndex`, its `y`/`height` extent in the score's absolute coordinate space, and its rows. **Pageless presentation is exactly one page** whose extent is the full height of the score's content, rather than a separate mode or a branch in any render pass — every consumer of the plan reads the same structure in both view modes.
+
+Page placement is one insertion point in the row-packing loop: `pageContentTop(p) = p × pageHeight + marginTop + (p === 0 ? headerHeight : runningHeadHeight)`, `pageContentBottom(p) = (p + 1) × pageHeight − marginBottom`. A row whose bottom would exceed the current page's `pageContentBottom` starts at the next page's `pageContentTop` instead — unless the row is already sitting at a page's content top, in which case it is left alone and allowed to overflow (the oversize-row guard: a row taller than one page's content area is placed once and never re-tested, so a jumbo row can't bounce between pages forever). `Score.pageBreaks` (§4.3) is folded into the same forced-row-break set as `Score.lineBreaks` before packing, so a forced page break is also a forced row break. `canvasHeight = pageCount × pageHeight` in page view; in pageless view it is the row content height plus the bottom margin, since there is exactly one page.
+
+`displaySettings.margins` (§4.3) is millimetres; the layout engine is the single conversion point (96dpi) — `plan.marginsPx` is the converted value every render pass and hit-test reads, rather than each consumer re-deriving it from the stored mm value.
 
 **Dynamic row height:** Each row's height is computed from the actual note content within it, not from a fixed `voiceRowHeight` constant. For each part in a row, the layout engine scans all notes in every measure of that row and computes:
 - `maxAbove[partId]` — the tallest above-baseline space required by any note in this part for this row (numeral cap + clearance gap + octave dots + overlines + tuplet bracket + articulation symbols).
@@ -1203,13 +1233,15 @@ Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]`
 
 Renders title, subtitle, lyricist, composer+composerLabel, arranger, key+time+tempo line, part labels, inline key change and meter change labels. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.) — the score header always formats with `Score.tonicMode`, while `renderKeyChangeLabels` formats each inline key-change label with **that change's own** `tonicMode` (v24, `Measure.keyChange.tonicMode` — see §4.3), so one key change's tonic mode never leaks into the header or into any other key change's own label.
 
+**Page furniture (print-pagination, v27).** The full title block (`renderHeader`) draws on page 0 only. Pages after the first instead draw a **running head** — a short one-line heading distinct from the full title block. `renderFooter` takes a page index rather than `canvasHeight` and draws the footer text plus a page number at the bottom of every page's own band, not only the last page's. `renderKeyChangeLabels` and `renderPartLabels` bucket their output by the page each row belongs to.
+
 **Pass 7 — Cursor + Selection Highlight**
 
 Renders the cursor rect over the active note and a selection highlight over each note in `editorState.selection`. In input mode the cursor rect is a filled highlight; in select mode it is an outline. Selection highlight is a lighter tint, with the cursor note rendered on top with its distinct appearance. When `selection` is `null`, only the cursor rect is rendered (single-note cursor behavior). The pass also renders the active-voice highlight bar (§3.14): a ~3px vertical bar in `editorState.activePart`'s color at the left margin of every row, spanning that voice's content band (from `RowLayout.partContentTops` to the next voice's top) — a transient overlay that reserves no layout space.
 
 **Pass 8 — Slur renderer**
 
-For each `Slur` in `score.slurs`, resolves start/end note layouts and row membership from `plan.rows`. Same-row slurs render as a single quadratic Bézier arc above `rowLayout.slurBandTop`. Row-split slurs render as two arc segments clamped to the row's left/right content edges; 3+ row spans add a full-width shallow arc on each interior row. Rendered last — above all other layers.
+For each `Slur` in `score.slurs`, resolves start/end note layouts and row membership by scanning the plan's rows. Same-row slurs render as a single quadratic Bézier arc above `rowLayout.slurBandTop`. Row-split slurs render as two arc segments clamped to the row's left/right content edges; 3+ row spans add a full-width shallow arc on each interior row. Rendered last — above all other layers. **Page bucketing (print-pagination, v27):** a page break is structurally a row break, so a split slur's start and end segments (and any interior-row segments) each land in their own row's page bucket — this needs no new geometry, only routing each already-computed segment to `row.pageIndex`'s output.
 
 **Pass 9 — Lyric renderer (M4)**
 
@@ -1227,9 +1259,9 @@ These future passes (M6+) will be inserted after Pass 10 as needed.
 
 **Hit testing (M7.5):** a hybrid of pure geometric lookup and declarative overlay attributes — **not** DOM bounding-box tracking (no refs, no `getBoundingClientRect` measurement of individual note elements).
 
-- Regions with rectangular extents fully described by `LayoutPlan` — note/rest slots, empty measure space (clamped to the measure's last slot), collapsed multi-rest blocks, part bands, the score header block, dead space — resolve via a pure function `hitTest(x, y, plan, score): HitRegion` that walks `LayoutPlan.rows` (row by y-range), then `RowLayout.partContentTops` (part band), then a measure's x-extent, then `TickSlot`/`NoteLayout.slotX`/`slotWidth` (slot).
+- Regions with rectangular extents fully described by `LayoutPlan` — note/rest slots, empty measure space (clamped to the measure's last slot), collapsed multi-rest blocks, part bands, the score header block, dead space — resolve via a pure function `hitTest(x, y, plan, score): HitRegion` that walks every row across `LayoutPlan.pages` (row by y-range — a click's absolute y already determines both page and row, since each page's `<svg>` exposes that page's own band of absolute coordinate space), then `RowLayout.partContentTops` (part band), then a measure's x-extent, then `TickSlot`/`NoteLayout.slotX`/`slotWidth` (slot).
 - Thin or text-shaped overlay elements that the geometric plan does not describe precisely enough — slur arc paths, annotation glyphs, lyric syllables, `↵` line-break markers — instead carry a `data-hit="<kind>:<id>"` attribute on the SVG element the existing render passes already emit (slur-renderer, annotation-renderer, lyric-renderer, barline-renderer). The pointer handler checks `event.target.closest("[data-hit]")` first; only when that misses does it fall back to the geometric `hitTest()`. Slur arcs additionally render an invisible widened stroke (~6px) alongside the visible path to give the click a forgiving corridor; ties do not get a `data-hit` (they are a note property toggled via `-`, not a mouse target).
-- Coordinate conversion from `clientX/clientY` to SVG user-space units happens once, at the pointer-handler boundary, via `svg.getScreenCTM().inverse()` — robust to the canvas's zoom/scroll without manual arithmetic.
+- Coordinate conversion from `clientX/clientY` to SVG user-space units happens once, at the pointer-handler boundary, via `svg.getScreenCTM().inverse()` — robust to the canvas's zoom/scroll without manual arithmetic. **Multiple page SVGs (print-pagination, v27):** each page's `<svg>` uses `viewBox="0 pageY W H"`, so its user space *is* absolute score space directly — no per-page coordinate translation. For a discrete gesture (click, double-click, context menu), conversion uses `event.currentTarget` (the `<svg>` the event was dispatched on), never a single stored ref, which would resolve to whichever page mounted last. For a pointer interaction under pointer capture (the annotation drag), conversion instead goes through a `clientToScore(clientX, clientY)` helper that picks the page whose bounding rect contains the pointer's `clientY` — pointer capture retargets subsequent events to the capturing element, so `currentTarget` during a drag is the *capturing* page, not the page under the pointer, once the pointer crosses a page boundary. When the pointer is outside every page, the helper falls back to the nearest page. Pageless view has exactly one page SVG, so this reduces to the pre-pagination behavior.
 - Priority order when multiple regions could match the same point (first hit wins): `data-hit` overlay target → line-break marker zone → note/rest slot → collapsed block → empty measure space → header block → dead space.
 
 ### 4.6 State Management & Undo/Redo
@@ -1335,7 +1367,7 @@ All resolved. This section is now a decision log — the outcome of each questio
 | 7.2 | PDF rendering approach | Browser Print API + print CSS for v1; SVG renderer kept decoupled for a v2 PDF-library upgrade. |
 | 7.3 | Font choice | EB Garamond (Google Fonts) default; Cambria Math system fallback; exposed as a CSS variable. |
 | 7.4 | MusicXML round-trip scope | Standard MusicXML 4.0 for all music data. Custom extension only for voice label names + layout mode (A/B). |
-| 7.5 | `.notangka` format versioning | `"MAJOR.MINOR"` string, initial `"1.0"`, current `"1.1"`. Migration module interface in §3.18. |
+| 7.5 | `.notangka` format versioning | `"MAJOR.MINOR"` string, initial `"1.0"`, current `"1.2"`. Migration module interface in §3.18. |
 | 7.6 | Overline rendering for mixed durations | Dedicated beam-grouping algorithm spec written as an M1 subtask before the renderer was implemented. |
 | 7.7 | Collapsed multi-rest MusicXML | Export individual rest-filled measures (safer import compatibility than `<measure-rest/>` alone). |
 | 7.8 | Staccato key conflict | `Shift+D` is safe — no OS/browser conflict. |
@@ -1391,4 +1423,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.26 —*
+*— End of Specification v0.27 —*

@@ -13,9 +13,10 @@ import type { CursorPosition, EditorState } from "../../store/useEditorStore"
 function shiftMeasureIndicesForInsert(
   score: Score,
   insertAt: number,
-): { lineBreaks: number[]; annotations: Annotation[] } {
+): { lineBreaks: number[]; pageBreaks: number[]; annotations: Annotation[] } {
   return {
     lineBreaks: score.lineBreaks.map((i) => (i >= insertAt ? i + 1 : i)),
+    pageBreaks: score.pageBreaks.map((i) => (i >= insertAt ? i + 1 : i)),
     annotations: score.annotations.map((a) =>
       a.measureIndex >= insertAt ? { ...a, measureIndex: a.measureIndex + 1 } : a
     ),
@@ -48,7 +49,7 @@ export function insertMeasureAfterCursor(score: Score, cursor: CursorPosition): 
   const shifted = shiftMeasureIndicesForInsert(score, insertAt)
   const newCursor: CursorPosition = { partId, measureIndex: insertAt, noteIndex: 0 }
   return {
-    score: { ...score, parts: newParts, lineBreaks: shifted.lineBreaks, annotations: shifted.annotations },
+    score: { ...score, parts: newParts, lineBreaks: shifted.lineBreaks, pageBreaks: shifted.pageBreaks, annotations: shifted.annotations },
     newCursor,
   }
 }
@@ -59,9 +60,12 @@ export function insertMeasureAfterCursor(score: Score, cursor: CursorPosition): 
 function shiftMeasureIndicesForDelete(
   score: Score,
   deletedIndex: number,
-): { lineBreaks: number[]; annotations: Annotation[] } {
+): { lineBreaks: number[]; pageBreaks: number[]; annotations: Annotation[] } {
   return {
     lineBreaks: score.lineBreaks
+      .filter((i) => i !== deletedIndex)
+      .map((i) => (i > deletedIndex ? i - 1 : i)),
+    pageBreaks: score.pageBreaks
       .filter((i) => i !== deletedIndex)
       .map((i) => (i > deletedIndex ? i - 1 : i)),
     annotations: score.annotations
@@ -121,6 +125,7 @@ export function deleteMeasureAtCursor(score: Score, cursor: CursorPosition): Mut
     slurs: score.slurs.filter((s) => !deletedIdSet.has(s.startNoteId) && !deletedIdSet.has(s.endNoteId)),
     annotations: shifted.annotations.filter((a) => a.noteId === null || !deletedIdSet.has(a.noteId)),
     lineBreaks: shifted.lineBreaks,
+    pageBreaks: shifted.pageBreaks,
   }
 
   const newCursor: CursorPosition = { partId, measureIndex: newMeasureIdx, noteIndex: Math.max(0, noteIndex) }
@@ -227,6 +232,7 @@ export function duplicateMeasure(score: Score, measureIndex: number): MutationRe
       ...score,
       parts: newParts,
       lineBreaks: shifted.lineBreaks,
+      pageBreaks: shifted.pageBreaks,
       annotations: [...shifted.annotations, ...newAnnotations],
       slurs: [...score.slurs, ...newSlurs],
     },
@@ -265,6 +271,26 @@ export function toggleLineBreakAfterMeasure(score: Score, measureIndex: number):
   const stored = resolveLineBreakAfterMeasureStoredIndex(score, measureIndex)
   if (stored === null) return { score }
   return toggleLineBreak(score, stored)
+}
+
+// ── Manual page break ────────────────────────────────────────────────────────
+// Independent from lineBreaks — a page break forces a row break on its own (row-packing
+// unions both arrays), so this never writes to Score.lineBreaks.
+
+export function togglePageBreak(score: Score, measureIndex: number): { score: Score } {
+  if (measureIndex <= 0) return { score }
+  const has = score.pageBreaks.includes(measureIndex)
+  const pageBreaks = has
+    ? score.pageBreaks.filter((i) => i !== measureIndex)
+    : [...score.pageBreaks, measureIndex].sort((a, b) => a - b)
+  return { score: { ...score, pageBreaks } }
+}
+
+// UI-facing "page break after bar N" toggle — same head-of-collapsed-block redirection as line breaks.
+export function togglePageBreakAfterMeasure(score: Score, measureIndex: number): { score: Score } {
+  const stored = resolveLineBreakAfterMeasureStoredIndex(score, measureIndex)
+  if (stored === null) return { score }
+  return togglePageBreak(score, stored)
 }
 
 // ── Multi-rest collapse/expand ───────────────────────────────────────────────

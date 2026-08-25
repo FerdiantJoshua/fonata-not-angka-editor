@@ -6,6 +6,27 @@ import { CURRENT_VERSION, type Score, type Duration } from "@/src/model"
 import { toast } from "@/hooks/use-toast"
 
 const LOCALSTORAGE_KEY = "not-angka-score-v1"
+const VIEW_STATE_LOCALSTORAGE_KEY = "not-angka-view-state-v1"
+
+// Per-user, never part of Score or the .notangka envelope — its own localStorage key.
+function loadViewMode(): "page" | "pageless" {
+  try {
+    const raw = localStorage.getItem(VIEW_STATE_LOCALSTORAGE_KEY)
+    if (!raw) return "page"
+    const parsed = JSON.parse(raw)
+    return parsed?.viewMode === "pageless" ? "pageless" : "page"
+  } catch {
+    return "page"
+  }
+}
+
+function saveViewMode(viewMode: "page" | "pageless") {
+  try {
+    localStorage.setItem(VIEW_STATE_LOCALSTORAGE_KEY, JSON.stringify({ viewMode }))
+  } catch {
+    // localStorage may be unavailable (private mode quota)
+  }
+}
 
 // Same pipeline as file open, but resolves outcomes without prompting — storage
 // content isn't user-selected. Hard failure -> default score. Soft failure -> loads
@@ -80,6 +101,7 @@ export interface UiState {
   timeSignatureDialogOpen: boolean
   timeSignatureMeasureIndex: number | null
   zoom: number
+  viewMode: "page" | "pageless"   // per-user, localStorage-only — never in score/.notangka
   currentFilename: string
   isDirty: boolean
   printSettingsDialogOpen: boolean
@@ -126,6 +148,7 @@ export const useEditorStore = create<EditorStore>()(
         timeSignatureDialogOpen: false,
         timeSignatureMeasureIndex: null,
         zoom: 1,
+        viewMode: loadViewMode(),
         currentFilename: "",
         isDirty: false,
         printSettingsDialogOpen: false,
@@ -170,6 +193,15 @@ export const useEditorStore = create<EditorStore>()(
 // Subscribes outside React render cycle so it fires on every setScore.
 useEditorStore.subscribe((state) => {
   debouncedSaveScore(state.score)
+})
+
+// Persist immediately — small, infrequent, no debounce needed.
+let _lastPersistedViewMode = useEditorStore.getState().uiState.viewMode
+useEditorStore.subscribe((state) => {
+  if (state.uiState.viewMode !== _lastPersistedViewMode) {
+    _lastPersistedViewMode = state.uiState.viewMode
+    saveViewMode(state.uiState.viewMode)
+  }
 })
 
 // Hook to access zundo's temporal store for undo/redo.

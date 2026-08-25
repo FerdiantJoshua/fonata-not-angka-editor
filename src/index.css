@@ -217,27 +217,19 @@
     display: none !important;
   }
   
-  /* Show only the score canvas */
-  .score-canvas {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: auto;
+  /* Show only the score canvas — let paginated content flow past one viewport height
+     instead of being clipped by the editor's scrollable canvas container. */
+  .score-canvas-container {
+    overflow: visible !important;
+    height: auto !important;
     background: white !important;
   }
-  
+
   /* Hide panels */
   .panel-transition {
     display: none !important;
   }
-  
-  /* Score styling for print */
-  svg {
-    width: 100% !important;
-    height: auto !important;
-  }
-  
+
   /* Hide cursor and selection in print */
   .score-cursor,
   [fill="var(--score-selection)"] {

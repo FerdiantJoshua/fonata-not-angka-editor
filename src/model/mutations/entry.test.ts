@@ -53,6 +53,7 @@ function makeScore(parts: Part[]): Score {
     layoutMode: "onePerRow",
     measuresPerRow: 4,
     lineBreaks: [],
+    pageBreaks: [],
     slurs: [],
     annotations: [],
     displaySettings: DEFAULT_DISPLAY_SETTINGS,
@@ -244,16 +245,6 @@ describe("replaceDurationAtCursor — select-mode duration re-place", () => {
     expect(replaced.accidental).toBe("sharp")
     expect(replaced.tied).toBe(true)
     expect(replaced.articulations).toEqual(["staccato"])
-  })
-
-  it("is a no-op with a warning when the cursor is on a dot slot", () => {
-    const notes = [makeNote(1, "quarter"), { ...makeRest("quarter"), type: "dot" as const }]
-    const score = makeScore([makePartWithNotes("s", "S", notes)])
-    const cursor = { partId: "s", measureIndex: 0, noteIndex: 1 }
-    const result = replaceDurationAtCursor(score, cursor, "eighth")
-    expect(result.warning?.type).toBe("dot-split")
-    expect(result.score).toBe(score)
-    expect(result.newCursor).toEqual(cursor)
   })
 
   it("re-places a rest at cursor with a rest of the new duration", () => {

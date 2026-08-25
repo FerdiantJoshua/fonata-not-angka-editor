@@ -1,6 +1,6 @@
 import type { Score } from "@/src/model"
 import type { LayoutPlan, NoteLayout, RowLayout } from "./layout"
-import { OVERLINE_BOTTOM_GAP, OVERLINE_STROKE_WIDTH, OVERLINE_INTER_GAP } from "./layout"
+import { OVERLINE_BOTTOM_GAP, OVERLINE_STROKE_WIDTH, OVERLINE_INTER_GAP, flattenRows } from "./layout"
 import { DATA_HIT_ATTR, slurHitValue } from "./hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
 
@@ -48,7 +48,7 @@ function resolveNote(
   plan: LayoutPlan,
   noteId: string,
 ): { noteLayout: NoteLayout; rowLayout: RowLayout } | null {
-  for (const row of plan.rows) {
+  for (const row of flattenRows(plan)) {
     for (const measure of row.measures) {
       const nl = measure.noteLayouts[noteId]
       if (nl) return { noteLayout: nl, rowLayout: row }
@@ -82,14 +82,15 @@ function renderArcWithHitCorridor(key: string, d: string, slurId: string, select
   ]
 }
 
+// One whole-score pass, bucketed by page — resolveNote scans every row per lookup, so
+// calling it once per page would be O(n²).
 export function renderSlurs(
   plan: LayoutPlan,
   score: Score,
   editorState?: Pick<EditorState, "selectedSlurId">,
-): React.ReactElement[] {
-  if (score.slurs.length === 0) return []
-
-  const elements: React.ReactElement[] = []
+): React.ReactElement[][] {
+  const elements: React.ReactElement[][] = plan.pages.map(() => [])
+  if (score.slurs.length === 0) return elements
 
   for (const slur of score.slurs) {
     const startInfo = resolveNote(plan, slur.startNoteId)
@@ -104,15 +105,16 @@ export function renderSlurs(
       // Use the higher (smaller Y) of the two anchor points so the arc clears both notes' overlines.
       const baselineY = Math.min(noteSlurAnchorY(startNl), noteSlurAnchorY(endNl))
       const d = buildArcPath(startNl.x, endNl.x, baselineY, Math.abs(endNl.x - startNl.x))
-      elements.push(...renderArcWithHitCorridor(`slur-${slur.id}`, d, slur.id, selected))
+      elements[startRow.pageIndex].push(...renderArcWithHitCorridor(`slur-${slur.id}`, d, slur.id, selected))
     } else {
-      elements.push(...renderSplitSlur(slur.id, slur.partId, startNl, endNl, startRow, endRow, plan, selected))
+      renderSplitSlur(slur.id, slur.partId, startNl, endNl, startRow, endRow, plan, selected, elements)
     }
   }
 
   return elements
 }
 
+// Each segment lands in its own row's page bucket — a page break is a row break, so no new geometry needed.
 function renderSplitSlur(
   slurId: string,
   partId: string,
@@ -122,14 +124,13 @@ function renderSplitSlur(
   endRow: RowLayout,
   plan: LayoutPlan,
   selected: boolean,
-): React.ReactElement[] {
-  const elements: React.ReactElement[] = []
-
+  elementsByPage: React.ReactElement[][],
+): void {
   // Start-row: arc rises from the note, exits at the row right edge going upward.
   const startAnchorY = noteSlurAnchorY(startNl)
   const lastStartMeasure = startRow.measures[startRow.measures.length - 1]
   const rowRightEdge = lastStartMeasure ? lastStartMeasure.x + lastStartMeasure.width : startNl.x
-  elements.push(...renderArcWithHitCorridor(
+  elementsByPage[startRow.pageIndex].push(...renderArcWithHitCorridor(
     `slur-${slurId}-start`,
     buildAsymmetricArcPath(startNl.x, startAnchorY, rowRightEdge, startAnchorY - SLUR_RISE),
     slurId,
@@ -139,7 +140,7 @@ function renderSplitSlur(
   // End-row: dome arc from row left edge (elevated by SLUR_RISE) down to the end note.
   const endAnchorY = noteSlurAnchorY(endNl)
   const rowLeftEdge = endRow.contentX
-  elements.push(...renderArcWithHitCorridor(
+  elementsByPage[endRow.pageIndex].push(...renderArcWithHitCorridor(
     `slur-${slurId}-end`,
     buildAsymmetricArcPath(rowLeftEdge, endAnchorY - SLUR_RISE, endNl.x, endAnchorY),
     slurId,
@@ -147,8 +148,9 @@ function renderSplitSlur(
   ))
 
   // Interior rows (3+ row spans): shallow dome arc 30% from partTop toward partBaseline.
+  const rows = flattenRows(plan)
   for (let ri = startRow.rowIndex + 1; ri < endRow.rowIndex; ri++) {
-    const interiorRow = plan.rows[ri]
+    const interiorRow = rows.find((r) => r.rowIndex === ri)
     if (!interiorRow) continue
     const partTop = interiorRow.partTops[partId] ?? interiorRow.y
     const partBaseline = interiorRow.partBaselines[partId]
@@ -157,13 +159,11 @@ function renderSplitSlur(
       : partTop + 8
     const lastMeasure = interiorRow.measures[interiorRow.measures.length - 1]
     const rightEdge = lastMeasure ? lastMeasure.x + lastMeasure.width : interiorRow.contentX
-    elements.push(...renderArcWithHitCorridor(
+    elementsByPage[interiorRow.pageIndex].push(...renderArcWithHitCorridor(
       `slur-${slurId}-row${ri}`,
       buildArcPath(interiorRow.contentX, rightEdge, interiorAnchorY, Math.abs(rightEdge - interiorRow.contentX)),
       slurId,
       selected,
     ))
   }
-
-  return elements
 }

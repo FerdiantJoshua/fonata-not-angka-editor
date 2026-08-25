@@ -42,6 +42,7 @@ export interface Score {
   layoutMode: LayoutMode
   measuresPerRow: number
   lineBreaks: number[]
+  pageBreaks: number[]   // sorted measure indices (0-based) where a page break is forced before that measure — mirrors lineBreaks; implies a row break too
   slurs: Slur[]
   annotations: Annotation[]
   displaySettings: ScoreDisplaySettings
@@ -140,6 +141,7 @@ export interface ScoreDisplaySettings {
 // Stored in localStorage only — not in .notangka file
 export interface UserViewState {
   zoom: number   // default 1.0
+  viewMode: "page" | "pageless"   // default "page" — printing always paginates regardless of this
 }
 
 // ── Clipboard ─────────────────────────────────────────────────────────────────

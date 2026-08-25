@@ -1408,6 +1408,7 @@ export const DEMO_SCORE: Score = {
   layoutMode: "onePerRow",
   measuresPerRow: 4,
   lineBreaks: [4, 21, 25],
+  pageBreaks: [],
   slurs,
   annotations,
   displaySettings: DEFAULT_DISPLAY_SETTINGS,

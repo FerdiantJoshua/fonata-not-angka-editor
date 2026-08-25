@@ -1,7 +1,7 @@
 import type { Score, KeySignature, TonicMode } from "@/src/model"
 import { SCORE_FONT, keySignatureToName, relativeMinorName, nameToKeySignature } from "@/src/model"
 import type { LayoutPlan } from "./layout"
-import { KEY_CHANGE_FONT_SCALE } from "./layout"
+import { KEY_CHANGE_FONT_SCALE, flattenRows } from "./layout"
 
 // ── Module constants ─────────────────────────────────────────────────────────
 
@@ -21,20 +21,22 @@ const KEY_CHANGE_Y_GAP = 4          // px above part top for key change label
 const FOOTER_FONT_SCALE = 0.75
 const FOOTER_Y_OFFSET = 12          // px the footer sits above the canvas bottom margin
 const PART_LABEL_FONT_SCALE = 0.7
+const RUNNING_HEAD_FONT_SCALE = 0.85    // running head title text size relative to score fontSize
+const PAGE_NUMBER_FONT_SCALE = 0.75
 
 // ── renderPartLabels ─────────────────────────────────────────────────────────
 
-export function renderPartLabels(plan: LayoutPlan, score: Score): React.ReactElement[] {
-  const elements: React.ReactElement[] = []
+export function renderPartLabels(plan: LayoutPlan, score: Score): React.ReactElement[][] {
+  const elements: React.ReactElement[][] = plan.pages.map(() => [])
   const ds = score.displaySettings
   const fs = ds.fontSize
-  const labelCenterX = ds.margins.left + ds.voiceLabelWidth / 2
+  const labelCenterX = plan.marginsPx.left + ds.voiceLabelWidth / 2
 
-  for (const row of plan.rows) {
+  for (const row of flattenRows(plan)) {
     for (const partId of plan.partOrder) {
       const part = score.parts.find((p) => p.id === partId)
       if (!part?.name) continue
-      
+
       const partTop = row.partTops[partId]
       if (partTop === undefined) continue
 
@@ -43,7 +45,7 @@ export function renderPartLabels(plan: LayoutPlan, score: Score): React.ReactEle
         cy = row.partBaselines[partId] - ds.fontSize / 4
       }
 
-      elements.push(
+      elements[row.pageIndex].push(
         <text
           key={`plbl-r${row.rowIndex}-${partId}`}
           x={labelCenterX}
@@ -78,17 +80,18 @@ export function formatKeyLabel(ks: KeySignature, tonicMode: TonicMode): string {
   return `${modeLabel} = ${majorName}`
 }
 
-// ── renderHeader ─────────────────────────────────────────────────────────────
+// ── renderHeader (page 0 only — full title block) ────────────────────────────
 
-export function renderHeader(score: Score, canvasWidth: number): React.ReactElement[] {
+export function renderHeader(score: Score, plan: LayoutPlan): React.ReactElement[] {
   const elements: React.ReactElement[] = []
   const ds = score.displaySettings
   const fs = ds.fontSize
-  const marginL = ds.margins.left
-  const marginR = ds.margins.right
+  const marginL = plan.marginsPx.left
+  const marginR = plan.marginsPx.right
+  const canvasWidth = plan.canvasWidth
   const centerX = canvasWidth / 2
 
-  let y = ds.margins.top + HEADER_INITIAL_Y_PAD
+  let y = plan.marginsPx.top + HEADER_INITIAL_Y_PAD
 
   // Title
   if (score.title) {
@@ -203,25 +206,73 @@ export function renderHeader(score: Score, canvasWidth: number): React.ReactElem
   return elements
 }
 
-// ── renderFooter ─────────────────────────────────────────────────────────────
+// ── renderRunningHead (pages 1+ — short heading distinct from the full title block) ──
 
-export function renderFooter(score: Score, canvasWidth: number, canvasHeight: number): React.ReactElement[] {
-  if (!score.footerText) return []
+export function renderRunningHead(score: Score, plan: LayoutPlan, pageIndex: number): React.ReactElement[] {
+  const page = plan.pages[pageIndex]
+  if (!page) return []
   const ds = score.displaySettings
   const fs = ds.fontSize
+  const title = score.title || "Untitled"
+  const y = page.y + plan.marginsPx.top + fs * RUNNING_HEAD_FONT_SCALE
+
   return [
     <text
-      key="footer"
-      x={canvasWidth / 2}
-      y={canvasHeight - ds.margins.bottom + FOOTER_Y_OFFSET}
-      textAnchor="middle" dominantBaseline="auto"
+      key={`running-head-p${pageIndex}`}
+      x={plan.marginsPx.left}
+      y={y}
+      textAnchor="start" dominantBaseline="auto"
       fontFamily={SCORE_FONT}
-      fontSize={fs * FOOTER_FONT_SCALE}
-      fill="#666"
+      fontSize={fs * RUNNING_HEAD_FONT_SCALE}
+      fontStyle="italic"
+      fill="#4b5563"
     >
-      {score.footerText}
+      {title}
     </text>,
   ]
+}
+
+// ── renderFooter (every page — footer text + page number) ───────────────────
+
+export function renderFooter(score: Score, plan: LayoutPlan, pageIndex: number): React.ReactElement[] {
+  const page = plan.pages[pageIndex]
+  if (!page) return []
+  const ds = score.displaySettings
+  const fs = ds.fontSize
+  const footerY = page.y + page.height - plan.marginsPx.bottom + FOOTER_Y_OFFSET
+  const elements: React.ReactElement[] = []
+
+  if (score.footerText) {
+    elements.push(
+      <text
+        key={`footer-p${pageIndex}`}
+        x={plan.canvasWidth / 2}
+        y={footerY}
+        textAnchor="middle" dominantBaseline="auto"
+        fontFamily={SCORE_FONT}
+        fontSize={fs * FOOTER_FONT_SCALE}
+        fill="#666"
+      >
+        {score.footerText}
+      </text>,
+    )
+  }
+
+  elements.push(
+    <text
+      key={`pagenum-p${pageIndex}`}
+      x={plan.canvasWidth - plan.marginsPx.right}
+      y={footerY}
+      textAnchor="end" dominantBaseline="auto"
+      fontFamily={SCORE_FONT}
+      fontSize={fs * PAGE_NUMBER_FONT_SCALE}
+      fill="#666"
+    >
+      {pageIndex + 1}
+    </text>,
+  )
+
+  return elements
 }
 
 // ── Cached canvas text measurement (for side-by-side key + meter label stacking) ────
@@ -251,13 +302,14 @@ const METER_LABEL_GAP = 4  // px gap between the key-change label and the meter 
 // ── renderKeyChangeLabels ────────────────────────────────────────────────────
 // A measure with both a key change and a time signature change stacks the labels side by side (key first).
 
-export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.ReactElement[] {
-  const elements: React.ReactElement[] = []
+export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.ReactElement[][] {
+  const elements: React.ReactElement[][] = plan.pages.map(() => [])
   const ds = score.displaySettings
   const fs = ds.fontSize
   const labelFontSize = fs * KEY_CHANGE_FONT_SCALE
 
-  for (const row of plan.rows) {
+  for (const row of flattenRows(plan)) {
+    const pageElements = elements[row.pageIndex]
     for (const measure of row.measures) {
       const scoreMeasure = score.parts[0]?.measures[measure.measureIndex]
       if (!scoreMeasure) continue
@@ -280,7 +332,7 @@ export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.Rea
       let x = measure.x + KEY_CHANGE_X_INSET
 
       if (keyLabelText) {
-        elements.push(
+        pageElements.push(
           <text
             key={`key-chg-m${measure.measureIndex}`}
             x={x}
@@ -298,7 +350,7 @@ export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.Rea
       }
 
       if (meterLabelText) {
-        elements.push(
+        pageElements.push(
           <text
             key={`meter-chg-m${measure.measureIndex}`}
             x={x}

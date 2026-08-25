@@ -37,6 +37,7 @@ function makeScore(parts: Part[], patch: Partial<Score> = {}): Score {
     layoutMode: "onePerRow",
     measuresPerRow: 4,
     lineBreaks: [],
+    pageBreaks: [],
     slurs: [],
     annotations: [],
     displaySettings: DEFAULT_DISPLAY_SETTINGS,
@@ -51,7 +52,7 @@ describe("hitTest", () => {
     const part = makePart("s", "Soprano", 2)
     const score = makeScore([part])
     const plan = computeLayout(score, 794)
-    const row = plan.rows[0]
+    const row = plan.pages[0].rows[0]
     const measure = row.measures[0]
     const firstNote = Object.values(measure.noteLayouts)[0]
 
@@ -69,7 +70,7 @@ describe("hitTest", () => {
     const part = makePart("s", "Soprano", 1)
     const score = makeScore([part])
     const plan = computeLayout(score, 794)
-    const row = plan.rows[0]
+    const row = plan.pages[0].rows[0]
     const measure = row.measures[0]
     const layouts = Object.values(measure.noteLayouts).sort((a, b) => a.slotX - b.slotX)
     const last = layouts[layouts.length - 1]
@@ -102,7 +103,7 @@ describe("hitTest", () => {
       }],
     }
     const plan = computeLayout(score, 794)
-    const row = plan.rows[0]
+    const row = plan.pages[0].rows[0]
     const block = row.measures.find((m) => m.isCollapsedBlock)!
     const bandTop = row.partContentTops["s"]
 
@@ -114,7 +115,7 @@ describe("hitTest", () => {
     const part = makePart("s", "Soprano", 1)
     const score = makeScore([part])
     const plan = computeLayout(score, 794)
-    const region = hitTest(score.displaySettings.margins.left + 10, 5, plan, score)
+    const region = hitTest(plan.marginsPx.left + 10, 5, plan, score)
     expect(region).toEqual({ kind: "header" })
   })
 
@@ -138,7 +139,7 @@ describe("hitTest", () => {
     const part = makePart("s", "Soprano", 1)
     const score = makeScore([part])
     const plan = computeLayout(score, 794)
-    const row = plan.rows[0]
+    const row = plan.pages[0].rows[0]
     const region = hitTest(row.contentX - 5, row.y + 5, plan, score)
     expect(region).toEqual({ kind: "deadSpace" })
   })
@@ -147,7 +148,7 @@ describe("hitTest", () => {
     const part = makePart("s", "Soprano", 1)
     const score = makeScore([part])
     const plan = computeLayout(score, 794)
-    const row = plan.rows[0]
+    const row = plan.pages[0].rows[0]
     const measure = row.measures[0]
     const layouts = Object.values(measure.noteLayouts).sort((a, b) => a.slotX - b.slotX)
     // Right at the boundary between slot 0 and slot 1: should resolve to slot 1 (>=).

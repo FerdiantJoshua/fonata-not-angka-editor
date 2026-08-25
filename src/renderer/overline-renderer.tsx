@@ -194,14 +194,15 @@ function renderTupletBracket(
 
 // ── renderOverlines ──────────────────────────────────────────────────────────
 
-export function renderOverlines(data: MeasureOverlineData[]): {
-  elements: React.ReactElement[]
+export function renderOverlines(data: MeasureOverlineData[], pageCount: number): {
+  elements: React.ReactElement[][]
   articulationAnchors: Map<string, number>
 } {
-  const elements: React.ReactElement[] = []
+  const elements: React.ReactElement[][] = Array.from({ length: pageCount }, () => [])
   const articulationAnchors = new Map<string, number>()
 
   for (const md of data) {
+    const pageElements = elements[md.pageIndex]
     for (const partData of md.parts) {
       const sortedNotes = [...partData.notes].sort((a, b) => a.tickOffset - b.tickOffset)
       const groups = formBeatGroups(sortedNotes, md.division, md.timeSignature)
@@ -209,7 +210,7 @@ export function renderOverlines(data: MeasureOverlineData[]): {
       for (let gi = 0; gi < groups.length; gi++) {
         const group = groups[gi]
         const key = `ol-m${md.measureIndex}-p${partData.partId}-g${gi}`
-        elements.push(...renderGroup(group, key, articulationAnchors))
+        pageElements.push(...renderGroup(group, key, articulationAnchors))
       }
 
       // Draw tuplet brackets after all overlines (overwrites group anchors with bracket top)
@@ -217,7 +218,7 @@ export function renderOverlines(data: MeasureOverlineData[]): {
         const group = groups[gi]
         if (group[0]?.tuplet !== null) {
           const key = `brk-m${md.measureIndex}-p${partData.partId}-g${gi}`
-          elements.push(...renderTupletBracket(group, key, articulationAnchors))
+          pageElements.push(...renderTupletBracket(group, key, articulationAnchors))
         }
       }
 

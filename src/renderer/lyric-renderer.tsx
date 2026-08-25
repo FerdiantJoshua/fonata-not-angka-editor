@@ -1,7 +1,7 @@
 import type { Score } from "@/src/model"
 import { SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, RowLayout, NoteLayout } from "./layout"
-import { LYRIC_LINE_H, LYRIC_FIRST_BASELINE_GAP } from "./layout"
+import { LYRIC_LINE_H, LYRIC_FIRST_BASELINE_GAP, flattenRows } from "./layout"
 import { resolveNoteSequence } from "@/src/model/mutations"
 import { lyricHitValue } from "./hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
@@ -47,13 +47,13 @@ export function renderLyrics(
   plan: LayoutPlan,
   score: Score,
   editorState: Pick<EditorState, "mode" | "cursorPosition" | "activeLyricLine" | "lyricDraft">,
-): React.ReactElement[] {
-  const elements: React.ReactElement[] = []
+): React.ReactElement[][] {
+  const elements: React.ReactElement[][] = plan.pages.map(() => [])
   const fontSize = score.displaySettings.fontSize * LYRIC_FONT_SCALE
 
   // noteId → { NoteLayout, RowLayout }
   const layoutMap = new Map<string, { nl: NoteLayout; row: RowLayout }>()
-  for (const row of plan.rows) {
+  for (const row of flattenRows(plan)) {
     for (const ml of row.measures) {
       for (const id in ml.noteLayouts) {
         layoutMap.set(id, { nl: ml.noteLayouts[id], row })
@@ -130,7 +130,7 @@ export function renderLyrics(
 
         // Empty (untyped) slots stay clickable too; skipped for the draft overlay since the cursor is already there.
         if (!isDraftOverlay) {
-          elements.push(
+          elements[entry.row.pageIndex].push(
             <rect
               key={`lyrhit-${part.id}-${v}-${entry.id}`}
               x={entry.nl.slotX}
@@ -145,7 +145,7 @@ export function renderLyrics(
         }
 
         if (text !== "") {
-          elements.push(
+          elements[entry.row.pageIndex].push(
             <text
               key={`lyr-${part.id}-${v}-${entry.id}`}
               x={entry.nl.x}
@@ -164,7 +164,7 @@ export function renderLyrics(
 
         if (isActive) {
           const caretX = entry.nl.x + measureText(text, fontSize) / 2 + 1
-          elements.push(
+          elements[entry.row.pageIndex].push(
             <rect
               key={`lyrcaret-${part.id}-${v}-${entry.id}`}
               x={caretX}
@@ -215,7 +215,7 @@ export function renderLyrics(
         const count = Math.max(1, Math.min(Math.floor(gap / HYPHEN_GAP_SPACING), HYPHEN_MAX))
         for (let h = 1; h <= count; h++) {
           const hx = leftEdge + (gap * h) / (count + 1)
-          elements.push(
+          elements[entry.row.pageIndex].push(
             <text
               key={`lyrhy-${part.id}-${v}-${entry.id}-${h}`}
               x={hx}
@@ -254,7 +254,7 @@ export function renderLyrics(
         const startX = entry.nl.slotX
         const endX = entry.nl.slotX + entry.nl.slotWidth
 
-        elements.push(
+        elements[entry.row.pageIndex].push(
           <line
             key={`lyrext-${part.id}-${v}-${entry.id}`}
             x1={startX}

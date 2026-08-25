@@ -32,6 +32,7 @@ function makeScore(overrides: Partial<Score> = {}): Score {
     layoutMode: "onePerRow",
     measuresPerRow: 4,
     lineBreaks: [],
+    pageBreaks: [],
     slurs: [],
     annotations: [],
     displaySettings: DEFAULT_DISPLAY_SETTINGS,

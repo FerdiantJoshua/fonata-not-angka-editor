@@ -1,7 +1,8 @@
 import type { Score } from "@/src/model"
 import { BAR_NUMBER_BOX_WIDTH, BAR_NUMBER_BOX_HEIGHT_EXTRA, BAR_NUMBER_BOX_TOP_MARGIN, SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, MeasureLayout, RowLayout } from "./layout"
-import { lineBreakHitValue } from "./hit-testing"
+import { flattenRows } from "./layout"
+import { lineBreakHitValue, pageBreakHitValue } from "./hit-testing"
 
 // ── Module constants ─────────────────────────────────────────────────────────
 
@@ -195,54 +196,61 @@ function drawCollapsedBlock(
 
 // Storage means "measure S starts a new row," but the UI reads "break after bar N" — so the marker
 // draws at the right edge of the measure-layout entry containing S−1, while data-hit keeps storing S.
-function drawLineBreakMarkers(plan: LayoutPlan, score: Score, ds: Score["displaySettings"]): React.ReactElement[] {
-  if (score.lineBreaks.length === 0) return []
-  const lineBreakSet = new Set(score.lineBreaks)
-  const elements: React.ReactElement[] = []
+// Shared by line-break and page-break markers — only breakSet/hitValue/glyph differ.
+function drawBreakMarkers(
+  plan: LayoutPlan,
+  breakSet: Set<number>,
+  ds: Score["displaySettings"],
+  glyph: string,
+  keyPrefix: string,
+  hitValue: (stored: number) => string,
+  elementsByPage: React.ReactElement[][],
+  yScale: number,
+): void {
+  if (breakSet.size === 0) return
 
-  for (const row of plan.rows) {
+  for (const row of flattenRows(plan)) {
     for (const measure of row.measures) {
       const count = measure.isCollapsedBlock ? (measure.collapsedCount ?? 1) : 1
       let matchedStored = -1
       for (let i = 0; i < count; i++) {
         // S − 1 = measure.measureIndex + i  ⇒  S = measure.measureIndex + i + 1
         const stored = measure.measureIndex + i + 1
-        if (lineBreakSet.has(stored)) { matchedStored = stored; break }
+        if (breakSet.has(stored)) { matchedStored = stored; break }
       }
       if (matchedStored < 0) continue
-      elements.push(
+      elementsByPage[row.pageIndex].push(
         <text
-          key={`linebreak-m${measure.measureIndex}`}
+          key={`${keyPrefix}-m${measure.measureIndex}`}
           className="screen-only"
           x={measure.x + measure.width - 2}
-          y={row.y + ds.fontSize * LINE_BREAK_MARKER_Y_SCALE}
+          y={row.y + ds.fontSize * yScale}
           textAnchor="end"
           fontSize={ds.fontSize * LINE_BREAK_MARKER_FONT_SCALE}
           fill="#6b7280"
-          data-hit={lineBreakHitValue(matchedStored)}
+          data-hit={hitValue(matchedStored)}
           style={{ cursor: "pointer" }}
         >
-          ↵
+          {glyph}
         </text>
       )
     }
   }
-
-  return elements
 }
 
-export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactElement[] {
-  const elements: React.ReactElement[] = []
+export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactElement[][] {
+  const elements: React.ReactElement[][] = plan.pages.map(() => [])
   const ds = score.displaySettings
 
-  for (const row of plan.rows) {
+  for (const row of flattenRows(plan)) {
+    const pageElements = elements[row.pageIndex]
     const y1 = rowTop(row)
     const y2 = rowBottom(row)
 
     // computeLayout (Pass 1) already reclaims this width when off — skipping the
     // draw here never leaves an empty gutter.
     if (ds.showBarNumbers && row.measures.length > 0) {
-      elements.push(
+      pageElements.push(
         ...drawBarNumberBox(row, row.measures[0], ds, `barnum-r${row.rowIndex}`)
       )
     }
@@ -259,19 +267,19 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
       const x = measure.x + measure.width
       const barlineKey = `bar-m${measure.measureIndex}`
 
-      elements.push(
+      pageElements.push(
         ...drawBarline(x, y1, y2, scoreMeasure.barlineEnd, barlineKey)
       )
 
       if (measure.isCollapsedBlock) {
-        elements.push(...drawCollapsedBlock(plan, row, measure, ds))
+        pageElements.push(...drawCollapsedBlock(plan, row, measure, ds))
       }
     }
 
     // Left edge line at start of row (single thin line)
     if (row.measures.length > 0) {
       const firstMeasure = row.measures[0]
-      elements.push(
+      pageElements.push(
         <line
           key={`left-r${row.rowIndex}`}
           x1={firstMeasure.x} y1={y1}
@@ -281,10 +289,14 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
       )
     }
 
-    elements.push(...drawInvalidMeasureBorders(plan, row))
+    pageElements.push(...drawInvalidMeasureBorders(plan, row))
   }
 
-  elements.push(...drawLineBreakMarkers(plan, score, ds))
+  drawBreakMarkers(plan, new Set(score.lineBreaks), ds, "↵", "linebreak", lineBreakHitValue, elements, LINE_BREAK_MARKER_Y_SCALE)
+  // lineBreaks and pageBreaks are independent arrays (score-data-model delta) — a page break
+  // doesn't write to lineBreaks — but a user can still set both on the same measure, so the
+  // page-break marker is offset one line lower to avoid overlapping the line-break marker.
+  drawBreakMarkers(plan, new Set(score.pageBreaks), ds, "⤓", "pagebreak", pageBreakHitValue, elements, LINE_BREAK_MARKER_Y_SCALE + LINE_BREAK_MARKER_FONT_SCALE)
 
   return elements
 }

@@ -1,7 +1,7 @@
 import type { Score } from "@/src/model"
 import { SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, NoteLayout } from "./layout"
-import { numeralCapH } from "./layout"
+import { numeralCapH, flattenRows } from "./layout"
 
 // ── Module constants ─────────────────────────────────────────────────────────
 
@@ -16,15 +16,17 @@ export function renderArticulations(
   plan: LayoutPlan,
   score: Score,
   articulationAnchors: Map<string, number>,
-): React.ReactElement[] {
+): React.ReactElement[][] {
   const fontSize = score.displaySettings.fontSize
-  const elements: React.ReactElement[] = []
+  const elements: React.ReactElement[][] = plan.pages.map(() => [])
 
   const allNoteLayouts = new Map<string, NoteLayout>()
-  for (const row of plan.rows) {
+  const noteLayoutPage = new Map<string, number>()
+  for (const row of flattenRows(plan)) {
     for (const measure of row.measures) {
       for (const nl of Object.values(measure.noteLayouts)) {
         allNoteLayouts.set(nl.noteId, nl)
+        noteLayoutPage.set(nl.noteId, row.pageIndex)
       }
     }
   }
@@ -35,12 +37,13 @@ export function renderArticulations(
         if (note.articulations.length === 0) continue
         const noteLayout = allNoteLayouts.get(note.id)
         if (!noteLayout) continue
+        const pageElements = elements[noteLayoutPage.get(note.id) ?? 0]
         const anchor = articulationAnchors.get(note.id) ?? noteLayout.y - numeralCapH(fontSize)
         let artY = anchor - ARTICULATION_ANCHOR_GAP
 
         for (const art of note.articulations) {
           if (art === "accent") {
-            elements.push(
+            pageElements.push(
               <text
                 key={`${note.id}-art-accent`}
                 x={noteLayout.x} y={artY}
@@ -52,7 +55,7 @@ export function renderArticulations(
               </text>
             )
           } else if (art === "staccato") {
-            elements.push(
+            pageElements.push(
               <circle
                 key={`${note.id}-art-stac`}
                 cx={noteLayout.x} cy={artY - STACCATO_Y_OFFSET}
@@ -60,7 +63,7 @@ export function renderArticulations(
               />
             )
           } else if (art === "fermata") {
-            elements.push(
+            pageElements.push(
               <text
                 key={`${note.id}-art-ferm`}
                 x={noteLayout.x} y={artY}

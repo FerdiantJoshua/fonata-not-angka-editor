@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { Score, ScoreDisplaySettings } from "@/src/model"
-import { computeLayout, assertTickAlignment } from "@/src/renderer/layout"
+import { PAGE_PIXEL_SIZES } from "@/src/model"
+import { computeLayout, assertTickAlignment, type ViewMode, type LayoutPlan } from "@/src/renderer/layout"
 import { renderNotes } from "@/src/renderer/note-renderer"
 import { renderOverlines } from "@/src/renderer/overline-renderer"
 import { renderArticulations } from "@/src/renderer/articulation-renderer"
 import { renderBarlines } from "@/src/renderer/barline-renderer"
-import { renderHeader, renderFooter, renderKeyChangeLabels, renderPartLabels } from "@/src/renderer/header-renderer"
+import { renderHeader, renderFooter, renderRunningHead, renderKeyChangeLabels, renderPartLabels } from "@/src/renderer/header-renderer"
 import { renderCursor } from "@/src/renderer/cursor-renderer"
 import { renderSlurs } from "@/src/renderer/slur-renderer"
 import { renderLyrics } from "@/src/renderer/lyric-renderer"
@@ -17,14 +18,39 @@ export interface ScoreCanvasProps {
   score: Score
   displaySettings: ScoreDisplaySettings
   zoom: number
+  viewMode: ViewMode
   selectedNoteId: string | null
   editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activeLyricLine" | "lyricDraft" | "selectedAnnotationId" | "annotationBand" | "activePart" | "selectedSlurId">
   onHit: (region: HitRegion, gesture: { kind: "click" | "dblclick" | "contextmenu"; shiftKey: boolean }) => void
   onAnnotationReanchor?: (annotationId: string, target: { partId: string | null; measureIndex: number; noteId: string | null }) => void
 }
 
-const A4_WIDTH = 794  // A4 width in px at 96dpi
 const DRAG_THRESHOLD = 4  // px — pointer movement before a pointerdown on an annotation becomes a drag
+
+// beforeprint/afterprint, plus matchMedia("print") for browsers that only fire the media-query event.
+function usePrintDetection(): boolean {
+  const [isPrinting, setIsPrinting] = useState(false)
+  useEffect(() => {
+    const mql = window.matchMedia("print")
+    const onBefore = () => setIsPrinting(true)
+    const onAfter = () => setIsPrinting(false)
+    const onChange = (e: MediaQueryListEvent) => setIsPrinting(e.matches)
+    window.addEventListener("beforeprint", onBefore)
+    window.addEventListener("afterprint", onAfter)
+    mql.addEventListener?.("change", onChange)
+    return () => {
+      window.removeEventListener("beforeprint", onBefore)
+      window.removeEventListener("afterprint", onAfter)
+      mql.removeEventListener?.("change", onChange)
+    }
+  }, [])
+  return isPrinting
+}
+
+function pageIndexForY(plan: LayoutPlan, y: number): number {
+  const page = plan.pages.find((p) => y >= p.y && y < p.y + p.height)
+  return page ? page.pageIndex : plan.pages.length - 1
+}
 
 interface AnnotationDragState {
   annotationId: string
@@ -39,11 +65,13 @@ interface AnnotationDragState {
 export function ScoreCanvas({
   score,
   zoom,
+  viewMode,
   editorState,
   onHit,
   onAnnotationReanchor,
 }: ScoreCanvasProps) {
-  const svgRef = useRef<SVGSVGElement>(null)
+  // One <svg> ref per page — a single stored ref would resolve to whichever page mounted last.
+  const pageSvgRefs = useRef<(SVGSVGElement | null)[]>([])
   const [dragState, setDragState] = useState<AnnotationDragState | null>(null)
   // `setPointerCapture` (called on every annotation pointerdown, not just drags — see
   // handlePointerDown) can redirect the browser's native "click" event target to the
@@ -53,31 +81,18 @@ export function ScoreCanvas({
   // sets this flag so the native click that still follows doesn't double-dispatch (or
   // worse, override the just-applied selection with a stale geometric guess).
   const suppressNextClickRef = useRef(false)
-  // Can use this if we want to enable responsive width
-  //
-  // const containerRef = useRef<HTMLDivElement>(null)
-  // const [canvasWidth, setCanvasWidth] = useState(A4_WIDTH)
 
-  // // Observe container width for responsive layout
-  // useEffect(() => {
-  //   const el = containerRef.current
-  //   if (!el) return
-  //   const obs = new ResizeObserver((entries) => {
-  //     const w = entries[0]?.contentRect.width
-  //     if (w && w > 0) setCanvasWidth(Math.floor(w / zoom))
-  //   })
-  //   obs.observe(el)
-  //   return () => obs.disconnect()
-  // }, [zoom])
+  // Printing always paginates and renders at 1:1 — page math is in physical px (96dpi),
+  // an on-screen zoom would double-count against the browser's own print scaling.
+  const isPrinting = usePrintDetection()
+  const effectiveViewMode: ViewMode = isPrinting ? "page" : viewMode
+  const effectiveZoom = isPrinting ? 1 : zoom
 
-  // const plan = useMemo(
-  //   () => computeLayout(score, canvasWidth),
-  //   [score, canvasWidth],
-  // )
+  const pageWidthPx = PAGE_PIXEL_SIZES[score.displaySettings.pageSize].width
 
   const plan = useMemo(
-    () => computeLayout(score, A4_WIDTH),
-    [score],
+    () => computeLayout(score, pageWidthPx, undefined, effectiveViewMode),
+    [score, pageWidthPx, effectiveViewMode],
   )
 
   const { elements: noteElements, measureData } = useMemo(
@@ -86,8 +101,8 @@ export function ScoreCanvas({
   )
 
   const { elements: overlineElements, articulationAnchors } = useMemo(
-    () => renderOverlines(measureData),
-    [measureData],
+    () => renderOverlines(measureData, plan.pages.length),
+    [measureData, plan.pages.length],
   )
 
   const articulationElements = useMemo(
@@ -101,13 +116,18 @@ export function ScoreCanvas({
   )
 
   const headerElements = useMemo(
-    () => renderHeader(score, plan.canvasWidth),
-    [score, plan.canvasWidth],
+    () => renderHeader(score, plan),
+    [score, plan],
   )
 
-  const footerElements = useMemo(
-    () => renderFooter(score, plan.canvasWidth, plan.canvasHeight),
-    [score, plan.canvasWidth, plan.canvasHeight],
+  const footerElementsByPage = useMemo(
+    () => plan.pages.map((_, p) => renderFooter(score, plan, p)),
+    [score, plan],
+  )
+
+  const runningHeadElementsByPage = useMemo(
+    () => plan.pages.map((_, p) => (p === 0 ? [] : renderRunningHead(score, plan, p))),
+    [score, plan],
   )
 
   const keyChangeElements = useMemo(
@@ -151,12 +171,10 @@ export function ScoreCanvas({
     }
   }, [plan])
 
-  const svgWidth = plan.canvasWidth * zoom
-  const svgHeight = plan.canvasHeight * zoom
-
-  // Converts a pointer event's client coordinates to a HitRegion (M7.5 §4.5 / D1–D2):
-  // data-hit overlay attribute first, geometric hitTest() fallback. Coordinate conversion
-  // goes through getScreenCTM().inverse() so it stays correct under zoom/scroll.
+  // Converts a pointer event's client coordinates to a HitRegion:
+  // data-hit overlay attribute first, geometric hitTest() fallback. Uses e.currentTarget
+  // (the <svg> the event fired on), never a single stored ref — that would resolve to
+  // whichever page mounted last.
   function resolveEventRegion(e: React.MouseEvent<SVGSVGElement>): HitRegion | null {
     const target = e.target as Element
     const hitEl = typeof target.closest === "function" ? target.closest(`[${DATA_HIT_ATTR}]`) : null
@@ -165,8 +183,7 @@ export function ScoreCanvas({
       const region = value ? parseDataHit(value) : null
       if (region) return region
     }
-    const svg = svgRef.current
-    if (!svg) return null
+    const svg = e.currentTarget
     const ctm = svg.getScreenCTM()
     if (!ctm) return null
     const pt = svg.createSVGPoint()
@@ -193,13 +210,24 @@ export function ScoreCanvas({
     if (region) onHit(region, { kind: "contextmenu", shiftKey: e.shiftKey })
   }
 
-  // Converts client coords to SVG user-space coords (same conversion as resolveEventRegion).
-  function toSvgPoint(clientX: number, clientY: number): { x: number; y: number } | null {
-    const svg = svgRef.current
-    if (!svg) return null
-    const ctm = svg.getScreenCTM()
+  // Resolves the page by clientY (nearest page if the pointer is outside every page).
+  // Drag-time conversion must go through this, not e.currentTarget — pointer capture pins
+  // that to the page the drag started on, not the page under the pointer.
+  function clientToScore(clientX: number, clientY: number): { x: number; y: number } | null {
+    const refs = pageSvgRefs.current
+    let target: SVGSVGElement | null = null
+    let bestDist = Infinity
+    for (const el of refs) {
+      if (!el) continue
+      const rect = el.getBoundingClientRect()
+      if (clientY >= rect.top && clientY <= rect.bottom) { target = el; break }
+      const dist = clientY < rect.top ? rect.top - clientY : clientY - rect.bottom
+      if (dist < bestDist) { bestDist = dist; target = el }
+    }
+    if (!target) return null
+    const ctm = target.getScreenCTM()
     if (!ctm) return null
-    const pt = svg.createSVGPoint()
+    const pt = target.createSVGPoint()
     pt.x = clientX
     pt.y = clientY
     const p = pt.matrixTransform(ctm.inverse())
@@ -220,8 +248,8 @@ export function ScoreCanvas({
     if (!region || region.kind !== "annotation") return
     const annotation = score.annotations.find((a) => a.id === region.annotationId)
     if (!annotation) return
-    svgRef.current?.setPointerCapture(e.pointerId)
-    const p = toSvgPoint(e.clientX, e.clientY)
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const p = clientToScore(e.clientX, e.clientY)
     setDragState({
       annotationId: region.annotationId,
       text: annotation.type === "tempoChange" ? `♩=${annotation.value}` : annotation.value,
@@ -237,7 +265,7 @@ export function ScoreCanvas({
     if (!dragState) return
     const dx = e.clientX - dragState.startClientX
     const dy = e.clientY - dragState.startClientY
-    const p = toSvgPoint(e.clientX, e.clientY)
+    const p = clientToScore(e.clientX, e.clientY)
     if (!p) return
     if (!dragState.dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
     setDragState({ ...dragState, dragging: true, curX: p.x, curY: p.y })
@@ -245,9 +273,9 @@ export function ScoreCanvas({
 
   function handlePointerUp(e: React.PointerEvent<SVGSVGElement>) {
     if (!dragState) return
-    svgRef.current?.releasePointerCapture(e.pointerId)
+    e.currentTarget.releasePointerCapture(e.pointerId)
     if (dragState.dragging) {
-      const p = toSvgPoint(e.clientX, e.clientY)
+      const p = clientToScore(e.clientX, e.clientY)
       if (p) {
         const target = resolveAnnotationDropTarget(p.x, p.y, plan, score)
         if (target && onAnnotationReanchor) onAnnotationReanchor(dragState.annotationId, target)
@@ -272,52 +300,81 @@ export function ScoreCanvas({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [dragState?.dragging])
 
+  // Ghost draws in the page bucket for its current curY, or it vanishes once curY leaves
+  // the starting page's viewBox.
+  const ghostPageIndex = dragState?.dragging ? pageIndexForY(plan, dragState.curY) : -1
+
+  // Margins are already in the layout (converted from mm) — @page must add zero more.
+  const pageSizeCssKeyword: Record<Score["displaySettings"]["pageSize"], string> = {
+    A4: "A4", Letter: "letter", A3: "A3",
+  }
+
   return (
-    <div
-      // ref={containerRef}
-      className="flex-1 overflow-auto bg-[var(--score-canvas)] select-none"
-    >
-      <svg
-        ref={svgRef}
-        width={svgWidth}
-        height={svgHeight}
-        viewBox={`0 0 ${plan.canvasWidth} ${plan.canvasHeight}`}
-        style={{ display: "block" }}
-        onClick={handleClick}
-        onDoubleClick={handleDoubleClick}
-        onContextMenu={handleContextMenu}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-      >
-        <g id="header">
-          {headerElements}
-          {keyChangeElements}
-          {partLabelElements}
-        </g>
-        <g id="barlines">{barlineElements}</g>
-        <g id="notes">{noteElements}</g>
-        <g id="overlines">{overlineElements}</g>
-        <g id="articulations">{articulationElements}</g>
-        <g id="footer">{footerElements}</g>
-        <g id="lyrics">{lyricElements}</g>
-        <g id="annotations">{annotationElements}</g>
-        <g id="cursor">{cursorElements}</g>
-        <g id="slurs">{slurElements}</g>
-        {dragState?.dragging && (
-          <g id="annotation-drag-ghost" pointerEvents="none" opacity={0.6}>
-            <text
-              x={dragState.curX}
-              y={dragState.curY}
-              fontSize={score.displaySettings.fontSize * 0.85}
-              fontStyle="italic"
-              fill="rgba(59, 130, 246, 0.9)"
-            >
-              {dragState.text}
-            </text>
-          </g>
-        )}
-      </svg>
+    <div className="score-canvas-container flex-1 overflow-auto bg-[var(--score-canvas)] select-none">
+      <style>{`@page { size: ${pageSizeCssKeyword[score.displaySettings.pageSize]}; margin: 0; }`}</style>
+      {plan.pages.map((page) => (
+        <div
+          key={page.pageIndex}
+          className="score-page"
+          style={{
+            breakInside: "avoid",
+            breakAfter: page.pageIndex < plan.pages.length - 1 ? "page" : "auto",
+          }}
+        >
+          <svg
+            ref={(el) => { pageSvgRefs.current[page.pageIndex] = el }}
+            width={plan.canvasWidth * effectiveZoom}
+            height={page.height * effectiveZoom}
+            viewBox={`0 ${page.y} ${plan.canvasWidth} ${page.height}`}
+            style={{ display: "block" }}
+            onClick={handleClick}
+            onDoubleClick={handleDoubleClick}
+            onContextMenu={handleContextMenu}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+          >
+            <g id="header">
+              {page.pageIndex === 0 ? headerElements : runningHeadElementsByPage[page.pageIndex]}
+              {keyChangeElements[page.pageIndex]}
+              {partLabelElements[page.pageIndex]}
+            </g>
+            <g id="barlines">{barlineElements[page.pageIndex]}</g>
+            <g id="notes">{noteElements[page.pageIndex]}</g>
+            <g id="overlines">{overlineElements[page.pageIndex]}</g>
+            <g id="articulations">{articulationElements[page.pageIndex]}</g>
+            <g id="footer">{footerElementsByPage[page.pageIndex]}</g>
+            <g id="lyrics">{lyricElements[page.pageIndex]}</g>
+            <g id="annotations">{annotationElements[page.pageIndex]}</g>
+            <g id="cursor">{cursorElements[page.pageIndex]}</g>
+            <g id="slurs">{slurElements[page.pageIndex]}</g>
+            {effectiveViewMode === "page" && page.pageIndex < plan.pages.length - 1 && (
+              // Drawn inside the page's own svg, not as document whitespace, so pages stay
+              // contiguous in the DOM. Screen-only.
+              <line
+                className="screen-only"
+                x1={0} y1={page.y + page.height}
+                x2={plan.canvasWidth} y2={page.y + page.height}
+                stroke="#9ca3af" strokeWidth={1} strokeDasharray="4 3"
+                pointerEvents="none"
+              />
+            )}
+            {dragState?.dragging && ghostPageIndex === page.pageIndex && (
+              <g id="annotation-drag-ghost" pointerEvents="none" opacity={0.6}>
+                <text
+                  x={dragState.curX}
+                  y={dragState.curY}
+                  fontSize={score.displaySettings.fontSize * 0.85}
+                  fontStyle="italic"
+                  fill="rgba(59, 130, 246, 0.9)"
+                >
+                  {dragState.text}
+                </text>
+              </g>
+            )}
+          </svg>
+        </div>
+      ))}
     </div>
   )
 }

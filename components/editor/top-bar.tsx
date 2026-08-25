@@ -38,6 +38,8 @@ interface TopBarProps {
   canRedo: boolean
   onShowShortcuts: () => void
   onOpenSettings: () => void
+  viewMode: "page" | "pageless"
+  onToggleViewMode: () => void
 }
 
 export function TopBar({
@@ -55,6 +57,8 @@ export function TopBar({
   canRedo,
   onShowShortcuts,
   onOpenSettings,
+  viewMode,
+  onToggleViewMode,
 }: TopBarProps) {
   return (
     <header className="flex h-12 items-center justify-between border-b border-border bg-card px-3">
@@ -138,6 +142,10 @@ export function TopBar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-48">
+            <DropdownMenuItem onClick={onToggleViewMode}>
+              {viewMode === "page" ? "Switch to Pageless View" : "Switch to Page View"}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onShowShortcuts}>
               <HelpCircle className="mr-2 h-4 w-4" />
               Keyboard Shortcuts

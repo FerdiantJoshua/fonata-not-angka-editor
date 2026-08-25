@@ -1,6 +1,16 @@
-import type { Duration, ScoreDisplaySettings } from "./types"
+import type { Duration, PageSize, ScoreDisplaySettings } from "./types"
 
-export const CURRENT_VERSION = "1.1"
+export const CURRENT_VERSION = "1.2"
+
+// Page dimensions at 96dpi.
+export const PAGE_PIXEL_SIZES: Record<PageSize, { width: number; height: number }> = {
+  A4: { width: 794, height: 1123 },
+  Letter: { width: 816, height: 1056 },
+  A3: { width: 1123, height: 1587 },
+}
+
+// mm → px conversion at 96dpi (1in = 25.4mm = 96px).
+export const PX_PER_MM = 96 / 25.4
 
 // Ticks per quarter note for non-tuplet measures.
 // 120 = 2³×3×5 — natively covers 32nd notes (÷8), triplets (÷3), quintuplets (÷5).
