@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.25  
+**Version:** 0.26  
 **Status:** Draft — under review  
-**Last updated:** 2026-07-19
+**Last updated:** 2026-08-24
 
 ---
 
@@ -569,17 +569,50 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 | Save to file (`Ctrl+S`) | Exports `.notangka` file (JSON) to disk. |
 | Open file (`Ctrl+O`) | Loads `.notangka` or MusicXML (`.xml` / `.mxl`) from disk. |
 | New score (`Ctrl+N`) | Opens setup panel. Prompts to save if unsaved changes. |
-| Recent files | File names + timestamps stored in localStorage. Re-opening requires user to locate the file (browser security). |
+| Recent files | Deferred (§6) — browser security still forces a file picker on re-open, so a recent-files list would be a reminder, not a shortcut. |
 
-> **`.notangka` format** is JSON storing: score metadata (with `version` field for migrations), all notes in not angka terms (scale degree + octave, not absolute pitch), lyrics, slurs, annotations, layout preferences (manual line breaks, voice label names, collapsed rests, layout mode). MusicXML is always **derived** from it, never the reverse.
+> **`.notangka` file** is UTF-8 JSON containing an envelope, not a bare `Score`:
+>
+> ```typescript
+> interface NotangkaFile {
+>   format: "notangka";        // identifies the file as belonging to this application
+>   version: string;           // .notangka format version at time of save, "MAJOR.MINOR"
+>   score: Score;              // the complete score
+>   exportPrefs: Record<string, unknown>;  // reserved for output-target preferences not part of the score itself (e.g. the future MusicXML register anchor); written on every save, defaulted to {} when absent on read
+>   savedAt: string;           // ISO 8601 timestamp of when the file was written
+> }
+> ```
+>
+> The envelope carries no editor or view state — zoom, cursor position, active part, selection and panel state stay in `UserViewState` / localStorage, outside the file. MusicXML is always **derived** from `score`, never the reverse.
+>
+> Save always presents a destination choice (there is no silent overwrite of a previously opened file, absent the File System Access API) and suggests a filename from the current filename when one is known, or the score title otherwise.
+>
+> **Open accepts three input shapes**, checked by positive discriminator before validation so an unrecognised shape is reported as such rather than as a wall of missing-field errors:
+>
+> 1. **Envelope** — `format === "notangka"`. Score comes from `score`, preferences from `exportPrefs`.
+> 2. **Bare score** — no envelope wrapper, `Score` fields at the top level. This is the shape held in browser storage today. `exportPrefs` defaults to `{}`.
+> 3. **Storage dump** — `{"not-angka-score-v1": "<json string>"}`, produced by the manual DevTools workaround (`export-import-data-manually.md`). The inner string is parsed once (bounded, non-recursive beyond one level) and treated as a bare score.
+>
+> **Two-tier failure model on open:**
+>
+> | Tier | Cases | Outcome |
+> |---|---|---|
+> | Hard failure | Invalid JSON; matches none of the three shapes; `version` newer than `CURRENT_VERSION`; `version` has no resolvable migration path | Error reported, current score left untouched |
+> | Soft failure | Parses and matches a shape, but fails score-schema validation | Offending fields listed; user offered load-anyway or cancel; declining leaves the current score untouched |
+>
+> New Score remains available and functional regardless of what was loaded, so a user who loads an invalid file always has a way out.
+>
+> **Hydration from localStorage** runs the identical parse → shape-recognition → version-gate → validate pipeline as file open, so the two paths cannot drift, but resolves outcomes without prompting: a hard failure falls back to the default starting score, and a soft failure loads anyway with a non-blocking warning (the alternative being silent loss of the user's only copy).
 
 #### `.notangka` versioning convention
 
-- Version string format: `"MAJOR.MINOR"` — e.g. `"1.0"`.
+- Version string format: `"MAJOR.MINOR"` — e.g. `"1.1"`.
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
-- **MINOR** bump: additive change only (new optional field added). Old files load without a migration.
-- Initial version: `"1.0"`.
-- The app defines a constant `CURRENT_VERSION = "1.0"`. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
+- **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
+- Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
+- Initial version: `"1.0"`. Current version: `"1.1"` (adds `ScoreDisplaySettings.pageSize` and `.showBarNumbers`, §4.3 — additive, no migration registered for this step).
+- The app defines a single constant `CURRENT_VERSION = "1.1"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
+- Scores that predate the current `Measure.keyChange` object shape still load: a legacy bare-string `keyChange` is normalised to `{ key, tonicMode }` (using the score's tonic mode) by an unconditional legacy pre-pass that runs ahead of the version gate — it is not a registered migration, since no file was ever stamped with a version that shape belonged to.
 
 #### Migration module interface
 
@@ -624,9 +657,11 @@ interface Migration {
 ### 3.20 PDF Export
 
 - File → Export → PDF renders the score to a print-ready PDF.
-- **v1:** Browser Print API with a print-specific CSS stylesheet. The score SVG renders identically in print mode.
+- **v1:** Browser Print API with a print-specific CSS stylesheet. The score SVG renders identically in print mode — same layout engine, same visual output, differing only in what surrounding interface chrome is shown. Interface chrome (top bar, toolbar, side panels), editing affordances (cursor, selection highlight, active-part indicator) and any open dialog/popover/toast are suppressed in print; hidden parts stay hidden.
 - **Architecture note:** The rendering layer is kept **decoupled from the print mechanism** from the start — the SVG renderer produces a self-contained SVG document that can be passed to any output pipeline. This makes it straightforward to add a PDF library (jsPDF, PDFKit) or a server-side Puppeteer pipeline in v2 without restructuring the renderer.
-- Print settings (v1): page size (A4/Letter/A3), margins, font size, measures per row override, bar numbers on/off.
+- Print settings (v1): page size (A4/Letter/A3), margins, font size, measures per row override, bar numbers on/off. Page geometry (`@page` size + margins) and `break-inside: avoid` on system rows keep a row from splitting across a page boundary.
+- **All print settings persist in the score** (`Score.displaySettings`, §4.3) — not in `UserViewState` — so a saved `.notangka` file reproduces the same printed output on any machine. A print-settings dialog, reached from the PDF export action, exposes all five controls; adjusting any control updates the on-screen canvas immediately (the dialog doubles as a live preview), and confirming invokes the browser's print flow (`window.print()`), from which the user saves as PDF.
+- `showBarNumbers` is a layout-engine input, not a CSS toggle: turning it off reclaims the bar-number gutter width for measure content rather than leaving an empty gap, identically on screen and in print (§4.5).
 
 ---
 
@@ -708,7 +743,11 @@ interface ScoreDisplaySettings {
     bottom: number;                  // default: 15
     left: number;                    // default: 15
   };
+  pageSize: "A4" | "Letter" | "A3";  // printed page geometry (default: "A4")
+  showBarNumbers: boolean;           // whether bar number boxes render on screen and in print (default: true)
 }
+// pageSize and showBarNumbers were introduced in format version 1.1 (§3.18) and are
+// optional on read: a score saved at 1.0 omits them and takes the defaults above.
 
 // Stored in localStorage only — per-user, not part of the .notangka file.
 interface UserViewState {
@@ -1296,7 +1335,7 @@ All resolved. This section is now a decision log — the outcome of each questio
 | 7.2 | PDF rendering approach | Browser Print API + print CSS for v1; SVG renderer kept decoupled for a v2 PDF-library upgrade. |
 | 7.3 | Font choice | EB Garamond (Google Fonts) default; Cambria Math system fallback; exposed as a CSS variable. |
 | 7.4 | MusicXML round-trip scope | Standard MusicXML 4.0 for all music data. Custom extension only for voice label names + layout mode (A/B). |
-| 7.5 | `.notangka` format versioning | `"MAJOR.MINOR"` string, initial `"1.0"`. Migration module interface in §3.18. |
+| 7.5 | `.notangka` format versioning | `"MAJOR.MINOR"` string, initial `"1.0"`, current `"1.1"`. Migration module interface in §3.18. |
 | 7.6 | Overline rendering for mixed durations | Dedicated beam-grouping algorithm spec written as an M1 subtask before the renderer was implemented. |
 | 7.7 | Collapsed multi-rest MusicXML | Export individual rest-filled measures (safer import compatibility than `<measure-rest/>` alone). |
 | 7.8 | Staccato key conflict | `Shift+D` is safe — no OS/browser conflict. |
@@ -1352,4 +1391,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.25 —*
+*— End of Specification v0.26 —*

@@ -1,6 +1,6 @@
 import type { Duration, ScoreDisplaySettings } from "./types"
 
-export const CURRENT_VERSION = "1.0"
+export const CURRENT_VERSION = "1.1"
 
 // Ticks per quarter note for non-tuplet measures.
 // 120 = 2³×3×5 — natively covers 32nd notes (÷8), triplets (÷3), quintuplets (÷5).
@@ -12,6 +12,8 @@ export const DEFAULT_DISPLAY_SETTINGS: ScoreDisplaySettings = {
   voiceRowHeight: 32,
   voiceLabelWidth: 28,
   margins: { top: 15, right: 15, bottom: 15, left: 15 },
+  pageSize: "A4",
+  showBarNumbers: true,
 }
 
 // Overline count per duration. Dot notes use this same mapping, keyed by their own duration.

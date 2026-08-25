@@ -1,5 +1,5 @@
 import type { Score, Note, Measure, LyricLine, Annotation, Slur } from "./types"
-import { DEFAULT_DISPLAY_SETTINGS } from "./constants"
+import { CURRENT_VERSION, DEFAULT_DISPLAY_SETTINGS } from "./constants"
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DEMO SCORE — feature-coverage fixtures (M0-M20) + "Bagimu Negeri" (appended M21-M30).
@@ -1359,7 +1359,7 @@ const slurs: Slur[] = [
 
 export const DEMO_SCORE: Score = {
   id: "demo-score-001",
-  version: "1.0",
+  version: CURRENT_VERSION,
   title: "Demo Score",
   subtitle: "M1–M6 feature coverage + Bagimu Negeri (measures 22–31)",
   composer: "This is composer",

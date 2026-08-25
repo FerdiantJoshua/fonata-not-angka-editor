@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo, useState, useRef, type ChangeEvent } from "react"
 import { TopBar } from "@/components/editor/top-bar"
 import { Toolbar } from "@/components/editor/toolbar"
 import { VoicePanel } from "@/components/editor/voice-panel"
@@ -9,6 +9,10 @@ import { NewScoreDialog, NewScoreSettings } from "@/components/editor/new-score-
 import { KeyChangeDialog } from "@/components/editor/key-change-dialog"
 import { TimeSignatureDialog } from "@/components/editor/time-signature-dialog"
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu"
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { useEditorStore, useTemporalStore } from "@/src/store/useEditorStore"
 import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
 import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration } from "@/src/model"
@@ -29,6 +33,7 @@ import { Toaster } from "@/components/ui/toaster"
 import { toast } from "@/hooks/use-toast"
 import { COLLAPSE_REJECT_MESSAGE } from "@/src/model"
 import type { CursorPosition } from "@/src/store/useEditorStore"
+import { parseNotangka, serializeNotangka, type ExportPrefs } from "@/src/io/notangka-file"
 
 function createEmptyMeasures(
   count: number,
@@ -40,14 +45,108 @@ function createEmptyMeasures(
 }
 
 export default function NotAngkaEditor() {
-  const { score, editorState, uiState, setScore, setEditorState, setUiState } = useEditorStore()
+  const { score, editorState, uiState, exportPrefs, setScore, setEditorState, setUiState, setExportPrefs } = useEditorStore()
   const { undo, redo, canUndo, canRedo } = useTemporalStore()
-
-  useKeyboardHandler({ score, editorState, setScore, setEditorState, setUiState, undo, redo })
 
   // Right-click context menu region (M7.5): stashed as (partId, measureIndex) identifiers,
   // not object references, and re-validated through accessors before any item mutates.
   const [contextMenuTarget, setContextMenuTarget] = useState<{ partId: string; measureIndex: number } | null>(null)
+
+  // File open/save (M8): hidden file input for Open, plus two confirmation dialogs
+  // gating destructive actions (discard-unsaved, invalid-file-load-anyway).
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [pendingDiscardAction, setPendingDiscardAction] = useState<"new" | "open" | null>(null)
+  const [pendingInvalidFile, setPendingInvalidFile] = useState<{
+    score: Score
+    exportPrefs: ExportPrefs
+    issues: string[]
+    filename: string
+  } | null>(null)
+
+  const suggestedFilename = () => {
+    if (uiState.currentFilename) return uiState.currentFilename
+    const base = (score.title || "Untitled Score").trim() || "Untitled Score"
+    return base.toLowerCase().endsWith(".notangka") ? base : `${base}.notangka`
+  }
+
+  const handleSaveFile = () => {
+    const filename = suggestedFilename()
+    const contents = serializeNotangka(score, exportPrefs)
+    const blob = new Blob([contents], { type: "application/json" })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+    setUiState({ currentFilename: filename, isDirty: false })
+  }
+
+  const openFilePicker = () => fileInputRef.current?.click()
+
+  const handleOpenFileRequest = () => {
+    if (uiState.isDirty) { setPendingDiscardAction("open"); return }
+    openFilePicker()
+  }
+
+  const handleNewFileRequest = () => {
+    if (uiState.isDirty) { setPendingDiscardAction("new"); return }
+    setUiState({ newScoreDialogOpen: true })
+  }
+
+  const handleConfirmDiscard = () => {
+    const action = pendingDiscardAction
+    setPendingDiscardAction(null)
+    if (action === "open") openFilePicker()
+    else if (action === "new") setUiState({ newScoreDialogOpen: true })
+  }
+
+  const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ""
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = parseNotangka(String(reader.result))
+      switch (result.kind) {
+        case "success":
+          setScore(result.score)
+          setExportPrefs(result.exportPrefs)
+          setUiState({ currentFilename: file.name, isDirty: false })
+          setEditorState({ cursorPosition: null, selection: null, selectionAnchor: null })
+          return
+        case "soft-failure":
+          setPendingInvalidFile({ score: result.score, exportPrefs: result.exportPrefs, issues: result.issues, filename: file.name })
+          setUiState({ validationWarningOpen: true })
+          return
+        case "hard-failure":
+          toast({ title: "Couldn't open file", description: result.message, variant: "destructive" })
+          return
+      }
+    }
+    reader.readAsText(file)
+  }
+
+  const handleLoadInvalidFileAnyway = () => {
+    if (!pendingInvalidFile) return
+    setScore(pendingInvalidFile.score)
+    setExportPrefs(pendingInvalidFile.exportPrefs)
+    setUiState({ currentFilename: pendingInvalidFile.filename, isDirty: false, validationWarningOpen: false })
+    setEditorState({ cursorPosition: null, selection: null, selectionAnchor: null })
+    setPendingInvalidFile(null)
+  }
+
+  const handleCancelInvalidFile = () => {
+    setUiState({ validationWarningOpen: false })
+    setPendingInvalidFile(null)
+  }
+
+  useKeyboardHandler({
+    score, editorState, setScore, setEditorState, setUiState, undo, redo,
+    onSaveFile: handleSaveFile, onOpenFile: handleOpenFileRequest,
+  })
 
   // The note whose properties the right panel shows: the first note of a range selection,
   // else the note at the plain cursor (a single click with no range selection still shows
@@ -636,7 +735,8 @@ export default function NotAngkaEditor() {
       updatedAt: new Date().toISOString(),
     })
     setEditorState({ activePart: parts[0]?.id ?? null, cursorPosition: null, selection: null, mode: "select" })
-    setUiState({ newScoreDialogOpen: false })
+    setUiState({ newScoreDialogOpen: false, currentFilename: "" })
+    setExportPrefs({})
   }
 
   const noteProperties = useMemo(() => {
@@ -663,10 +763,11 @@ export default function NotAngkaEditor() {
   return (
     <div className="flex h-screen flex-col bg-background">
       <TopBar
-        filename={score.title || "Untitled Score"}
-        onNewFile={() => setUiState({ newScoreDialogOpen: true })}
-        onOpenFile={() => {}}   /* M8: file open/save + MusicXML import/export */
-        onSaveFile={() => {}}
+        filename={uiState.currentFilename || score.title || "Untitled Score"}
+        isDirty={uiState.isDirty}
+        onNewFile={handleNewFileRequest}
+        onOpenFile={handleOpenFileRequest}
+        onSaveFile={handleSaveFile}
         onExportPdf={() => window.print()}
         onExportMusicXml={() => {}}
         onImportMusicXml={() => {}}
@@ -801,6 +902,57 @@ export default function NotAngkaEditor() {
         onConfirm={handleTimeSignatureConfirm}
         onClear={handleTimeSignatureClear}
       />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".notangka,.json"
+        className="hidden"
+        onChange={handleFileInputChange}
+      />
+
+      <AlertDialog
+        open={pendingDiscardAction !== null}
+        onOpenChange={(open) => { if (!open) setPendingDiscardAction(null) }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDiscardAction === "new"
+                ? "Starting a new score"
+                : "Opening another file"}{" "}
+              will discard the changes you haven't saved yet.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setPendingDiscardAction(null)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleConfirmDiscard}>Discard and continue</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={uiState.validationWarningOpen}
+        onOpenChange={(open) => { if (!open) handleCancelInvalidFile() }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>This file has some issues</AlertDialogTitle>
+            <AlertDialogDescription>
+              &ldquo;{pendingInvalidFile?.filename}&rdquo; doesn&apos;t fully match the expected score format.
+              You can load it anyway, or cancel and keep the score you have open.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <ul className="max-h-48 list-disc overflow-y-auto rounded-md border border-border bg-muted/30 p-3 pl-8 text-sm text-muted-foreground">
+            {pendingInvalidFile?.issues.map((issue, i) => <li key={i}>{issue}</li>)}
+          </ul>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={handleCancelInvalidFile}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleLoadInvalidFileAnyway}>Load anyway</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <Toaster />
     </div>
   )

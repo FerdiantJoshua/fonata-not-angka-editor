@@ -141,6 +141,33 @@ describe("handleGlobalKey", () => {
     expect(patch.mode).toBe("annotation")
     expect(ctx.setUiState).toHaveBeenCalledWith({ panelMode: "annotation" })
   })
+
+  it("Ctrl+S fires onSaveFile and prevents the browser's save-page default", () => {
+    const onSaveFile = vi.fn()
+    const ctx = makeContext({ e: makeKey("s", { ctrlKey: true }), onSaveFile })
+    expect(handleGlobalKey(ctx)).toBe(true)
+    expect(onSaveFile).toHaveBeenCalledOnce()
+    expect(ctx.e.preventDefault).toHaveBeenCalled()
+  })
+
+  it("Ctrl+O fires onOpenFile and prevents the browser's open default", () => {
+    const onOpenFile = vi.fn()
+    const ctx = makeContext({ e: makeKey("o", { ctrlKey: true }), onOpenFile })
+    expect(handleGlobalKey(ctx)).toBe(true)
+    expect(onOpenFile).toHaveBeenCalledOnce()
+    expect(ctx.e.preventDefault).toHaveBeenCalled()
+  })
+
+  it("Ctrl+Shift+S still toggles the slur, not Save", () => {
+    const onSaveFile = vi.fn()
+    const ctx = makeContext({
+      e: makeKey("S", { ctrlKey: true, shiftKey: true }),
+      onSaveFile,
+      editorState: makeEditorState({ selection: ["n1", "n2"], selectionAnchor: { partId: "p1", measureIndex: 0, noteIndex: 0 } }),
+    })
+    handleGlobalKey(ctx)
+    expect(onSaveFile).not.toHaveBeenCalled()
+  })
 })
 
 // ── Note entry mode ──────────────────────────────────────────────────────────

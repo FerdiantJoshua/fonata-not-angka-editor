@@ -239,8 +239,9 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
     const y1 = rowTop(row)
     const y2 = rowBottom(row)
 
-    // Bar number box at start of row
-    if (row.measures.length > 0) {
+    // computeLayout (Pass 1) already reclaims this width when off — skipping the
+    // draw here never leaves an empty gutter.
+    if (ds.showBarNumbers && row.measures.length > 0) {
       elements.push(
         ...drawBarNumberBox(row, row.measures[0], ds, `barnum-r${row.rowIndex}`)
       )

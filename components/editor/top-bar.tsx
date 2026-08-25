@@ -25,6 +25,7 @@ import {
 
 interface TopBarProps {
   filename: string
+  isDirty: boolean
   onNewFile: () => void
   onOpenFile: () => void
   onSaveFile: () => void
@@ -41,6 +42,7 @@ interface TopBarProps {
 
 export function TopBar({
   filename,
+  isDirty,
   onNewFile,
   onOpenFile,
   onSaveFile,
@@ -146,8 +148,15 @@ export function TopBar({
       </div>
 
       {/* Center section: Filename */}
-      <div className="absolute left-1/2 -translate-x-1/2">
+      <div className="absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5">
         <span className="text-sm text-muted-foreground">{filename}</span>
+        {isDirty && (
+          <span
+            className="h-1.5 w-1.5 rounded-full bg-muted-foreground"
+            title="Unsaved changes"
+            aria-label="Unsaved changes"
+          />
+        )}
       </div>
 
       {/* Right section: Export + Settings */}

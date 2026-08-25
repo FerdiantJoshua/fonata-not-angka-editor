@@ -1,40 +1,36 @@
 import { create, useStore } from "zustand"
 import { temporal } from "zundo"
 import { DEMO_SCORE } from "@/src/model/demo-score"
-import type { Score, Duration } from "@/src/model"
+import { parseNotangka, type ExportPrefs } from "@/src/io/notangka-file"
+import { CURRENT_VERSION, type Score, type Duration } from "@/src/model"
+import { toast } from "@/hooks/use-toast"
 
 const LOCALSTORAGE_KEY = "not-angka-score-v1"
 
-// Tolerant read for Measure.keyChange: older persisted scores stored it as a bare key
-// name string. A legacy string is normalized to { key: s, tonicMode: score.tonicMode } —
-// the only tonic mode information available at that point — everything downstream
-// (mutations, renderers) then assumes the current object shape.
-function normalizeKeyChange(score: Score): Score {
-  let changed = false
-  const parts = score.parts.map((p) => {
-    let partChanged = false
-    const measures = p.measures.map((m) => {
-      const kc = m.keyChange as unknown
-      if (typeof kc === "string") {
-        partChanged = true
-        return { ...m, keyChange: { key: kc, tonicMode: score.tonicMode } }
-      }
-      return m
-    })
-    if (!partChanged) return p
-    changed = true
-    return { ...p, measures }
-  })
-  return changed ? { ...score, parts } : score
-}
-
-function loadScore(): Score | null {
+// Same pipeline as file open, but resolves outcomes without prompting — storage
+// content isn't user-selected. Hard failure -> default score. Soft failure -> loads
+// anyway with a non-blocking warning (decision 1).
+function loadScore(): Score {
   try {
     const raw = localStorage.getItem(LOCALSTORAGE_KEY)
-    if (!raw) return null
-    return normalizeKeyChange(JSON.parse(raw) as Score)
+    if (!raw) return DEMO_SCORE
+
+    const result = parseNotangka(raw)
+    switch (result.kind) {
+      case "success":
+        return result.score
+      case "soft-failure":
+        toast({
+          title: "Saved score has issues",
+          description: `The score in local storage doesn't fully match the expected format (${result.issues.length} field${result.issues.length === 1 ? "" : "s"} affected). It was loaded anyway.`,
+          variant: "destructive",
+        })
+        return result.score
+      case "hard-failure":
+        return DEMO_SCORE
+    }
   } catch {
-    return null
+    return DEMO_SCORE
   }
 }
 
@@ -43,7 +39,9 @@ function debouncedSaveScore(score: Score) {
   if (_debounceTimer) clearTimeout(_debounceTimer)
   _debounceTimer = setTimeout(() => {
     try {
-      localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify(score))
+      // Every write stamps CURRENT_VERSION — an edited score is never mistaken for
+      // an older one on the next load (spec §3.18).
+      localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify({ ...score, version: CURRENT_VERSION }))
     } catch {
       // localStorage may be unavailable (private mode quota)
     }
@@ -82,15 +80,21 @@ export interface UiState {
   timeSignatureDialogOpen: boolean
   timeSignatureMeasureIndex: number | null
   zoom: number
+  currentFilename: string
+  isDirty: boolean
+  printSettingsDialogOpen: boolean
+  validationWarningOpen: boolean
 }
 
 export interface EditorStore {
   score: Score
   editorState: EditorState
   uiState: UiState
+  exportPrefs: ExportPrefs
   setScore: (score: Score) => void
   setEditorState: (patch: Partial<EditorState>) => void
   setUiState: (patch: Partial<UiState>) => void
+  setExportPrefs: (prefs: ExportPrefs) => void
 }
 
 export const useEditorStore = create<EditorStore>()(
@@ -122,8 +126,16 @@ export const useEditorStore = create<EditorStore>()(
         timeSignatureDialogOpen: false,
         timeSignatureMeasureIndex: null,
         zoom: 1,
+        currentFilename: "",
+        isDirty: false,
+        printSettingsDialogOpen: false,
+        validationWarningOpen: false,
       },
-      setScore: (score) => set({ score }),
+      exportPrefs: {},
+      // Every call marks the score dirty. Open/save follow up with their own
+      // setUiState({ isDirty }) to clear it once the score matches disk.
+      setScore: (score) =>
+        set((state) => ({ score, uiState: { ...state.uiState, isDirty: true } })),
       setEditorState: (patch) =>
         set((state) => {
           const prev = state.editorState
@@ -142,6 +154,7 @@ export const useEditorStore = create<EditorStore>()(
         }),
       setUiState: (patch) =>
         set((state) => ({ uiState: { ...state.uiState, ...patch } })),
+      setExportPrefs: (prefs) => set({ exportPrefs: prefs }),
     }),
     {
       partialize: (state) => ({ score: state.score }),

@@ -776,7 +776,8 @@ export function computeLayout(
   const numMeasures = score.parts[0]?.measures.length ?? 0
 
   const headerH = estimateHeaderHeight(score)
-  const labelColWidth = displaySettings.voiceLabelWidth + BAR_NUMBER_BOX_WIDTH
+  // Bar numbers off = box occupies no horizontal space it doesn't draw.
+  const labelColWidth = displaySettings.voiceLabelWidth + (displaySettings.showBarNumbers ? BAR_NUMBER_BOX_WIDTH : 0)
   const maxRowWidth = canvasWidth - displaySettings.margins.left - displaySettings.margins.right - labelColWidth
 
   const prelimMeasures = buildPrelimMeasures(visibleParts, numMeasures, displaySettings, measureText)

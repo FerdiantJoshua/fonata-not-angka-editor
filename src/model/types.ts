@@ -125,12 +125,16 @@ export interface Syllable {
   connector: "hyphen" | "extend" | "none"
 }
 
+export type PageSize = "A4" | "Letter" | "A3"
+
 export interface ScoreDisplaySettings {
   fontSize: number          // base numeral size in px, default 16
   lineSpacing: number       // extra gap between part rows in px, default 6
   voiceRowHeight: number    // part row height in px, default 32
   voiceLabelWidth: number   // part label column width in px, default 28
   margins: { top: number; right: number; bottom: number; left: number }   // in mm
+  pageSize: PageSize        // printed page geometry, default "A4" — introduced in format v1.1
+  showBarNumbers: boolean   // default true — introduced in format v1.1
 }
 
 // Stored in localStorage only — not in .notangka file

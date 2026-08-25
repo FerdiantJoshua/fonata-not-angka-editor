@@ -50,6 +50,8 @@ import { COLLAPSE_REJECT_MESSAGE, TUPLET_REJECT_MESSAGE } from "@/src/model"
 type StoreSlice = Pick<EditorStore, "score" | "editorState" | "setScore" | "setEditorState" | "setUiState"> & {
   undo: () => void
   redo: () => void
+  onSaveFile?: () => void
+  onOpenFile?: () => void
 }
 
 // Module-level (not per-event closures) so handlers are unit-testable via a plain KeyContext.
@@ -89,13 +91,22 @@ const NAV_DIRECTION: Record<string, "left" | "right" | "up" | "down"> = {
 // ── Global keys (active in every mode) ────────────────────────────────────────
 // Returns true when the key was consumed so dispatchKeyDown can early-return.
 export function handleGlobalKey(ctx: KeyContext): boolean {
-  const { e, score, editorState, setEditorState, setUiState, undo, redo } = ctx
+  const { e, score, editorState, setEditorState, setUiState, undo, redo, onSaveFile, onOpenFile } = ctx
   const { mode, cursorPosition } = editorState
 
   // Undo / redo
   if (e.ctrlKey && !e.shiftKey && e.key === "z") { e.preventDefault(); undo(); return true }
   if ((e.ctrlKey && e.shiftKey && e.key === "Z") || (e.ctrlKey && e.key === "y")) {
     e.preventDefault(); redo(); return true
+  }
+
+  // preventDefault always fires, even if the handler isn't wired — keeps the browser's
+  // own save-page/open-file dialog from ever popping.
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === "s" || e.key === "S")) {
+    e.preventDefault(); onSaveFile?.(); return true
+  }
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === "o" || e.key === "O")) {
+    e.preventDefault(); onOpenFile?.(); return true
   }
 
   // Ctrl+Alt+K — enter annotation mode (M5)

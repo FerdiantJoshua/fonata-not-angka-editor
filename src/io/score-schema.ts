@@ -1,0 +1,135 @@
+// Mirrors Score (types.ts) by hand — types.ts stays canonical, this only validates
+// untrusted input at file-open/hydration. Design decision 7.
+import { z } from "zod"
+import type { Score } from "@/src/model"
+
+const durationSchema = z.enum(["whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond"])
+const accidentalSchema = z.enum(["sharp", "flat", "natural"])
+const articulationMarkSchema = z.enum(["accent", "staccato", "fermata"])
+const annotationTypeSchema = z.enum(["dynamic", "text", "modulationCue", "tempoChange"])
+const barlineTypeSchema = z.enum(["normal", "double", "final", "repeatOpen", "repeatClose"])
+const tonicModeSchema = z.enum(["do", "la", "sol", "mi", "re", "fa", "ti"])
+const pageSizeSchema = z.enum(["A4", "Letter", "A3"])
+
+const keySignatureSchema = z.object({
+  type: z.enum(["fifths", "fourths"]).nullable(),
+  value: z.number(),
+})
+
+const keyChangeSchema = z.object({
+  key: z.string(),
+  tonicMode: tonicModeSchema,
+})
+
+const noteSchema = z.object({
+  id: z.string(),
+  type: z.enum(["note", "rest", "dot"]),
+  degree: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7)]).nullable(),
+  octave: z.number(),
+  accidental: accidentalSchema.nullable(),
+  duration: durationSchema,
+  voice: z.number(),
+  tuplet: z
+    .object({
+      position: z.enum(["start", "middle", "end"]),
+      ratio: z.object({ actual: z.number(), normal: z.number() }),
+    })
+    .nullable(),
+  tied: z.boolean(),
+  articulations: z.array(articulationMarkSchema),
+})
+
+const measureSchema = z.object({
+  index: z.number(),
+  notes: z.array(noteSchema),
+  barlineEnd: barlineTypeSchema,
+  timeSignatureChange: z.object({ numerator: z.number(), denominator: z.number() }).nullable(),
+  keyChange: keyChangeSchema.nullable(),
+  collapsed: z.boolean(),
+  collapseGroupSize: z.number().nullable(),
+})
+
+const syllableSchema = z.object({
+  text: z.string(),
+  connector: z.enum(["hyphen", "extend", "none"]),
+})
+
+const lyricLineSchema = z.object({
+  verseNumber: z.number(),
+  syllables: z.record(z.string(), syllableSchema),
+})
+
+const partSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  color: z.string(),
+  visible: z.boolean(),
+  measures: z.array(measureSchema),
+  lyricLines: z.array(lyricLineSchema),
+})
+
+const slurSchema = z.object({
+  id: z.string(),
+  partId: z.string(),
+  startNoteId: z.string(),
+  endNoteId: z.string(),
+  direction: z.enum(["above", "below"]),
+})
+
+const annotationSchema = z.object({
+  id: z.string(),
+  partId: z.string().nullable(),
+  measureIndex: z.number(),
+  noteId: z.string().nullable(),
+  type: annotationTypeSchema,
+  value: z.string(),
+  italic: z.boolean(),
+})
+
+// pageSize/showBarNumbers added in v1.1 — .default() here is the defaulting mechanism
+// for scores saved at 1.0 (MINOR bumps only add optional fields, decision 3).
+const displaySettingsSchema = z.object({
+  fontSize: z.number(),
+  lineSpacing: z.number(),
+  voiceRowHeight: z.number(),
+  voiceLabelWidth: z.number(),
+  margins: z.object({
+    top: z.number(),
+    right: z.number(),
+    bottom: z.number(),
+    left: z.number(),
+  }),
+  pageSize: pageSizeSchema.default("A4"),
+  showBarNumbers: z.boolean().default(true),
+})
+
+export const scoreSchema = z.object({
+  id: z.string(),
+  version: z.string(),
+  title: z.string(),
+  subtitle: z.string().nullable(),
+  composer: z.string().nullable(),
+  composerLabel: z.string().nullable(),
+  lyricist: z.string().nullable(),
+  arranger: z.string().nullable(),
+  footerText: z.string().nullable(),
+  keySignature: keySignatureSchema,
+  tonicMode: tonicModeSchema,
+  timeSignature: z.object({ numerator: z.number(), denominator: z.number() }),
+  tempo: z.object({ bpm: z.number(), label: z.string().nullable() }),
+  parts: z.array(partSchema),
+  layoutMode: z.literal("onePerRow"),
+  measuresPerRow: z.number(),
+  lineBreaks: z.array(z.number()),
+  slurs: z.array(slurSchema),
+  annotations: z.array(annotationSchema),
+  displaySettings: displaySettingsSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+
+// Drift guard: fails to type-check if scoreSchema stops matching Score. Won't catch
+// a field the schema forgot to require — DEMO_SCORE round-trip test backstops that.
+type _ScoreSchemaMatchesScore = z.infer<typeof scoreSchema> extends Score ? true : false
+const _assertScoreSchemaMatchesScore: _ScoreSchemaMatchesScore = true
+void _assertScoreSchemaMatchesScore
