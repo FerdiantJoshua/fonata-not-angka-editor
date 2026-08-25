@@ -12,7 +12,7 @@ This is M8 change 1 of 2. It delivers the `.notangka` file format (spec §3.18) 
 - **Version gate + migration machinery** — chain resolution and a "created with a newer version of the editor" error path, wired to `CURRENT_VERSION`. The registry ships **empty**: `1.0` → `1.1` is additive (§3.18 MINOR rule), so no `Migration` object is needed.
 - **Single hydration path** — localStorage load runs the same parse/validate/migrate pipeline as file open, so the two cannot drift.
 - **Filename and dirty tracking** — a real `currentFilename` and `isDirty` replace the faked `score.title` in the top bar; New Score and Open prompt before discarding unsaved work. **Recent files deferred.**
-- **PDF export** — a print stylesheet (hide chrome, honour page breaks) plus the §3.20 settings dialog: page size, margins, font size, measures-per-row, bar numbers on/off. Settings persist into the score.
+- **PDF export via the browser print pipeline** — a print stylesheet that hides interface chrome and editing affordances, and releases the editor shell's viewport-height layout so that every page reaches the print output rather than only the first. Page geometry and the row-integrity guarantee are owned by the `print-pagination` change, not restated here. A print action is added to the toolbar alongside the existing File-menu item. **Amended 2026-08-25:** the §3.20 print-settings dialog is dropped — page size, margins, font size, measures-per-row and bar numbers are exposed in the score section of the properties panel instead, where four of the five already live. After pagination these settings govern the document on screen, not only at print time, so housing them behind the print action would misrepresent them and create a second surface writing the same score fields. Settings persist into the score either way.
 - **`ScoreDisplaySettings` gains `pageSize` and `showBarNumbers`**; `CURRENT_VERSION` moves to `"1.1"`. Additive, so old files load unchanged.
 - **`exportPrefs`** is reserved in the envelope now (defaulted, unused) so change 2 can persist the MusicXML register anchor without a second format revision.
 - `sample/*.json` are converted to real `.notangka` files. `export-import-data-manually.md` is **kept** as a fallback reference.
@@ -31,7 +31,7 @@ This is M8 change 1 of 2. It delivers the `.notangka` file format (spec §3.18) 
 ### New Capabilities
 
 - `file-io`: `.notangka` envelope format, the three accepted input shapes, the two-tier failure model, version gating and migration machinery, filename and dirty-state tracking, and the save/open user flows.
-- `print-export`: print stylesheet behaviour and the print-settings dialog, including WYSIWYG parity between screen and print.
+- `print-export`: print stylesheet behaviour — chrome and editing-affordance suppression, and the shell-layout release that makes every page printable — plus where page settings are edited, WYSIWYG parity between screen and print, and the accepted v1 limitation that the browser's own print dialog (scale, paper, headers) sits outside the editor's control.
 
 ### Modified Capabilities
 
@@ -43,10 +43,10 @@ This is M8 change 1 of 2. It delivers the `.notangka` file format (spec §3.18) 
 
 **New:** `src/io/` — envelope serializer/parser, Zod score schema, migration registry.
 
-**Modified:** `src/store/useEditorStore.ts` (hydration path, `UiState` gains filename/dirty/dialog flags), `src/App.tsx` (five stub handlers), `components/editor/top-bar.tsx` (filename display, modified marker), `src/renderer/barline-renderer.tsx` (`showBarNumbers`), `src/model/types.ts` + `constants.ts`, `src/index.css` (print stylesheet), `src/hooks/useKeyboardHandler.ts` (`Ctrl+S`, `Ctrl+O`).
+**Modified:** `src/store/useEditorStore.ts` (hydration path, `UiState` gains filename/dirty/dialog flags), `src/App.tsx` (five stub handlers, plus **stable class hooks on the two shell elements** so the print stylesheet has something to select), `components/editor/top-bar.tsx` (filename display, modified marker), `components/editor/toolbar.tsx` (stable container class, print action), `components/editor/properties-panel.tsx` (`pageSize`, `showBarNumbers` controls), `src/components/editor/ScoreCanvas.tsx` (print-hidden classes on the cursor group and drag ghost), `src/renderer/barline-renderer.tsx` (`showBarNumbers`), `src/model/types.ts` + `constants.ts`, `src/index.css` (print stylesheet), `src/hooks/useKeyboardHandler.ts` (`Ctrl+S`, `Ctrl+O`).
 
-**New UI:** print-settings dialog, unsaved-changes prompt, validation-warning dialog.
+**New UI:** unsaved-changes prompt, validation-warning dialog, a toolbar print action, and two new controls (`pageSize`, `showBarNumbers`) in the properties panel's score section. **Amended 2026-08-25:** the print-settings dialog is no longer built — see What Changes.
 
 **Dependencies:** none added — `zod` is already present.
 
-**Spec:** §3.18, §3.20, §4.3 and §7.5 change, so `not-angka-editor-spec-v25.md` → `v26` per the CLAUDE.md spec-refinement workflow, with `openspec/config.yaml` and `CLAUDE.md` references updated alongside. Resolves open questions A1/A2/A4/A5/A6 and E1/E3 from `openspec/explore/2026-08-23-m8-import-export.md`; introduces none.
+**Spec:** §3.18, §3.20 and §4.3 change, so `not-angka-editor-spec-v25.md` → `v26` per the CLAUDE.md spec-refinement workflow, with `openspec/config.yaml` and `CLAUDE.md` references updated alongside. **Amended 2026-08-25:** `print-pagination` has since taken the product spec to `v27`, and dropping the print-settings dialog changes §3.20 again, so this change also carries `v27` → `v28`. Resolves open questions A1/A2/A4/A5/A6 and E1/E3 from `openspec/explore/2026-08-23-m8-import-export.md`; introduces none.

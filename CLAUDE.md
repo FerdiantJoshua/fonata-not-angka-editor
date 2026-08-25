@@ -89,7 +89,7 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `not-angka-editor-spec-v27.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `not-angka-editor-spec-v28.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 

@@ -1,6 +1,6 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.27  
+**Version:** 0.28  
 **Status:** Draft — under review  
 **Last updated:** 2026-08-25
 
@@ -663,8 +663,16 @@ interface Migration {
 - File → Export → PDF renders the score to a print-ready PDF.
 - **v1:** Browser Print API with a print-specific CSS stylesheet. The score SVG renders identically in print mode — same layout engine, same visual output, differing only in what surrounding interface chrome is shown. Interface chrome (top bar, toolbar, side panels), editing affordances (cursor, selection highlight, active-part indicator) and any open dialog/popover/toast are suppressed in print; hidden parts stay hidden.
 - **Architecture note:** The rendering layer is kept **decoupled from the print mechanism** from the start — the SVG renderer produces a self-contained SVG document that can be passed to any output pipeline. This makes it straightforward to add a PDF library (jsPDF, PDFKit) or a server-side Puppeteer pipeline in v2 without restructuring the renderer.
-- Print settings (v1): page size (A4/Letter/A3), margins, font size, measures per row override, bar numbers on/off.
-- **All print settings persist in the score** (`Score.displaySettings`, §4.3) — not in `UserViewState` — so a saved `.notangka` file reproduces the same printed output on any machine. A print-settings dialog, reached from the PDF export action, exposes all five controls; adjusting any control updates the on-screen canvas immediately (the dialog doubles as a live preview), and confirming invokes the browser's print flow (`window.print()`), from which the user saves as PDF.
+- Page settings (v1): page size (A4/Letter/A3), margins, font size, measures per row override, bar numbers on/off.
+- **All page settings persist in the score** (`Score.displaySettings`, §4.3) — not in `UserViewState` — so a saved `.notangka` file reproduces the same printed output on any machine.
+- **Where they are edited (v28).** All five controls live in the **score section of the properties panel** (§5), alongside the score's other document-wide settings. Adjusting any of them updates the canvas immediately. Because the editor renders the score in paginated page view, the editing canvas *is* the print preview — no separate preview surface exists or is needed.
+
+  *This supersedes the v27 design, which placed the five controls in a dedicated print-settings dialog reached from the PDF export action. That dialog was never built. After pagination landed, page size determines where every page break falls **while editing**, so these settings govern what the document is on screen, not merely how it prints; housing them behind the print action would misrepresent them, and would create a second surface writing score fields that the properties panel already writes.*
+
+  Because these settings no longer have a dedicated entry point of their own, Score Settings must be reachable deliberately and not only by clicking the score header (§5). The top bar's settings control opens the score settings panel.
+- **Invoking print.** Print is reachable both from File → Export → PDF and from a direct action in the toolbar. Both invoke `window.print()` through the same handler, with no intermediate settings step — the settings are already applied to the visible score.
+- **The editor's control ends at the print dialog (accepted v1 limitation).** Scale factor, paper selection, and browser-injected headers and footers belong to the user's print dialog, not to the application. At a scale other than 100%, or on a paper/`pageSize` mismatch, a page box exceeds its sheet and fragments — visibly and uniformly from the first page, not silently and progressively on later ones (see *Structural, not geometric* below). Removing this dependence would require generating the PDF directly instead of delegating to the print pipeline, which is out of scope for v1 and is the v2 upgrade path the architecture note above preserves.
+- **The application shell must release its screen layout for print.** On screen the editor is a viewport-filling shell: the outer container is one viewport tall and the row holding the canvas clips its overflow so that only the canvas scrolls. In print this is fatal — a viewport-height document is one page tall, and every page after the first is discarded before the print pipeline sees it. Under print styles, therefore, no ancestor of the canvas may retain a fixed or viewport-relative height, clip overflow, or size the canvas by flex distribution; flex ancestors become block containers, since flex containers fragment unreliably across page boundaries. The printable document's height must equal the total height of all pages.
 - `showBarNumbers` is a layout-engine input, not a CSS toggle: turning it off reclaims the bar-number gutter width for measure content rather than leaving an empty gap, identically on screen and in print (§4.5).
 
 **Pagination (print-pagination, v27).** A system row is never split across a page boundary. When a row's bottom edge would fall below the current page's content area (the page bounded by the score's top and bottom margins), the row starts at the top of the next page's content area instead, leaving the remaining space on the previous page empty. A row taller than a full page's content area — for example many parts each carrying several lyric verses — is placed at a page's content top and allowed to overflow past the content bottom; the layout never retries placement for it.
@@ -1423,4 +1431,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.27 —*
+*— End of Specification v0.28 —*
