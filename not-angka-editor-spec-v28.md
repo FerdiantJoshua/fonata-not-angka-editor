@@ -823,6 +823,7 @@ interface Part {
   visible: boolean;                  // false = hidden from canvas and print output
   measures: Measure[];
   lyricLines: LyricLine[];           // one per verse, default one empty line
+  hideEmptyVerses: boolean | null;   // per-row: hide a verse with no syllable on any note in that row. false (default for new parts) = always show every verse. Toggled from the voice panel's three-dot menu. A file saved before this field existed reads as null, which is normalized to true on load so existing scores keep the rendering they already had.
 }
 ```
 

@@ -14,6 +14,7 @@ function makePart(id: string, name: string, measureCount = 1): Part {
       createMeasure(i, { numerator: 4, denominator: 4 }, i === measureCount - 1 ? "final" : "normal"),
     ),
     lyricLines: [],
+    hideEmptyVerses: false,
   }
 }
 

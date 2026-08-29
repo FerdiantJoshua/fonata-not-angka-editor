@@ -705,7 +705,13 @@ Pass 7 (`renderCursor` in `src/renderer/cursor-renderer.tsx`) SHALL render a sel
 
 ### Requirement: Layout engine — per-part lyric bands
 
-The layout engine SHALL reserve vertical space for lyrics **per part**, directly below that part's note content, rather than as a single block at the bottom of the row. For each visible part, after its note content (its below-baseline budget), the layout SHALL reserve height only for that part's verses that have a syllable (text or connector) on some note in this row — a verse with no content anywhere in the row is hidden for that row and reserves no height — and advance the next part's top by that amount, so each part's verses sit immediately under its own notes and push subsequent parts down.
+The layout engine SHALL reserve vertical space for lyrics **per part**, directly below that part's note content, rather than as a single block at the bottom of the row. For each visible part, after its note content (its below-baseline budget), the layout advances the next part's top by the part's reserved lyric-band height, so each part's verses sit immediately under its own notes and push subsequent parts down.
+
+Which verses count toward that reserved height is governed by `Part.hideEmptyVerses` (`boolean | null`; see the score-data-model spec):
+
+- **`false`** (the default for a newly-created part): all-or-nothing per row. If **any** verse of the part has a syllable (text or connector) on some note in this row, the layout reserves height for **every** verse (`part.lyricLines.length × LYRIC_LINE_H`, plus a gap); if none do, it reserves nothing.
+- **`true`**: per-verse. The layout reserves height only for the verses that individually have a syllable on some note in this row — a verse with no content anywhere in the row is hidden for that row and reserves no height.
+- **`null`** never reaches the layout engine — a score read from a file has already been normalized to a concrete boolean by `normalizeHideEmptyVerses` before rendering (see score-data-model spec).
 
 `RowLayout` SHALL expose per-part, per-verse lyric baselines so the lyric pass and the editing caret can position text without re-deriving geometry — e.g. a `partLyricTops: Record<partId, Record<verseIndex, number>>` (or equivalent), where a verse absent from the inner map is hidden in this row. Baselines are assigned in verse order, but compacted: the *n*-th non-hidden verse (0-indexed) of a part renders at `firstBaseline + n × LYRIC_LINE_H`, so hidden verses leave no gap.
 
@@ -721,16 +727,21 @@ This replaces the M1 simplification of a single row-bottom lyric block. Per-part
 #### Scenario: Verse count drives reserved height per part
 
 - **WHEN** a part has 2 verses, both with a syllable somewhere in this row
-- **THEN** the layout reserves `2 × LYRIC_LINE_H` (plus gap) below that part's notes before the next part's top
+- **THEN** the layout reserves `2 × LYRIC_LINE_H` (plus gap) below that part's notes before the next part's top, regardless of `hideEmptyVerses`
 
-#### Scenario: A verse with no content anywhere in the row is hidden for that row
+#### Scenario: hideEmptyVerses off — one populated verse keeps every verse's band reserved
 
-- **WHEN** a part has verse 1 (with lyrics in this row) and verse 2 (with no syllable on any note in this row, though verse 2 has content elsewhere in the score)
+- **WHEN** a part has `hideEmptyVerses: false`, verse 1 has lyrics in this row, and verse 2 has no syllable on any note in this row (though verse 2 has content elsewhere in the score)
+- **THEN** the layout still reserves `2 × LYRIC_LINE_H` for the row — `partLyricTops[partId]` has an entry for both verse indices — matching the pre-toggle behavior
+
+#### Scenario: hideEmptyVerses on — a verse with no content anywhere in the row is hidden for that row
+
+- **WHEN** a part has `hideEmptyVerses: true`, verse 1 has lyrics in this row, and verse 2 has no syllable on any note in this row (though verse 2 has content elsewhere in the score)
 - **THEN** the layout reserves height for verse 1 only, `partLyricTops[partId]` has an entry for verse 1's index but not verse 2's, and the next part's top follows immediately after verse 1's line — verse 2 leaves no blank line in this row
 
 #### Scenario: Editing an empty, hidden verse still shows a draft caret without reflowing the row
 
-- **WHEN** the user places the lyrics cursor on a note whose verse is hidden in the current row (no reserved baseline)
+- **WHEN** the user places the lyrics cursor on a note whose verse is hidden in the current row (no reserved baseline) — only possible with `hideEmptyVerses: true`
 - **THEN** the lyric pass computes a fallback baseline for the draft text — stacked directly below the part's last reserved verse line if any verses are reserved, otherwise below the next part's top — without changing the row's committed layout
 
 #### Scenario: Barline span accounts for lyric bands

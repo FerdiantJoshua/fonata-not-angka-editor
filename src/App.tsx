@@ -24,6 +24,7 @@ import {
   setMeasureTimeSignatureChange,
   addPart, removePart, collapseMeasures, expandMeasures, resolveCollapseAction,
   toggleLineBreak, toggleLineBreakAfterMeasure, resolveLineBreakAfterMeasureStoredIndex, noteIdToCursorPosition, reorderParts, reanchorAnnotation,
+  toggleHideEmptyVerses,
   togglePageBreak, togglePageBreakAfterMeasure,
   insertMeasureAfterCursor, deleteMeasureAtCursor, duplicateMeasure, measureHasNonRest,
   replaceInPlaceAtCursor, replaceDurationAtCursor, shiftOctaveOnNote, toggleAccidentalOnNote,
@@ -571,6 +572,10 @@ export default function NotAngkaEditor() {
     setScore(reorderParts(score, partId, toIndex).score)
   }
 
+  const handleToggleHideEmptyVerses = (partId: string) => {
+    setScore(toggleHideEmptyVerses(score, partId).score)
+  }
+
   const handleVerseAdd = (partId: string) => {
     const result = addVerse(score, partId)
     setScore(result.score)
@@ -739,6 +744,7 @@ export default function NotAngkaEditor() {
         visible: true,
         measures: createEmptyMeasures(measureCount, { numerator, denominator }),
         lyricLines: [],
+        hideEmptyVerses: false,
       }
     })
     setScore({
@@ -834,6 +840,7 @@ export default function NotAngkaEditor() {
           onVoiceRename={handleVoiceRename}
           onVoiceColorChange={handleVoiceColorChange}
           onVoiceReorder={handleVoiceReorder}
+          onToggleHideEmptyVerses={handleToggleHideEmptyVerses}
           onVerseAdd={handleVerseAdd}
           onVerseRemove={handleVerseRemove}
           onVerseSelect={handleVerseSelect}

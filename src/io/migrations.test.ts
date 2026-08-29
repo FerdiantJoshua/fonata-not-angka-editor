@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { resolveMigrationChain, normalizeKeyChange } from "./migrations"
+import { resolveMigrationChain, normalizeKeyChange, normalizeHideEmptyVerses } from "./migrations"
 import { DEFAULT_DISPLAY_SETTINGS } from "../model/constants"
 import { createMeasure } from "../model/accessors/factory"
 import type { Score } from "../model"
@@ -27,6 +27,7 @@ function makeScore(overrides: Partial<Score> = {}): Score {
         visible: true,
         measures: [createMeasure(0, { numerator: 4, denominator: 4 }, "final")],
         lyricLines: [],
+        hideEmptyVerses: false,
       },
     ],
     layoutMode: "onePerRow",
@@ -74,5 +75,24 @@ describe("normalizeKeyChange", () => {
   it("leaves an already-normalised score unchanged", () => {
     const score = makeScore()
     expect(normalizeKeyChange(score)).toBe(score)
+  })
+})
+
+describe("normalizeHideEmptyVerses", () => {
+  it("normalises a null hideEmptyVerses (pre-existing data) to true", () => {
+    const score = makeScore()
+    const legacyScore = {
+      ...score,
+      parts: [{ ...score.parts[0], hideEmptyVerses: null }],
+    }
+
+    const normalized = normalizeHideEmptyVerses(legacyScore)
+
+    expect(normalized.parts[0].hideEmptyVerses).toBe(true)
+  })
+
+  it("leaves an explicit false untouched", () => {
+    const score = makeScore({ parts: [{ ...makeScore().parts[0], hideEmptyVerses: false }] })
+    expect(normalizeHideEmptyVerses(score)).toBe(score)
   })
 })

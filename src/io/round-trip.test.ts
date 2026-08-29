@@ -68,6 +68,7 @@ describe("round-trip: serialize -> parse deep equality", () => {
           visible: true,
           measures: [headMeasure, tailMeasure],
           lyricLines: [],
+          hideEmptyVerses: false,
         },
       ],
       layoutMode: "onePerRow",

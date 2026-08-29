@@ -28,6 +28,7 @@ function makeScore(overrides: Partial<Score> = {}): Score {
         visible: true,
         measures: [createMeasure(0, { numerator: 4, denominator: 4 }, "final")],
         lyricLines: [],
+        hideEmptyVerses: false,
       },
     ],
     layoutMode: "onePerRow",
@@ -101,6 +102,21 @@ describe("parseNotangka — accepted shapes", () => {
     expect(result.kind).toBe("hard-failure")
     if (result.kind === "hard-failure") {
       expect(result.reason).toBe("invalid-json")
+    }
+  })
+})
+
+describe("parseNotangka — legacy hideEmptyVerses", () => {
+  it("normalizes a part with no hideEmptyVerses key (pre-v1.3 file) to true", () => {
+    const score = makeScore()
+    const { hideEmptyVerses: _omit, ...legacyPart } = score.parts[0]
+    const legacyScore = { ...score, version: "1.2", parts: [legacyPart] }
+
+    const result = parseNotangka(JSON.stringify(legacyScore))
+
+    expect(result.kind).toBe("success")
+    if (result.kind === "success") {
+      expect(result.score.parts[0].hideEmptyVerses).toBe(true)
     }
   })
 })

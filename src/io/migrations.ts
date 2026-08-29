@@ -54,6 +54,21 @@ export function applyMigrationChain(raw: unknown, chain: Migration[]): unknown {
 // { key, tonicMode: score.tonicMode } so mutations/renderers only ever see the
 // object shape. Not a registered Migration — no file ever carried a version this
 // shape belongs to (decision 3) — so it runs unconditionally, ahead of the gate.
+// Part.hideEmptyVerses is new in v1.3 (schema default: null). A score saved before this
+// field existed reads back as null; normalize it to true so pre-existing scores keep the
+// already-shipped hide-empty-verse rendering instead of silently reverting to "show all"
+// the next time they're opened. A fresh part (created after this field existed) is given
+// an explicit false at creation time and is left untouched here.
+export function normalizeHideEmptyVerses(score: Score): Score {
+  let changed = false
+  const parts = score.parts.map((p) => {
+    if (p.hideEmptyVerses !== null) return p
+    changed = true
+    return { ...p, hideEmptyVerses: true }
+  })
+  return changed ? { ...score, parts } : score
+}
+
 export function normalizeKeyChange(score: Score): Score {
   let changed = false
   const parts = score.parts.map((p) => {

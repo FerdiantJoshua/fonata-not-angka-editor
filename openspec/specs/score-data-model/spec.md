@@ -81,6 +81,7 @@ interface Part {                         // renamed from Voice
   visible: boolean                       // false = hidden from canvas and print output
   measures: Measure[]
   lyricLines: LyricLine[]
+  hideEmptyVerses: boolean | null        // per-row: hide a verse with no syllable on any note in that row. false = show all (default for new parts). null only appears transiently on read of a pre-1.3 file — normalizeHideEmptyVerses (src/io/migrations.ts) maps it to true before the score is used, so mutations and renderers never see null.
 }
 
 interface Measure {

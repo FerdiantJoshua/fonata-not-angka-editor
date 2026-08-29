@@ -2,7 +2,7 @@
 // (decision 1). parseNotangka never decides policy — caller does.
 import { CURRENT_VERSION, type Score } from "@/src/model"
 import { scoreSchema } from "./score-schema"
-import { resolveMigrationChain, applyMigrationChain, normalizeKeyChange } from "./migrations"
+import { resolveMigrationChain, applyMigrationChain, normalizeKeyChange, normalizeHideEmptyVerses } from "./migrations"
 
 export type ExportPrefs = Record<string, unknown>
 
@@ -67,12 +67,12 @@ function resolveScore(rawScore: unknown, exportPrefs: ExportPrefs): ParseResult 
 
   const validation = scoreSchema.safeParse(normalized)
   if (validation.success) {
-    return { kind: "success", score: validation.data as Score, exportPrefs }
+    return { kind: "success", score: normalizeHideEmptyVerses(validation.data as Score), exportPrefs }
   }
 
   return {
     kind: "soft-failure",
-    score: normalized as Score,
+    score: normalizeHideEmptyVerses(normalized as Score),
     issues: validation.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`),
     exportPrefs,
   }

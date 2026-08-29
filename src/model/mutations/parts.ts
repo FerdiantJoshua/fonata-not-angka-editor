@@ -47,6 +47,7 @@ export function addPart(score: Score): { score: Score; newPartId: string } {
     visible: true,
     measures,
     lyricLines: [],
+    hideEmptyVerses: false,
   }
 
   return { score: { ...score, parts: [...score.parts, newPart] }, newPartId: id }
@@ -110,5 +111,17 @@ export function reorderParts(score: Score, partId: string, toIndex: number): { s
   const [moved] = nextParts.splice(fromIndex, 1)
   nextParts.splice(clampedTo, 0, moved)
 
+  return { score: { ...score, parts: nextParts } }
+}
+
+// Toggles Part.hideEmptyVerses. A part read as null (pre-existing data) is normalized to
+// true on load (see normalizeHideEmptyVerses), so by the time this runs the value is
+// always a concrete boolean; this just flips it.
+export function toggleHideEmptyVerses(score: Score, partId: string): { score: Score } {
+  const part = score.parts.find((p) => p.id === partId)
+  if (!part) return { score }
+  const nextParts = score.parts.map((p) =>
+    p.id === partId ? { ...p, hideEmptyVerses: !p.hideEmptyVerses } : p
+  )
   return { score: { ...score, parts: nextParts } }
 }

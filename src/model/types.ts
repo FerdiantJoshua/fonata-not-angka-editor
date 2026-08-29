@@ -57,6 +57,10 @@ export interface Part {
   visible: boolean
   measures: Measure[]
   lyricLines: LyricLine[]
+  // Hide a verse in a row when it has no syllable on any note in that row. Defaults to
+  // false (show all verses) for new parts. A file read as null (pre-existing data saved
+  // before this field existed) is normalized to true on load — see normalizeHideEmptyVerses.
+  hideEmptyVerses: boolean | null
 }
 
 // A key change's tonic mode is localized to that change (not the whole score) —

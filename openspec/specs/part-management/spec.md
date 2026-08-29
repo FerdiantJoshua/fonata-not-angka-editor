@@ -109,3 +109,16 @@ The voice panel's grip handle SHALL support drag-and-drop reordering of parts:
 - **WHEN** the user drags a part row and releases outside the voice list
 - **THEN** the part order is unchanged and no undo entry is created
 
+### Requirement: Hide-empty-verses toggle
+Each part's row in the voice panel's "More Options" (three-dot) menu SHALL offer a checkbox item — "Hide empty verses per row" — reflecting and toggling `Part.hideEmptyVerses` (see score-data-model spec). Toggling it SHALL flip the boolean via a pure mutation `toggleHideEmptyVerses(score, partId)` and be one undo step. See the score-renderer spec's per-part lyric bands requirement for how the flag changes row layout.
+
+A newly created part (`addPart`) SHALL default to `hideEmptyVerses: false` (show all verses), matching the checkbox's unchecked state.
+
+#### Scenario: Turning the toggle on hides an empty verse in a row
+- **WHEN** Soprano has 2 verses, verse 2 is empty for the current row, and the user checks "Hide empty verses per row" on Soprano
+- **THEN** `Part.hideEmptyVerses` becomes `true` and that row's rendering drops verse 2's line for Soprano (see score-renderer spec)
+
+#### Scenario: Toggle state survives a save/reload round trip
+- **WHEN** the user checks the toggle on a part and saves the score
+- **THEN** the reloaded score's part has `hideEmptyVerses: true` (an explicit boolean, not `null`)
+

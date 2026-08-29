@@ -1,4 +1,4 @@
-import type { Score, Note, Part, Annotation } from "@/src/model"
+import type { Score, Note, Part, Annotation, LyricLine } from "@/src/model"
 import { computeNoteTicks, effectiveTimeSignatures } from "@/src/model/accessors"
 import {
   DEFAULT_DIVISION,
@@ -687,9 +687,8 @@ function computeRowPositions(
 
     const contentBottom = partBaselines[part.id] + maxBelow[part.id]
     let lyricBandH = 0
-    const versesWithContent: number[] = []
-    part.lyricLines.forEach((lyricLine, verseIndex) => {
-      const hasContentInRow = group.measures.some((pm) => {
+    const verseHasContentInRow = (lyricLine: LyricLine): boolean =>
+      group.measures.some((pm) => {
         if (pm.isCollapsedBlock) return false
         const m = part.measures[pm.measureIndex]
         if (!m) return false
@@ -698,8 +697,17 @@ function computeRowPositions(
           return syl != null && (syl.text !== "" || !!syl.connector)
         })
       })
-      if (hasContentInRow) versesWithContent.push(verseIndex)
-    })
+    // hideEmptyVerses: each verse is reserved only if it has content in this row.
+    // Off (or falsy): all-or-nothing — reserve every verse as soon as any one of them
+    // has content in this row, matching the pre-toggle behavior.
+    const versesWithContent: number[] = part.hideEmptyVerses
+      ? part.lyricLines.reduce<number[]>((acc, lyricLine, verseIndex) => {
+          if (verseHasContentInRow(lyricLine)) acc.push(verseIndex)
+          return acc
+        }, [])
+      : part.lyricLines.some(verseHasContentInRow)
+        ? part.lyricLines.map((_, verseIndex) => verseIndex)
+        : []
     if (versesWithContent.length > 0) {
       const verseTops: Record<number, number> = {}
       versesWithContent.forEach((verseIndex, slot) => {

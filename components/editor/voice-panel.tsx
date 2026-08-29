@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -34,6 +35,7 @@ interface VoicePanelProps {
   onVoiceRename: (id: string, name: string) => void
   onVoiceColorChange: (id: string, color: string) => void
   onVoiceReorder: (partId: string, toIndex: number) => void
+  onToggleHideEmptyVerses: (partId: string) => void
   onVerseAdd: (partId: string) => void
   onVerseRemove: (partId: string, verseIndex: number) => void
   onVerseSelect: (partId: string, verseIndex: number) => void
@@ -83,6 +85,7 @@ export function VoicePanel({
   onVoiceRename,
   onVoiceColorChange,
   onVoiceReorder,
+  onToggleHideEmptyVerses,
   onVerseAdd,
   onVerseRemove,
   onVerseSelect,
@@ -271,6 +274,13 @@ export function VoicePanel({
                     <Settings2 className="mr-2 h-4 w-4" />
                     Rename
                   </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuCheckboxItem
+                    checked={!!part.hideEmptyVerses}
+                    onCheckedChange={() => onToggleHideEmptyVerses(part.id)}
+                  >
+                    Hide empty verses per row
+                  </DropdownMenuCheckboxItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onClick={() => onVoiceRemove(part.id)}

@@ -31,6 +31,7 @@ function makePartWithNotes(id: string, name: string, notes: Note[], timeSignatur
     visible: true,
     measures: [{ ...measure, notes }],
     lyricLines: [],
+    hideEmptyVerses: false,
   }
 }
 
@@ -104,7 +105,7 @@ describe("toggleTupletOnSelection — apply", () => {
 
   it("selecting rests is allowed — an all-rest bar can be tupled", () => {
     const measure = createMeasure(0, { numerator: 4, denominator: 4 }, "final")
-    const score = makeScore([{ id: "s", name: "S", color: "var(--primary)", visible: true, measures: [measure], lyricLines: [] }])
+    const score = makeScore([{ id: "s", name: "S", color: "var(--primary)", visible: true, measures: [measure], lyricLines: [], hideEmptyVerses: false }])
     const restId = measure.notes[0].id
     const result = toggleTupletOnSelection(score, [restId], "s", 3)
     expect(result.rejected).toBeUndefined()

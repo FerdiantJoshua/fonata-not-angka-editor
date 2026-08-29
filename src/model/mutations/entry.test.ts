@@ -31,6 +31,7 @@ function makePartWithNotes(id: string, name: string, notes: Note[]): Part {
     visible: true,
     measures: [{ ...measure, notes }],
     lyricLines: [],
+    hideEmptyVerses: false,
   }
 }
 

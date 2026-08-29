@@ -1379,6 +1379,7 @@ export const DEMO_SCORE: Score = {
       visible: true,
       measures: sopranoMeasures,
       lyricLines: sopranoLyrics,
+      hideEmptyVerses: false,
     },
     {
       id: "part-alto",
@@ -1387,6 +1388,7 @@ export const DEMO_SCORE: Score = {
       visible: true,
       measures: altoMeasures,
       lyricLines: altoLyrics,
+      hideEmptyVerses: false,
     },
     {
       id: "part-tenor",
@@ -1395,6 +1397,7 @@ export const DEMO_SCORE: Score = {
       visible: true,
       measures: tenorMeasures,
       lyricLines: tenorLyrics,
+      hideEmptyVerses: false,
     },
     {
       id: "part-bass",
@@ -1403,6 +1406,7 @@ export const DEMO_SCORE: Score = {
       visible: true,
       measures: bassMeasures,
       lyricLines: bassLyrics,
+      hideEmptyVerses: false,
     },
   ],
   layoutMode: "onePerRow",

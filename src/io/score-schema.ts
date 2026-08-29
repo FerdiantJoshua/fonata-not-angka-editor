@@ -66,6 +66,10 @@ const partSchema = z.object({
   visible: z.boolean(),
   measures: z.array(measureSchema),
   lyricLines: z.array(lyricLineSchema),
+  // Added in v1.3 — .default(null) is the defaulting mechanism for scores saved at 1.2 or
+  // earlier; normalizeHideEmptyVerses then maps null → true on load (decision: preserve
+  // the already-shipped hide-empty-verse rendering for pre-existing scores).
+  hideEmptyVerses: z.boolean().nullable().default(null),
 })
 
 const slurSchema = z.object({

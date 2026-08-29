@@ -140,6 +140,7 @@ Every score entering the application SHALL pass through a version gate before it
 - A file at a version with no resolvable path to the current version SHALL be a hard failure.
 - A MINOR version difference SHALL NOT require a migration step: fields added in a MINOR bump are optional on read and take documented defaults when absent.
 - Scores that predate the current `Measure.keyChange` object shape SHALL still load, with a legacy string key change normalised to the object form using the score's tonic mode.
+- Scores that predate `Part.hideEmptyVerses` (added v1.3) SHALL still load: the schema defaults an absent field to `null`, and every part with `hideEmptyVerses: null` is then normalised to `true` — preserving the hide-empty-verse rendering that pre-1.3 scores already displayed (see score-renderer spec), rather than silently reverting them to "show all" — before any renderer or mutation sees the score. A part explicitly saved as `false` (or `true`) is left untouched.
 
 #### Scenario: Older file is upgraded
 
@@ -160,6 +161,11 @@ Every score entering the application SHALL pass through a version gate before it
 
 - **WHEN** a loaded score has a measure whose `keyChange` is a bare string
 - **THEN** it becomes `{ key: <that string>, tonicMode: <the score's tonic mode> }` before any renderer or mutation sees it
+
+#### Scenario: Pre-1.3 file's missing hideEmptyVerses normalises to true
+
+- **WHEN** a file saved before `Part.hideEmptyVerses` existed is opened (the field is entirely absent from its JSON)
+- **THEN** the schema defaults it to `null` and it is then normalised to `true` before any renderer or mutation sees the score
 
 ---
 
