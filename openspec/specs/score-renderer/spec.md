@@ -705,9 +705,9 @@ Pass 7 (`renderCursor` in `src/renderer/cursor-renderer.tsx`) SHALL render a sel
 
 ### Requirement: Layout engine — per-part lyric bands
 
-The layout engine SHALL reserve vertical space for lyrics **per part**, directly below that part's note content, rather than as a single block at the bottom of the row. For each visible part, after its note content (its below-baseline budget), the layout SHALL reserve `part.lyricLines.length × LYRIC_LINE_H` (plus a gap) and advance the next part's top by that amount, so each part's verses sit immediately under its own notes and push subsequent parts down.
+The layout engine SHALL reserve vertical space for lyrics **per part**, directly below that part's note content, rather than as a single block at the bottom of the row. For each visible part, after its note content (its below-baseline budget), the layout SHALL reserve height only for that part's verses that have a syllable (text or connector) on some note in this row — a verse with no content anywhere in the row is hidden for that row and reserves no height — and advance the next part's top by that amount, so each part's verses sit immediately under its own notes and push subsequent parts down.
 
-`RowLayout` SHALL expose per-part lyric baselines so the lyric pass and the editing caret can position text without re-deriving geometry — e.g. a `partLyricTops: Record<partId, number>` (or equivalent), where verse *v* of a part renders at `partLyricTops[partId] + v × LYRIC_LINE_H`.
+`RowLayout` SHALL expose per-part, per-verse lyric baselines so the lyric pass and the editing caret can position text without re-deriving geometry — e.g. a `partLyricTops: Record<partId, Record<verseIndex, number>>` (or equivalent), where a verse absent from the inner map is hidden in this row. Baselines are assigned in verse order, but compacted: the *n*-th non-hidden verse (0-indexed) of a part renders at `firstBaseline + n × LYRIC_LINE_H`, so hidden verses leave no gap.
 
 Derived row geometry SHALL be recomputed from the per-part bands: `partTops`, `partBaselines`, `rowContentBottom`, and barline spans (barlines run from the first visible part's top to `rowContentBottom`) all account for the inserted lyric height. Horizontal lyric handling is unchanged: `TickSlot` widths already incorporate syllable widths (see the existing layout requirements).
 
@@ -720,8 +720,18 @@ This replaces the M1 simplification of a single row-bottom lyric block. Per-part
 
 #### Scenario: Verse count drives reserved height per part
 
-- **WHEN** a part has 2 verses
+- **WHEN** a part has 2 verses, both with a syllable somewhere in this row
 - **THEN** the layout reserves `2 × LYRIC_LINE_H` (plus gap) below that part's notes before the next part's top
+
+#### Scenario: A verse with no content anywhere in the row is hidden for that row
+
+- **WHEN** a part has verse 1 (with lyrics in this row) and verse 2 (with no syllable on any note in this row, though verse 2 has content elsewhere in the score)
+- **THEN** the layout reserves height for verse 1 only, `partLyricTops[partId]` has an entry for verse 1's index but not verse 2's, and the next part's top follows immediately after verse 1's line — verse 2 leaves no blank line in this row
+
+#### Scenario: Editing an empty, hidden verse still shows a draft caret without reflowing the row
+
+- **WHEN** the user places the lyrics cursor on a note whose verse is hidden in the current row (no reserved baseline)
+- **THEN** the lyric pass computes a fallback baseline for the draft text — stacked directly below the part's last reserved verse line if any verses are reserved, otherwise below the next part's top — without changing the row's committed layout
 
 #### Scenario: Barline span accounts for lyric bands
 

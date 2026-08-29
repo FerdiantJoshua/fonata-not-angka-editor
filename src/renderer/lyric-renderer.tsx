@@ -79,13 +79,20 @@ export function renderLyrics(
     })
 
     const baselineOf = (entry: SlotEntry, verse: number): number | null => {
-      const top = entry.row.partLyricTops[part.id]
-      if (top === undefined) return null
-      return top + verse * LYRIC_LINE_H
+      return entry.row.partLyricTops[part.id]?.[verse] ?? null
     }
 
-    // When the row has no reserved lyric band yet for this part, compute a would-be baseline without reserving layout space.
+    // When this verse has no reserved band yet in this row (either the whole part has
+    // none, or just this verse is hidden because it's empty elsewhere in the row),
+    // compute a would-be baseline without reserving layout space. If other verses of
+    // this part are already reserved in this row, stack right below the last one so the
+    // draft doesn't overlap the next part; otherwise fall back to the next part's top.
     const fallbackBaseline = (entry: SlotEntry, verse: number): number => {
+      const reservedTops = entry.row.partLyricTops[part.id]
+      const reservedValues = reservedTops ? Object.values(reservedTops) : []
+      if (reservedValues.length > 0) {
+        return Math.max(...reservedValues) + LYRIC_LINE_H
+      }
       const visibleParts = score.parts.filter((p) => p.visible)
       const partIdx = visibleParts.findIndex((p) => p.id === part.id)
       const nextPart = visibleParts[partIdx + 1]

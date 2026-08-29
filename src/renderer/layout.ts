@@ -58,7 +58,7 @@ export interface RowLayout {
   partTops: Record<string, number>      // partId → absolute SVG y (top of part's allocated space)
   partContentTops: Record<string, number> // partId → visual content top; excludes bar-number box + system annotation band for the first part
   partBaselines: Record<string, number> // partId → absolute SVG y of the numeral baseline
-  partLyricTops: Record<string, number> // partId → baseline of verse 0 (verse v = + v*LYRIC_LINE_H); absent if no lyric lines
+  partLyricTops: Record<string, Record<number, number>> // partId → { verseIndex → baseline }; a verse is absent from the inner map when it has no syllables anywhere in this row (hidden, no space reserved)
   partAnnotationTops: Record<string, number> // partId → baseline of the part's annotation band; absent if no annotations in the row
   systemAnnotationTop: number | null  // topmost system-band (partId:null) annotation baseline; null if none in the row
   barlineTop: number     // absolute SVG y where barlines start (below bar-number-box padding, above first-part note content)
@@ -131,7 +131,7 @@ interface RowPositions {
   partTops: Record<string, number>
   partContentTops: Record<string, number>
   partBaselines: Record<string, number>
-  partLyricTops: Record<string, number>
+  partLyricTops: Record<string, Record<number, number>>
   partAnnotationTops: Record<string, number>
   barlineTop: number
   barNumberBoxBottom: number
@@ -663,7 +663,7 @@ function computeRowPositions(
   const partTops: Record<string, number> = {}
   const partContentTops: Record<string, number> = {}
   const partBaselines: Record<string, number> = {}
-  const partLyricTops: Record<string, number> = {}
+  const partLyricTops: Record<string, Record<number, number>> = {}
   const partAnnotationTops: Record<string, number> = {}
   let partY = rowY
   let barlineTop = rowY
@@ -686,24 +686,27 @@ function computeRowPositions(
     }
 
     const contentBottom = partBaselines[part.id] + maxBelow[part.id]
-    const verseCount = part.lyricLines.length
     let lyricBandH = 0
-    if (verseCount > 0) {
-      const hasLyricsInRow = part.lyricLines.some((lyricLine) =>
-        group.measures.some((pm) => {
-          if (pm.isCollapsedBlock) return false
-          const m = part.measures[pm.measureIndex]
-          if (!m) return false
-          return m.notes.some((note) => {
-            const syl = lyricLine.syllables[note.id]
-            return syl != null && (syl.text !== "" || !!syl.connector)
-          })
+    const versesWithContent: number[] = []
+    part.lyricLines.forEach((lyricLine, verseIndex) => {
+      const hasContentInRow = group.measures.some((pm) => {
+        if (pm.isCollapsedBlock) return false
+        const m = part.measures[pm.measureIndex]
+        if (!m) return false
+        return m.notes.some((note) => {
+          const syl = lyricLine.syllables[note.id]
+          return syl != null && (syl.text !== "" || !!syl.connector)
         })
-      )
-      if (hasLyricsInRow) {
-        partLyricTops[part.id] = contentBottom + LYRIC_FIRST_BASELINE_GAP
-        lyricBandH = LYRIC_FIRST_BASELINE_GAP + (verseCount - 1) * LYRIC_LINE_H + LYRIC_BAND_BOTTOM_PAD
-      }
+      })
+      if (hasContentInRow) versesWithContent.push(verseIndex)
+    })
+    if (versesWithContent.length > 0) {
+      const verseTops: Record<number, number> = {}
+      versesWithContent.forEach((verseIndex, slot) => {
+        verseTops[verseIndex] = contentBottom + LYRIC_FIRST_BASELINE_GAP + slot * LYRIC_LINE_H
+      })
+      partLyricTops[part.id] = verseTops
+      lyricBandH = LYRIC_FIRST_BASELINE_GAP + (versesWithContent.length - 1) * LYRIC_LINE_H + LYRIC_BAND_BOTTOM_PAD
     }
     partY = contentBottom + lyricBandH + displaySettings.lineSpacing
   }
