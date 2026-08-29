@@ -19,7 +19,7 @@ import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, A
 import { nameToKeySignature, PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "@/src/model"
 import { createMeasure, makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode } from "@/src/model/accessors"
 import {
-  toggleSlurOnSelection, resolveNoteSequence, addVerse, removeVerse,
+  toggleSlurOnSelection, resolveNoteSequence, addVerse, removeVerse, moveVerse,
   upsertDynamic, createAnnotation, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
   setMeasureTimeSignatureChange,
   addPart, removePart, collapseMeasures, expandMeasures, resolveCollapseAction,
@@ -584,6 +584,15 @@ export default function NotAngkaEditor() {
     setEditorState({ activeLyricLine: Math.max(0, Math.min(editorState.activeLyricLine, count - 1)) })
   }
 
+  const handleVerseMove = (partId: string, fromIndex: number, toIndex: number) => {
+    const result = moveVerse(score, partId, fromIndex, toIndex)
+    setScore(result.score)
+    if (editorState.activePart === partId && editorState.activeLyricLine === fromIndex) {
+      const count = partById(result.score, partId)?.lyricLines.length ?? 0
+      setEditorState({ activeLyricLine: Math.max(0, Math.min(toIndex, count - 1)) })
+    }
+  }
+
   const handleVerseSelect = (partId: string, verseIndex: number) => {
     setEditorState({ activePart: partId, activeLyricLine: verseIndex })
   }
@@ -828,6 +837,7 @@ export default function NotAngkaEditor() {
           onVerseAdd={handleVerseAdd}
           onVerseRemove={handleVerseRemove}
           onVerseSelect={handleVerseSelect}
+          onVerseMove={handleVerseMove}
           isCollapsed={uiState.leftPanelCollapsed}
           onToggleCollapse={() => setUiState({ leftPanelCollapsed: !uiState.leftPanelCollapsed })}
         />

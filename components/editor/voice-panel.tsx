@@ -10,6 +10,8 @@ import {
   MoreHorizontal,
   Trash2,
   Settings2,
+  ChevronUp,
+  ChevronDown,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -35,6 +37,7 @@ interface VoicePanelProps {
   onVerseAdd: (partId: string) => void
   onVerseRemove: (partId: string, verseIndex: number) => void
   onVerseSelect: (partId: string, verseIndex: number) => void
+  onVerseMove: (partId: string, fromIndex: number, toIndex: number) => void
   isCollapsed: boolean
   onToggleCollapse: () => void
 }
@@ -83,6 +86,7 @@ export function VoicePanel({
   onVerseAdd,
   onVerseRemove,
   onVerseSelect,
+  onVerseMove,
   isCollapsed,
   onToggleCollapse,
 }: VoicePanelProps) {
@@ -299,6 +303,22 @@ export function VoicePanel({
                         )}
                       >
                         Verse {line.verseNumber}
+                      </button>
+                      <button
+                        onClick={() => onVerseMove(part.id, vi, vi - 1)}
+                        disabled={vi === 0}
+                        className="p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/verse:opacity-100 disabled:pointer-events-none disabled:opacity-0"
+                        title="Move verse up"
+                      >
+                        <ChevronUp className="h-3 w-3" />
+                      </button>
+                      <button
+                        onClick={() => onVerseMove(part.id, vi, vi + 1)}
+                        disabled={vi === part.lyricLines.length - 1}
+                        className="p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/verse:opacity-100 disabled:pointer-events-none disabled:opacity-0"
+                        title="Move verse down"
+                      >
+                        <ChevronDown className="h-3 w-3" />
                       </button>
                       <button
                         onClick={() => onVerseRemove(part.id, vi)}

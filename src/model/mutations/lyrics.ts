@@ -44,6 +44,22 @@ export function removeVerse(score: Score, partId: string, verseIndex: number): {
   return { score: newScore }
 }
 
+// Move the verse at fromIndex to toIndex (clamped); renumber all verses contiguously from 1.
+export function moveVerse(score: Score, partId: string, fromIndex: number, toIndex: number): { score: Score } {
+  const part = partById(score, partId)
+  if (!part) return { score }
+  const clampedTo = Math.max(0, Math.min(toIndex, part.lyricLines.length - 1))
+  if (fromIndex < 0 || fromIndex >= part.lyricLines.length || fromIndex === clampedTo) return { score }
+
+  const newScore = mapPartById(score, partId, (p) => {
+    const lines = [...p.lyricLines]
+    const [moved] = lines.splice(fromIndex, 1)
+    lines.splice(clampedTo, 0, moved)
+    return { ...p, lyricLines: lines.map((line, i) => ({ ...line, verseNumber: i + 1 })) }
+  })
+  return { score: newScore }
+}
+
 // Single commit path: write (or clear) the syllable for noteId in the given verse.
 // Empty text + "none" removes the syllable; empty text + "extend" stores a melisma
 // continuation { text: "", connector: "extend" }.
