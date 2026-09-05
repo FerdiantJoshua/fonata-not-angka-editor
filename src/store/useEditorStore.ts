@@ -88,12 +88,13 @@ export interface EditorState {
   selectedAnnotationId: string | null  // selected annotation in annotation mode; outside `score` (no undo entries)
   annotationBand: "system" | "part"    // which band the annotation cursor occupies; "system" → partId:null on create
   selectedSlurId: string | null        // slur selected by arc click (M7.5); outside `score` (no undo entries)
+  selectedMeasureIndex: number | null  // measure selected via barline click or context menu; outside `score` (no undo entries)
 }
 
 export interface UiState {
   leftPanelCollapsed: boolean
   rightPanelCollapsed: boolean
-  panelMode: "none" | "score" | "note" | "slur" | "annotation"
+  panelMode: "none" | "score" | "note" | "slur" | "annotation" | "measure"
   shortcutsModalOpen: boolean
   newScoreDialogOpen: boolean
   keyChangeDialogOpen: boolean
@@ -135,6 +136,7 @@ export const useEditorStore = create<EditorStore>()(
         selectedAnnotationId: null,
         annotationBand: "part",
         selectedSlurId: null,
+        selectedMeasureIndex: null,
       },
       uiState: {
         leftPanelCollapsed: false,
@@ -171,7 +173,22 @@ export const useEditorStore = create<EditorStore>()(
               ("selection" in patch && patch.selection !== prev.selection) ||
               ("mode" in patch && patch.mode !== prev.mode)
             )
-          return { editorState: clearsSlur ? { ...next, selectedSlurId: null } : next }
+          // selectedMeasureIndex mirrors selectedSlurId: transient, same clear conditions.
+          const clearsMeasure =
+            prev.selectedMeasureIndex !== null &&
+            !("selectedMeasureIndex" in patch) &&
+            (
+              ("cursorPosition" in patch && patch.cursorPosition !== prev.cursorPosition) ||
+              ("selection" in patch && patch.selection !== prev.selection) ||
+              ("mode" in patch && patch.mode !== prev.mode)
+            )
+          return {
+            editorState: {
+              ...next,
+              ...(clearsSlur ? { selectedSlurId: null } : {}),
+              ...(clearsMeasure ? { selectedMeasureIndex: null } : {}),
+            },
+          }
         }),
       setUiState: (patch) =>
         set((state) => ({ uiState: { ...state.uiState, ...patch } })),

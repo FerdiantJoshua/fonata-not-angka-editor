@@ -3,7 +3,7 @@ import { createMeasure } from "@/src/model/accessors/factory"
 import { DEFAULT_DISPLAY_SETTINGS } from "@/src/model/constants"
 import type { Score, Part } from "@/src/model/types"
 import { computeLayout } from "./layout"
-import { hitTest, parseDataHit, slurHitValue, annotationHitValue, lyricHitValue, lineBreakHitValue } from "./hit-testing"
+import { hitTest, parseDataHit, slurHitValue, annotationHitValue, lyricHitValue, lineBreakHitValue, barlineHitValue } from "./hit-testing"
 
 function makePart(id: string, name: string, measureCount: number): Part {
   return {
@@ -182,6 +182,10 @@ describe("data-hit attribute round-trip", () => {
 
   it("parses a line-break value", () => {
     expect(parseDataHit(lineBreakHitValue(3))).toEqual({ kind: "lineBreak", measureIndex: 3 })
+  })
+
+  it("parses a barline value", () => {
+    expect(parseDataHit(barlineHitValue(4))).toEqual({ kind: "barline", measureIndex: 4 })
   })
 
   it("returns null for unrecognized values", () => {

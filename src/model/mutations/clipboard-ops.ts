@@ -90,15 +90,23 @@ export function buildClipboardPayload(
 
   const slurs = score.slurs
     .filter((s) => s.partId === partId && idSet.has(s.startNoteId) && idSet.has(s.endNoteId))
-    .map((s) => ({ startNoteId: s.startNoteId, endNoteId: s.endNoteId }))
+    .map((s) => ({ startNoteId: s.startNoteId, endNoteId: s.endNoteId, direction: s.direction }))
 
+  // Partial-overlap spans are dropped, matching the slur rule above.
   const annotations: AnnotationSeed[] = score.annotations
-    .filter((a) => a.partId === partId && a.noteId !== null && idSet.has(a.noteId))
+    .filter(
+      (a) =>
+        a.partId === partId &&
+        a.noteId !== null &&
+        idSet.has(a.noteId) &&
+        (a.endNoteId === null || idSet.has(a.endNoteId)),
+    )
     .map((a) => ({
       type: a.type,
       value: a.value,
       italic: a.italic,
       noteId: a.noteId as string,
+      endNoteId: a.endNoteId,
       measureOffset: (noteMeasureIndex.get(a.noteId as string) ?? firstMeasureIndex) - firstMeasureIndex,
     }))
 
@@ -130,7 +138,11 @@ export function detachNotes(score: Score, noteIds: string[]): Score {
   return {
     ...score,
     slurs: score.slurs.filter((s) => !idSet.has(s.startNoteId) && !idSet.has(s.endNoteId)),
-    annotations: score.annotations.filter((a) => a.noteId === null || !idSet.has(a.noteId)),
+    annotations: score.annotations.filter(
+      (a) =>
+        (a.noteId === null || !idSet.has(a.noteId)) &&
+        (a.endNoteId === null || !idSet.has(a.endNoteId)),
+    ),
     parts: score.parts.map((p) => ({
       ...p,
       lyricLines: p.lyricLines.map((line) => {
@@ -174,7 +186,7 @@ export function pasteAtCursor(score: Score, cursor: CursorPosition, payload: Cli
     if (!startNoteId || !endNoteId) continue
     nextScore = {
       ...nextScore,
-      slurs: [...nextScore.slurs, { id: makeId(), partId: cursor.partId, startNoteId, endNoteId, direction: "above" }],
+      slurs: [...nextScore.slurs, { id: makeId(), partId: cursor.partId, startNoteId, endNoteId, direction: slur.direction }],
     }
   }
 
@@ -183,10 +195,13 @@ export function pasteAtCursor(score: Score, cursor: CursorPosition, payload: Cli
     if (!noteId) continue
     const pos = noteIdToCursorPosition(nextScore, cursor.partId, noteId)
     if (!pos) continue
+    const endNoteId = seed.endNoteId !== null ? idMap[seed.endNoteId] : null
+    if (seed.endNoteId !== null && !endNoteId) continue
     nextScore = createAnnotation(nextScore, {
       partId: cursor.partId,
       measureIndex: pos.measureIndex,
       noteId,
+      endNoteId: endNoteId ?? null,
       type: seed.type,
       value: seed.value,
       italic: seed.italic,

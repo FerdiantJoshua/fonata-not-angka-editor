@@ -1316,35 +1316,48 @@ const bassLyrics: LyricLine[] = [
 // ── Annotations ────────────────────────────────────────────────────────────
 
 const annotations: Annotation[] = [
-  { id: "ann-p-0", partId: "part-soprano", measureIndex: 0, noteId: "s0-0", type: "dynamic", value: "p", italic: false },
-  { id: "ann-mf-5", partId: "part-soprano", measureIndex: 5, noteId: "s5-0", type: "dynamic", value: "mf", italic: false },
-  { id: "ann-f-13", partId: "part-soprano", measureIndex: 13, noteId: "s13-0", type: "dynamic", value: "f", italic: false },
-  { id: "ann-unis", partId: null, measureIndex: 0, noteId: "s0-0", type: "text", value: "unis.", italic: false },
-  { id: "ann-cresc", partId: "part-alto", measureIndex: 7, noteId: "a7-0", type: "text", value: "cresc.", italic: true },
-  { id: "ann-rit", partId: null, measureIndex: 14, noteId: "s14-0", type: "text", value: "rit.", italic: true },
-  { id: "mmqn58ddw1", partId: "part-soprano", measureIndex: 9, noteId: "s9-0", type: "modulationCue", value: "[1#=1]", italic: false },
-  { id: "mmqn5esipf", partId: "part-soprano", measureIndex: 6, noteId: "s6-0", type: "dynamic", value: "f", italic: false },
-  { id: "mmqn5evxtg", partId: null, measureIndex: 6, noteId: "s6-0", type: "tempoChange", value: "120", italic: false },
-  { id: "mmqngflsq1", partId: "part-soprano", measureIndex: 0, noteId: "s0-2", type: "dynamic", value: "mf", italic: false },
-  { id: "mmqngfn5n2", partId: null, measureIndex: 0, noteId: "s0-2", type: "dynamic", value: "sfz", italic: false },
-  { id: "mmqngftby3", partId: "part-soprano", measureIndex: 4, noteId: "s4-0", type: "dynamic", value: "mf", italic: false },
-  { id: "mmqngfv6n4", partId: null, measureIndex: 4, noteId: "s4-0", type: "dynamic", value: "ff", italic: false },
-  { id: "mmqngg0sa5", partId: "part-soprano", measureIndex: 8, noteId: "s8-0", type: "dynamic", value: "mf", italic: false },
-  { id: "mmqngg2sa6", partId: null, measureIndex: 8, noteId: "s8-0", type: "text", value: "cresc.", italic: false },
-  { id: "mmqni475p1", partId: "part-soprano", measureIndex: 12, noteId: "s12-2", type: "dynamic", value: "sfz", italic: false },
-  { id: "mmqni49lf2", partId: "part-soprano", measureIndex: 12, noteId: "s12-2", type: "text", value: "cresc.", italic: false },
-  { id: "mmqni4b0k3", partId: "part-soprano", measureIndex: 12, noteId: "s12-2", type: "modulationCue", value: "[1=7]", italic: false },
-  { id: "mmqni4bx74", partId: "part-soprano", measureIndex: 12, noteId: "s12-2", type: "tempoChange", value: "120", italic: false },
-  { id: "mmqnkm16m5", partId: null, measureIndex: 14, noteId: "s14-0", type: "dynamic", value: "mf", italic: false },
-  { id: "mmqnkm5n66", partId: null, measureIndex: 14, noteId: "s14-0", type: "text", value: "cresc.", italic: false },
-  { id: "mmqnknpg47", partId: null, measureIndex: 16, noteId: "nmqnkaoly9", type: "dynamic", value: "pp", italic: false },
-  { id: "mmqnknr388", partId: null, measureIndex: 16, noteId: "nmqnkaoly9", type: "text", value: "cresc.", italic: false },
-  { id: "mmqnknrn89", partId: null, measureIndex: 16, noteId: "nmqnkaoly9", type: "modulationCue", value: "[1=7]", italic: false },
-  { id: "mmqnkns44a", partId: null, measureIndex: 16, noteId: "nmqnkaoly9", type: "tempoChange", value: "120", italic: false },
-  { id: "mmqnl2wfub", partId: "part-soprano", measureIndex: 15, noteId: "nmqnkao711", type: "dynamic", value: "mf", italic: false },
-  { id: "ann-bagimu-sys", partId: null, measureIndex: 21, noteId: null, type: "text", value: "a tempo", italic: true },
-  { id: "ann-tenor-mf", partId: "part-tenor", measureIndex: 21, noteId: null, type: "dynamic", value: "mf", italic: false },
-  { id: "ann-bass-div", partId: "part-bass", measureIndex: 23, noteId: null, type: "text", value: "div.", italic: true },
+  { id: "ann-p-0", partId: "part-soprano", measureIndex: 0, noteId: "s0-0", endNoteId: null, type: "dynamic", value: "p", italic: false },
+  { id: "ann-mf-5", partId: "part-soprano", measureIndex: 5, noteId: "s5-0", endNoteId: null, type: "dynamic", value: "mf", italic: false },
+  { id: "ann-f-13", partId: "part-soprano", measureIndex: 13, noteId: "s13-0", endNoteId: null, type: "dynamic", value: "f", italic: false },
+  { id: "ann-unis", partId: null, measureIndex: 0, noteId: "s0-0", endNoteId: null, type: "text", value: "unis.", italic: false },
+  { id: "ann-cresc", partId: "part-alto", measureIndex: 7, noteId: "a7-0", endNoteId: null, type: "text", value: "cresc.", italic: true },
+  { id: "ann-rit", partId: null, measureIndex: 14, noteId: "s14-0", endNoteId: null, type: "text", value: "rit.", italic: true },
+  { id: "mmqn58ddw1", partId: "part-soprano", measureIndex: 9, noteId: "s9-0", endNoteId: null, type: "modulationCue", value: "[1#=1]", italic: false },
+  { id: "mmqn5esipf", partId: "part-soprano", measureIndex: 6, noteId: "s6-0", endNoteId: null, type: "dynamic", value: "f", italic: false },
+  { id: "mmqn5evxtg", partId: null, measureIndex: 6, noteId: "s6-0", endNoteId: null, type: "tempoChange", value: "120", italic: false },
+  { id: "mmqngflsq1", partId: "part-soprano", measureIndex: 0, noteId: "s0-2", endNoteId: null, type: "dynamic", value: "mf", italic: false },
+  { id: "mmqngfn5n2", partId: null, measureIndex: 0, noteId: "s0-2", endNoteId: null, type: "dynamic", value: "sfz", italic: false },
+  { id: "mmqngftby3", partId: "part-soprano", measureIndex: 4, noteId: "s4-0", endNoteId: null, type: "dynamic", value: "mf", italic: false },
+  { id: "mmqngfv6n4", partId: null, measureIndex: 4, noteId: "s4-0", endNoteId: null, type: "dynamic", value: "ff", italic: false },
+  { id: "mmqngg0sa5", partId: "part-soprano", measureIndex: 8, noteId: "s8-0", endNoteId: null, type: "dynamic", value: "mf", italic: false },
+  { id: "mmqngg2sa6", partId: null, measureIndex: 8, noteId: "s8-0", endNoteId: null, type: "text", value: "cresc.", italic: false },
+  { id: "mmqni475p1", partId: "part-soprano", measureIndex: 12, noteId: "s12-2", endNoteId: null, type: "dynamic", value: "sfz", italic: false },
+  { id: "mmqni49lf2", partId: "part-soprano", measureIndex: 12, noteId: "s12-2", endNoteId: null, type: "text", value: "cresc.", italic: false },
+  { id: "mmqni4b0k3", partId: "part-soprano", measureIndex: 12, noteId: "s12-2", endNoteId: null, type: "modulationCue", value: "[1=7]", italic: false },
+  { id: "mmqni4bx74", partId: "part-soprano", measureIndex: 12, noteId: "s12-2", endNoteId: null, type: "tempoChange", value: "120", italic: false },
+  { id: "mmqnkm16m5", partId: null, measureIndex: 14, noteId: "s14-0", endNoteId: null, type: "dynamic", value: "mf", italic: false },
+  { id: "mmqnkm5n66", partId: null, measureIndex: 14, noteId: "s14-0", endNoteId: null, type: "text", value: "cresc.", italic: false },
+  { id: "mmqnknpg47", partId: null, measureIndex: 16, noteId: "nmqnkaoly9", endNoteId: null, type: "dynamic", value: "pp", italic: false },
+  { id: "mmqnknr388", partId: null, measureIndex: 16, noteId: "nmqnkaoly9", endNoteId: null, type: "text", value: "cresc.", italic: false },
+  { id: "mmqnknrn89", partId: null, measureIndex: 16, noteId: "nmqnkaoly9", endNoteId: null, type: "modulationCue", value: "[1=7]", italic: false },
+  { id: "mmqnkns44a", partId: null, measureIndex: 16, noteId: "nmqnkaoly9", endNoteId: null, type: "tempoChange", value: "120", italic: false },
+  { id: "mmqnl2wfub", partId: "part-soprano", measureIndex: 15, noteId: "nmqnkao711", endNoteId: null, type: "dynamic", value: "mf", italic: false },
+  { id: "ann-bagimu-sys", partId: null, measureIndex: 21, noteId: null, endNoteId: null, type: "text", value: "a tempo", italic: true },
+  { id: "ann-tenor-mf", partId: "part-tenor", measureIndex: 21, noteId: null, endNoteId: null, type: "dynamic", value: "mf", italic: false },
+  { id: "ann-bass-div", partId: "part-bass", measureIndex: 23, noteId: null, endNoteId: null, type: "text", value: "div.", italic: true },
+
+  // ── Hairpins ───────────────────────────────────────────────────────────
+  // Disjoint hairpins, same bar — should share one level, not stack.
+  { id: "ann-hairpin-cresc-a1", partId: "part-alto", measureIndex: 1, noteId: "a1-0", endNoteId: "a1-3", type: "hairpin", value: "cresc", italic: false },
+  { id: "ann-hairpin-dim-a1", partId: "part-alto", measureIndex: 1, noteId: "a1-4", endNoteId: "a1-7", type: "hairpin", value: "dim", italic: false },
+  // Spans the row0/row1 break.
+  { id: "ann-hairpin-rowsplit", partId: "part-soprano", measureIndex: 3, noteId: "s3-2", endNoteId: "s4-1", type: "hairpin", value: "cresc", italic: false },
+  // Single-note hairpin.
+  { id: "ann-hairpin-single", partId: "part-alto", measureIndex: 2, noteId: "a2-8", endNoteId: "a2-8", type: "hairpin", value: "cresc", italic: false },
+
+  // ── Navigation marks ───────────────────────────────────────────────────
+  { id: "ann-nav-segno", partId: null, measureIndex: 8, noteId: null, endNoteId: null, type: "navigation", value: "segno", italic: false },
+  { id: "ann-nav-fine", partId: null, measureIndex: 30, noteId: null, endNoteId: null, type: "navigation", value: "Fine", italic: false },
 ]
 
 // ── Slurs ──────────────────────────────────────────────────────────────────
@@ -1353,6 +1366,10 @@ const slurs: Slur[] = [
   { id: "slur-1", partId: "part-soprano", startNoteId: "s1-0", endNoteId: "s1-7", direction: "above" },
   { id: "mmqnmvovk4", partId: "part-alto", startNoteId: "a11-0", endNoteId: "a12-2", direction: "above" },
   { id: "slur-bagimu-s23", partId: "part-soprano", startNoteId: "mmqgfmn5y30", endNoteId: "mmqgfhytsr", direction: "above" },
+  // Below-facing slur.
+  { id: "slur-below-s5", partId: "part-soprano", startNoteId: "s5-0", endNoteId: "s5-2", direction: "below" },
+  // Interior notes (2 overlines) taller than the eighth-note endpoints (1) — arc clearance test.
+  { id: "slur-tall-interior-s2", partId: "part-soprano", startNoteId: "s2-0", endNoteId: "s2-4", direction: "above" },
 ]
 
 // ── Demo Score ─────────────────────────────────────────────────────────────

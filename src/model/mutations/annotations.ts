@@ -8,6 +8,7 @@ export interface CreateAnnotationOptions {
   partId: string | null
   measureIndex: number
   noteId: string | null
+  endNoteId?: string | null
   type: AnnotationType
   value: string
   italic?: boolean
@@ -20,11 +21,52 @@ export function createAnnotation(score: Score, opts: CreateAnnotationOptions): {
     partId: opts.partId,
     measureIndex: opts.measureIndex,
     noteId: opts.noteId,
+    endNoteId: opts.endNoteId ?? null,
     type: opts.type,
     value: opts.value,
     italic: opts.italic ?? false,
   }
   return { score: { ...score, annotations: [...score.annotations, annotation] }, id }
+}
+
+// Creates a hairpin span. Swaps reversed endpoints, refuses cross-part spans (no-op, id: null),
+// allows startNoteId === endNoteId (single-note hairpin).
+export function createHairpin(
+  score: Score,
+  bandPartId: string | null,
+  measureIndex: number,
+  startNoteId: string,
+  endNoteId: string,
+  value: "cresc" | "dim" = "cresc",
+): { score: Score; id: string | null } {
+  function ownerOf(noteId: string): string | null {
+    for (const p of score.parts) {
+      if (p.measures.some((m) => m.notes.some((n) => n.id === noteId))) return p.id
+    }
+    return null
+  }
+  const startOwner = ownerOf(startNoteId)
+  const endOwner = ownerOf(endNoteId)
+  if (!startOwner || !endOwner || startOwner !== endOwner) return { score, id: null }
+
+  const part = score.parts.find((p) => p.id === startOwner)!
+  const flat = part.measures.flatMap((m) => m.notes.map((n) => n.id))
+  let noteId = startNoteId
+  let endId = endNoteId
+  if (flat.indexOf(noteId) > flat.indexOf(endId)) {
+    ;[noteId, endId] = [endId, noteId]
+  }
+
+  const result = createAnnotation(score, {
+    partId: bandPartId,
+    measureIndex,
+    noteId,
+    endNoteId: endId,
+    type: "hairpin",
+    value,
+    italic: false,
+  })
+  return { score: result.score, id: result.id }
 }
 
 // Replace the value of an existing dynamic at the same { partId, measureIndex, noteId },

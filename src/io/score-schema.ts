@@ -6,7 +6,7 @@ import type { Score } from "@/src/model"
 const durationSchema = z.enum(["whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond"])
 const accidentalSchema = z.enum(["sharp", "flat", "natural"])
 const articulationMarkSchema = z.enum(["accent", "staccato", "fermata"])
-const annotationTypeSchema = z.enum(["dynamic", "text", "modulationCue", "tempoChange"])
+const annotationTypeSchema = z.enum(["dynamic", "text", "modulationCue", "tempoChange", "hairpin", "navigation"])
 const barlineTypeSchema = z.enum(["normal", "double", "final", "repeatOpen", "repeatClose"])
 const tonicModeSchema = z.enum(["do", "la", "sol", "mi", "re", "fa", "ti"])
 const pageSizeSchema = z.enum(["A4", "Letter", "A3"])
@@ -85,6 +85,8 @@ const annotationSchema = z.object({
   partId: z.string().nullable(),
   measureIndex: z.number(),
   noteId: z.string().nullable(),
+  // Added in v1.4 — .default(null): pre-1.4 scores had only point annotations.
+  endNoteId: z.string().nullable().default(null),
   type: annotationTypeSchema,
   value: z.string(),
   italic: z.boolean(),

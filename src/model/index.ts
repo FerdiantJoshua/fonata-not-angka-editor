@@ -48,7 +48,9 @@ export {
   MAX_OCTAVE_SHIFT,
   COLLAPSE_REJECT_MESSAGE,
   TUPLET_REJECT_MESSAGE,
+  NAVIGATION_TEMPLATES,
 } from "./constants"
+export type { NavigationTemplate } from "./constants"
 
 export {
   KEY_SIGNATURE_TO_NAME,

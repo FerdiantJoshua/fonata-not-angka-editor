@@ -103,6 +103,23 @@ export function toggleSlurOnSelection(
   return { score: { ...score, slurs: [...score.slurs, newSlur] } }
 }
 
+// ── setSlurDirection ──────────────────────────────────────────────────────────
+// Flips a slur's placement above/below. No-op (same score reference) for an unknown id.
+
+export function setSlurDirection(
+  score: Score,
+  slurId: string,
+  direction: "above" | "below",
+): { score: Score } {
+  if (!score.slurs.some((s) => s.id === slurId)) return { score }
+  return {
+    score: {
+      ...score,
+      slurs: score.slurs.map((s) => (s.id === slurId ? { ...s, direction } : s)),
+    },
+  }
+}
+
 // ── removeSlurById ────────────────────────────────────────────────────────────
 // Removes only the slur, leaving the underlying notes untouched.
 

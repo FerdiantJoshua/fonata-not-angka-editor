@@ -55,12 +55,12 @@ src/renderer/                           8-pass pure SVG renderer, see CLAUDE.md 
   note-renderer.tsx      Pass 2 — numerals, octave dots, accidentals, dots
   overline-renderer.tsx  Pass 3 — beam grouping, tuplet brackets
   articulation-renderer.tsx  Pass 4 — accent/staccato/fermata
-  barline-renderer.tsx   Pass 5 — barlines, bar numbers, collapsed-block bars, line-break markers
+  barline-renderer.tsx   Pass 5 — barlines, bar numbers, collapsed-block bars, line-break markers, barline click corridor
   header-renderer.tsx    Pass 6 — title/footer/key+meter labels/part labels
   cursor-renderer.tsx    Pass 7 — cursor, selection highlight, active-part bar
-  slur-renderer.tsx      Pass 8 — slur Bézier arcs
+  slur-renderer.tsx      Pass 8 — slur Bézier arcs, direction-aware (above/below), inward endpoint lean
   lyric-renderer.tsx     Pass 9 — syllables, hyphens, melisma lines
-  annotation-renderer.tsx Pass 10 — dynamics/text/modulationCue/tempoChange
+  annotation-renderer.tsx Pass 10 — dynamics/text/modulationCue/tempoChange/hairpin (span lane, wedge)/navigation (right-aligned)
   hit-testing.ts          hitTest(), data-hit vocabulary, resolveAnnotationDropTarget
 
 src/components/editor/ScoreCanvas.tsx   composes all 10 passes; pure renderer, no score-mutating state
@@ -89,7 +89,7 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `not-angka-editor-spec-v28.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `not-angka-editor-spec-v29.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 
@@ -110,11 +110,13 @@ Other docs: `not-angka-editor-spec-v28.md` (source of truth), `decision-history.
 
 ## Out of Scope for v1
 
-Audio playback, Mode B (2 voices/row), hairpin graphics, cloud sync, mobile/touch, MIDI import. See spec §6.
+Audio playback, Mode B (2 voices/row), cloud sync, mobile/touch, MIDI import. See spec §6.
 
 ## Current Known Limitations
 
-- Slur arcs have no term in the row height budget: they overflow their row band by up to ~28px (~31px including the invisible hit corridor). The three constants that once documented a planned budget for this (`SLUR_BAND_HEIGHT`, `SLUR_CLEARANCE_GAP`, `ARC_STROKE_THICKNESS`) were dead code (declared, never read) and were deleted in `print-pagination`. Safe today only because a page viewport is far larger than 28px — would not be safe under row-level viewports.
+- Slur arcs have no term in the row height budget: they overflow their row band by up to ~28px (~31px including the invisible hit corridor). The three constants that once documented a planned budget for this (`SLUR_BAND_HEIGHT`, `SLUR_CLEARANCE_GAP`, `ARC_STROKE_THICKNESS`) were dead code (declared, never read) and were deleted in `print-pagination`. Safe today only because a page viewport is far larger than 28px — would not be safe under row-level viewports. `direction: "below"` slurs overflow the same way, into the lyric band below.
+- `Measure.barlineEnd` (barline type) is modelled and rendered but has no write path yet — lands in the measure properties panel later.
+- Segno/Coda render as literal Unicode glyphs (`𝄋`/`𝄌`), unverified against the deployed font stack; SVG-path fallback if they don't render.
 
 - No coalesce arbitrary-content-to-tuplet outside the `Alt+2`–`Alt+7` selection flow.
 - Septuplet's alternate `normal:6` (3-beat span) ratio not wired in — only `normal:4`.

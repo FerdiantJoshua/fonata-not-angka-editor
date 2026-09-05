@@ -40,6 +40,7 @@ interface ToolbarProps {
   isSlurActive: boolean
   editorMode: string
   onPlaceDynamic: (value: DynamicValue) => void
+  onAddHairpin: () => void
   onAddTextAnnotation: (type: AnnotationType, value: string) => void
   collapseState: "collapse" | "expand" | "disabled"
   onCollapseToggle: () => void
@@ -112,6 +113,7 @@ export function Toolbar({
   isSlurActive,
   editorMode,
   onPlaceDynamic,
+  onAddHairpin,
   onAddTextAnnotation,
   collapseState,
   onCollapseToggle,
@@ -290,6 +292,18 @@ export function Toolbar({
             {value}
           </ToolbarButton>
         ))}
+      </div>
+      <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
+        <ToolbarButton
+          disabled={editorMode!="annotation"}
+          onClick={onAddHairpin}
+          tooltip="Hairpin (crescendo) over the selected range"
+          shortcut="Ctrl+Shift+H"
+        >
+          <svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <path d="M2 5 L14 1 M2 5 L14 9" strokeLinecap="round" />
+          </svg>
+        </ToolbarButton>
       </div>
       <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton

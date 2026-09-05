@@ -17,6 +17,7 @@ export type HitRegion =
   | { kind: "lyric"; partId: string; verseIndex: number; noteId: string }
   | { kind: "lineBreak"; measureIndex: number }
   | { kind: "pageBreak"; measureIndex: number }
+  | { kind: "barline"; measureIndex: number }
 
 // ── data-hit attribute values ────────────────────────────────────────────────
 // Centralized here so every render pass that emits one imports from a single source
@@ -38,6 +39,10 @@ export function lineBreakHitValue(measureIndex: number): string {
 }
 export function pageBreakHitValue(measureIndex: number): string {
   return `pagebreak:${measureIndex}`
+}
+// measureIndex is always the measure to the barline's LEFT.
+export function barlineHitValue(measureIndex: number): string {
+  return `barline:${measureIndex}`
 }
 
 // Parses a `data-hit` attribute value back into a typed HitRegion.
@@ -71,6 +76,11 @@ export function parseDataHit(value: string): HitRegion | null {
       const measureIndex = Number(rest)
       if (Number.isNaN(measureIndex)) return null
       return { kind: "pageBreak", measureIndex }
+    }
+    case "barline": {
+      const measureIndex = Number(rest)
+      if (Number.isNaN(measureIndex)) return null
+      return { kind: "barline", measureIndex }
     }
     default:
       return null

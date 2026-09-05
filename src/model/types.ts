@@ -7,7 +7,7 @@ export type Duration = "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "
 
 export type Accidental = "sharp" | "flat" | "natural"
 export type ArticulationMark = "accent" | "staccato" | "fermata"
-export type AnnotationType = "dynamic" | "text" | "modulationCue" | "tempoChange"
+export type AnnotationType = "dynamic" | "text" | "modulationCue" | "tempoChange" | "hairpin" | "navigation"
 export type BarlineType = "normal" | "double" | "final" | "repeatOpen" | "repeatClose"
 export type DynamicValue = "pp" | "p" | "mp" | "mf" | "f" | "ff" | "sfz"
 export type LayoutMode = "onePerRow"
@@ -115,6 +115,8 @@ export interface Annotation {
   partId: string | null   // null = above all parts
   measureIndex: number
   noteId: string | null
+  // Non-null = span annotation (e.g. hairpin) from noteId to endNoteId. Not hairpin-specific.
+  endNoteId: string | null
   type: AnnotationType
   value: string
   italic: boolean
@@ -156,6 +158,7 @@ export interface AnnotationSeed {
   value: string
   italic: boolean
   noteId: string
+  endNoteId: string | null
   measureOffset: number   // relative to the run's first measure, for reference/logging only
 }
 
@@ -163,7 +166,7 @@ export interface ClipboardPayload {
   schemaVersion: 1
   sourcePartId: string
   notes: Note[]
-  slurs: { startNoteId: string; endNoteId: string }[]
+  slurs: { startNoteId: string; endNoteId: string; direction: "above" | "below" }[]
   annotations: AnnotationSeed[]
   lyrics: { verseIndex: number; noteId: string; syllable: Syllable }[]
   tickLength: number

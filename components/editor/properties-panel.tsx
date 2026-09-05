@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -22,9 +23,10 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion"
 import { keySignatureToName, nameToKeySignature } from "@/src/model/key-mapping"
-import type { Score, ScoreDisplaySettings, PageSize, Duration, Accidental, ArticulationMark, Annotation } from "@/src/model"
+import type { Score, ScoreDisplaySettings, PageSize, Duration, Accidental, ArticulationMark, Annotation, Slur } from "@/src/model"
+import { NAVIGATION_TEMPLATES } from "@/src/model"
 
-type PanelMode = "none" | "score" | "note" | "slur" | "annotation"
+type PanelMode = "none" | "score" | "note" | "slur" | "annotation" | "measure"
 
 const TEXT_ANNOTATION_PRESETS = ["cresc.", "decresc.", "a tempo", "rit.", "unis.", "div."]
 const ANNOTATION_TYPE_LABELS: Record<Annotation["type"], string> = {
@@ -32,6 +34,8 @@ const ANNOTATION_TYPE_LABELS: Record<Annotation["type"], string> = {
   text: "Text",
   modulationCue: "Modulation cue",
   tempoChange: "Tempo change (♩=)",
+  hairpin: "Hairpin",
+  navigation: "Navigation mark",
 }
 
 interface NoteProperties {
@@ -53,6 +57,16 @@ interface PropertiesPanelProps {
   onZoomChange: (zoom: number) => void
   onNotePropertyChange: (property: string, value: unknown) => void
   onRemoveSlur?: () => void
+  selectedSlur?: Slur | null
+  onSlurDirectionChange?: (direction: "above" | "below") => void
+  selectedMeasureIndex?: number | null
+  measureHasLineBreak?: boolean
+  measurePageBreak?: boolean
+  measureNavigationValue?: string | null
+  onToggleMeasureLineBreak?: () => void
+  onToggleMeasurePageBreak?: () => void
+  onSetMeasureNavigation?: (value: string) => void
+  onClearMeasureNavigation?: () => void
   selectedAnnotation?: Annotation | null
   onAnnotationValueChange?: (value: string) => void
   onAnnotationItalicToggle?: () => void
@@ -75,6 +89,16 @@ export function PropertiesPanel({
   onZoomChange,
   onNotePropertyChange,
   onRemoveSlur,
+  selectedSlur,
+  onSlurDirectionChange,
+  selectedMeasureIndex,
+  measureHasLineBreak,
+  measurePageBreak,
+  measureNavigationValue,
+  onToggleMeasureLineBreak,
+  onToggleMeasurePageBreak,
+  onSetMeasureNavigation,
+  onClearMeasureNavigation,
   selectedAnnotation,
   onAnnotationValueChange,
   onAnnotationItalicToggle,
@@ -112,7 +136,7 @@ export function PropertiesPanel({
             <Type className="h-4 w-4 text-muted-foreground" />
           )}
           <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {mode === "score" ? "Score Settings" : mode === "note" ? "Note Properties" : mode === "slur" ? "Slur" : mode === "none" ? "Nothing Selected" : "Annotation"}
+            {mode === "score" ? "Score Settings" : mode === "note" ? "Note Properties" : mode === "slur" ? "Slur" : mode === "measure" ? "Measure" : mode === "none" ? "Nothing Selected" : "Annotation"}
           </span>
         </div>
         <Button
@@ -149,6 +173,26 @@ export function PropertiesPanel({
             onValueChange={onAnnotationValueChange}
             onItalicToggle={onAnnotationItalicToggle}
             onDelete={onAnnotationDelete}
+          />
+        )}
+        {mode === "slur" && (
+          <SlurForm
+            slur={selectedSlur ?? null}
+            onDirectionChange={onSlurDirectionChange}
+            onRemove={onRemoveSlur}
+          />
+        )}
+        {mode === "measure" && (
+          <MeasureForm
+            key={selectedMeasureIndex ?? "none"}
+            measureIndex={selectedMeasureIndex ?? null}
+            hasLineBreak={measureHasLineBreak ?? false}
+            hasPageBreak={measurePageBreak ?? false}
+            navigationValue={measureNavigationValue ?? null}
+            onToggleLineBreak={onToggleMeasureLineBreak}
+            onTogglePageBreak={onToggleMeasurePageBreak}
+            onSetNavigation={onSetMeasureNavigation}
+            onClearNavigation={onClearMeasureNavigation}
           />
         )}
         {mode === "none" && (
@@ -542,6 +586,42 @@ function AnnotationForm({
 
   const isDynamic = annotation.type === "dynamic"
   const isTempo = annotation.type === "tempoChange"
+  const isHairpin = annotation.type === "hairpin"
+
+  if (isHairpin) {
+    return (
+      <div className="flex flex-col gap-3 p-3">
+        <div className="rounded-md bg-secondary/50 p-3">
+          <div className="text-xs text-muted-foreground">Type</div>
+          <div className="text-sm font-medium">{ANNOTATION_TYPE_LABELS[annotation.type]}</div>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label className="text-xs text-muted-foreground">Direction</Label>
+          <div className="flex gap-1">
+            {([
+              { value: "cresc", label: "Cresc. <" },
+              { value: "dim", label: "Decresc. >" },
+            ] as const).map(({ value, label }) => (
+              <button
+                key={value}
+                onClick={() => onValueChange?.(value)}
+                className={cn("toolbar-btn h-7 flex-1 text-xs", annotation.value === value && "active")}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <Separator />
+
+        <Button variant="outline" className="text-destructive" onClick={() => onDelete?.()}>
+          Delete annotation
+        </Button>
+      </div>
+    )
+  }
 
   return (
     <div className="flex flex-col gap-3 p-3">
@@ -582,8 +662,8 @@ function AnnotationForm({
         </div>
       )}
 
-      {/* Italic */}
-      {!isDynamic && (
+      {/* Italic — not offered for navigation marks, which force italic false regardless */}
+      {!isDynamic && annotation.type !== "navigation" && (
         <div className="flex items-center justify-between">
           <Label htmlFor="ann-italic" className="text-xs text-muted-foreground">Italic</Label>
           <button
@@ -601,6 +681,160 @@ function AnnotationForm({
       <Button variant="outline" className="text-destructive" onClick={() => onDelete?.()}>
         Delete annotation
       </Button>
+    </div>
+  )
+}
+
+function SlurForm({
+  slur,
+  onDirectionChange,
+  onRemove,
+}: {
+  slur: Slur | null
+  onDirectionChange?: (direction: "above" | "below") => void
+  onRemove?: () => void
+}) {
+  if (!slur) {
+    return (
+      <div className="flex flex-col gap-2 p-3 text-xs text-muted-foreground">
+        <p>No slur selected.</p>
+        <p>Click a slur arc on the canvas to edit its placement here.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-3 p-3">
+      <div className="flex flex-col gap-1.5">
+        <Label className="text-xs text-muted-foreground">Direction</Label>
+        <div className="flex gap-1">
+          {(["above", "below"] as const).map((dir) => (
+            <button
+              key={dir}
+              onClick={() => onDirectionChange?.(dir)}
+              className={cn("toolbar-btn h-7 flex-1 text-xs capitalize", slur.direction === dir && "active")}
+            >
+              {dir}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">Shortcut: <kbd className="kbd">x</kbd></p>
+      </div>
+
+      <Separator />
+
+      <Button variant="outline" className="text-destructive" onClick={() => onRemove?.()}>
+        Remove slur
+      </Button>
+    </div>
+  )
+}
+
+// Bar number, navigation mark, line/page break only. No barline type, key/time-signature
+// summaries, or collapse-to-multi-rest — deliberately out for now.
+function MeasureForm({
+  measureIndex,
+  hasLineBreak,
+  hasPageBreak,
+  navigationValue,
+  onToggleLineBreak,
+  onTogglePageBreak,
+  onSetNavigation,
+  onClearNavigation,
+}: {
+  measureIndex: number | null
+  hasLineBreak: boolean
+  hasPageBreak: boolean
+  navigationValue: string | null
+  onToggleLineBreak?: () => void
+  onTogglePageBreak?: () => void
+  onSetNavigation?: (value: string) => void
+  onClearNavigation?: () => void
+}) {
+  if (measureIndex === null) {
+    return (
+      <div className="flex flex-col gap-2 p-3 text-xs text-muted-foreground">
+        <p>No measure selected.</p>
+        <p>Click a barline on the canvas, or right-click a measure and choose "Measure properties…".</p>
+      </div>
+    )
+  }
+
+  const templateMatch = NAVIGATION_TEMPLATES.find((t) => t.id === navigationValue)
+  const isFreeText = navigationValue !== null && !templateMatch
+  const [freeText, setFreeText] = useState(isFreeText ? navigationValue : "")
+
+  return (
+    <div className="flex flex-col gap-3 p-3">
+      <div className="rounded-md bg-secondary/50 p-3">
+        <div className="text-xs text-muted-foreground">Bar number</div>
+        <div className="text-sm font-medium">{measureIndex + 1}</div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <Label className="text-xs text-muted-foreground">Navigation mark</Label>
+        <Select
+          value={templateMatch ? templateMatch.id : navigationValue !== null ? "__freeText__" : "__none__"}
+          onValueChange={(v) => {
+            if (v === "__none__") { onClearNavigation?.(); return }
+            if (v === "__freeText__") { onSetNavigation?.(freeText); return }
+            onSetNavigation?.(v)
+          }}
+        >
+          <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__none__">(none)</SelectItem>
+            {NAVIGATION_TEMPLATES.map((t) => (
+              <SelectItem key={t.id} value={t.renderedText}>{t.label}</SelectItem>
+            ))}
+            <SelectItem value="__freeText__">Free text…</SelectItem>
+          </SelectContent>
+        </Select>
+        {(isFreeText || navigationValue === null) && (
+          <Input
+            value={freeText}
+            onChange={(e) => {
+              setFreeText(e.target.value)
+              onSetNavigation?.(e.target.value)
+            }}
+            placeholder="Custom direction…"
+            className="h-8"
+          />
+        )}
+        {navigationValue !== null && (
+          <button
+            onClick={() => onClearNavigation?.()}
+            className="toolbar-btn h-7 text-xs text-destructive"
+          >
+            Clear
+          </button>
+        )}
+      </div>
+
+      <Separator />
+
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <Label htmlFor="measure-line-break" className="text-xs text-muted-foreground">Line break</Label>
+          <button
+            id="measure-line-break"
+            onClick={() => onToggleLineBreak?.()}
+            className={cn("toolbar-btn h-6 px-2 text-xs", hasLineBreak && "active")}
+          >
+            {hasLineBreak ? "On" : "Off"}
+          </button>
+        </div>
+        <div className="flex items-center justify-between">
+          <Label htmlFor="measure-page-break" className="text-xs text-muted-foreground">Page break</Label>
+          <button
+            id="measure-page-break"
+            onClick={() => onTogglePageBreak?.()}
+            className={cn("toolbar-btn h-6 px-2 text-xs", hasPageBreak && "active")}
+          >
+            {hasPageBreak ? "On" : "Off"}
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

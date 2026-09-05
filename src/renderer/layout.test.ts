@@ -3,7 +3,8 @@ import { createMeasure } from "@/src/model/accessors/factory"
 import { DEFAULT_DISPLAY_SETTINGS, BAR_NUMBER_BOX_WIDTH, PAGE_PIXEL_SIZES } from "@/src/model/constants"
 import { DEMO_SCORE } from "@/src/model/demo-score"
 import type { Score, Part, LyricLine } from "@/src/model/types"
-import { computeLayout, flattenRows } from "./layout"
+import { computeLayout, flattenRows, packSpanLevels, ANNOTATION_BAND_BOTTOM_GAP } from "./layout"
+import type { Annotation } from "@/src/model/types"
 
 function makePart(id: string, name: string, measureCount: number): Part {
   return {
@@ -47,6 +48,127 @@ function makeScore(parts: Part[], patch: Partial<Score> = {}): Score {
     ...patch,
   }
 }
+
+describe("packSpanLevels — interval-overlap packing", () => {
+  it("lands disjoint spans in one bar all on level 0", () => {
+    const levels = packSpanLevels([
+      { id: "a", start: 0, end: 5 },
+      { id: "b", start: 10, end: 15 },
+    ])
+    expect(levels.get("a")).toBe(0)
+    expect(levels.get("b")).toBe(0)
+  })
+
+  it("lands overlapping spans on distinct levels", () => {
+    const levels = packSpanLevels([
+      { id: "a", start: 0, end: 10 },
+      { id: "b", start: 5, end: 15 },
+    ])
+    expect(levels.get("a")).toBe(0)
+    expect(levels.get("b")).toBe(1)
+  })
+
+  it("stacks spans that share an endpoint (one ending where the next begins)", () => {
+    const levels = packSpanLevels([
+      { id: "a", start: 0, end: 10 },
+      { id: "b", start: 10, end: 20 },
+    ])
+    expect(levels.get("a")).toBe(0)
+    expect(levels.get("b")).toBe(1)
+  })
+
+  it("fills a freed lower level rather than drifting upward", () => {
+    const levels = packSpanLevels([
+      { id: "a", start: 0, end: 5 },
+      { id: "b", start: 2, end: 8 },   // overlaps a → level 1
+      { id: "c", start: 6, end: 12 },  // a's level (0) is free again by now
+    ])
+    expect(levels.get("a")).toBe(0)
+    expect(levels.get("b")).toBe(1)
+    expect(levels.get("c")).toBe(0)
+  })
+})
+
+describe("computeLayout — span annotation band height (Pass 1)", () => {
+  function hairpin(id: string, startId: string, endId: string): Annotation {
+    return { id, partId: "s", measureIndex: 0, noteId: startId, endNoteId: endId, type: "hairpin", value: "cresc", italic: false }
+  }
+
+  it("reserves no band when a row has no annotations", () => {
+    const score = makeScore([makePart("s", "S", 2)])
+    const plan = computeLayout(score, 794)
+    expect(plan.pages[0].rows[0].partAnnotationTops["s"]).toBeUndefined()
+  })
+
+  it("reserves height for two-deep nested spans in addition to a single-level span", () => {
+    // Reuse the SAME part/note ids across variants — a fresh makePart() mints new random ids.
+    const part = makePart("s", "S", 2)
+    const n0 = part.measures[0].notes[0].id
+    const n1 = part.measures[0].notes[1].id
+    const n2 = part.measures[0].notes[2].id
+    const n3 = part.measures[0].notes[3].id
+
+    const singleLevel = makeScore([part], { annotations: [hairpin("h1", n0, n3)] })
+    const nested = makeScore([part], {
+      annotations: [hairpin("h1", n0, n3), hairpin("h2", n1, n2)], // h2 nested inside h1 → overlapping → stacks
+    })
+
+    const rowSingle = computeLayout(singleLevel, 794).pages[0].rows[0]
+    const rowNested = computeLayout(nested, 794).pages[0].rows[0]
+
+    const gapSingle = rowSingle.partBaselines["s"] - rowSingle.partTops["s"]
+    const gapNested = rowNested.partBaselines["s"] - rowNested.partTops["s"]
+    expect(gapNested).toBeGreaterThan(gapSingle)
+  })
+})
+
+describe("computeLayout — system annotation band bottom clearance", () => {
+  function systemAnnotation(id: string, measureIndex: number): Annotation {
+    return { id, partId: null, measureIndex, noteId: null, endNoteId: null, type: "text", value: "rit.", italic: false }
+  }
+  function firstPartAnnotation(id: string, partId: string, noteId: string): Annotation {
+    return { id, partId, measureIndex: 0, noteId, endNoteId: null, type: "dynamic", value: "mf", italic: false }
+  }
+
+  it("adds one extra ANNOTATION_BAND_BOTTOM_GAP below the system band only when the first part has no annotation of its own", () => {
+    const partNoAnn = makePart("s", "S", 1)
+    const firstNoteId = partNoAnn.measures[0].notes[0].id
+
+    const noSysBand = makeScore([partNoAnn])
+    const withSysBandNoFirstPartAnn = makeScore([partNoAnn], { annotations: [systemAnnotation("sys1", 0)] })
+    const withSysBandAndFirstPartAnn = makeScore([partNoAnn], {
+      annotations: [systemAnnotation("sys1", 0), firstPartAnnotation("fp1", "s", firstNoteId)],
+    })
+    // Baseline for the first-part-annotation comparison: same annotation, no system band.
+    const noSysBandWithFirstPartAnn = makeScore([partNoAnn], { annotations: [firstPartAnnotation("fp1", "s", firstNoteId)] })
+
+    const gap = (score: Score) => {
+      const row = computeLayout(score, 794).pages[0].rows[0]
+      return row.partBaselines["s"] - row.partTops["s"]
+    }
+
+    const deltaNoFirstPartAnn = gap(withSysBandNoFirstPartAnn) - gap(noSysBand)
+    const deltaWithFirstPartAnn = gap(withSysBandAndFirstPartAnn) - gap(noSysBandWithFirstPartAnn)
+
+    // Both deltas = system band height, except no-first-part-ann also gets the extra gap.
+    expect(deltaNoFirstPartAnn - deltaWithFirstPartAnn).toBe(ANNOTATION_BAND_BOTTOM_GAP)
+  })
+
+  it("adds no extra gap when there is no system band at all, regardless of the first part's own annotations", () => {
+    const partNoAnn = makePart("s", "S", 1)
+    const firstNoteId = partNoAnn.measures[0].notes[0].id
+    const bare = makeScore([partNoAnn])
+    const withFirstPartAnnOnly = makeScore([partNoAnn], { annotations: [firstPartAnnotation("fp1", "s", firstNoteId)] })
+
+    const gap = (score: Score) => {
+      const row = computeLayout(score, 794).pages[0].rows[0]
+      return row.partBaselines["s"] - row.partTops["s"]
+    }
+
+    // No system band either way, so the fix's extra gap must never apply here.
+    expect(gap(bare)).toBeLessThan(gap(withFirstPartAnnOnly))
+  })
+})
 
 describe("computeLayout — showBarNumbers", () => {
   it("defaults to true and reserves the bar-number box width", () => {

@@ -63,6 +63,7 @@ function makeEditorState(patch: Partial<EditorState> = {}): EditorState {
     selectedAnnotationId: null,
     annotationBand: "part",
     selectedSlurId: null,
+    selectedMeasureIndex: null,
     ...patch,
   }
 }
@@ -411,12 +412,109 @@ describe("annotation mode", () => {
     expect(ctx.setUiState).toHaveBeenCalledWith({ panelMode: "score" })
   })
 
+  it("Shift+ArrowRight extends a range selection over the same slot sequence as plain arrows", () => {
+    const score = makeScore([makePart("p1", "S", 1)])
+    const notes = score.parts[0].measures[0].notes
+    const ctx = makeContext({
+      e: makeKey("ArrowRight", { shiftKey: true }),
+      score,
+      editorState: makeEditorState({
+        mode: "annotation",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+      }),
+    })
+    dispatchKeyDown(ctx)
+    expect(ctx.setEditorState).toHaveBeenCalledWith(
+      expect.objectContaining({ selection: [notes[0].id, notes[1].id] }),
+    )
+  })
+
+  it("a plain arrow after a Shift+arrow range walks the same sequence (collapses to one slot)", () => {
+    const score = makeScore([makePart("p1", "S", 1)])
+    const ctx = makeContext({
+      e: makeKey("ArrowRight"),
+      score,
+      editorState: makeEditorState({
+        mode: "annotation",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 1 },
+        annotationBand: "part",
+      }),
+    })
+    dispatchKeyDown(ctx)
+    // Plain-arrow branch — unaffected by the Shift+arrow addition, still moves via annotationCursorStep.
+    expect(ctx.setEditorState).toHaveBeenCalledWith(
+      expect.objectContaining({ cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 2 } }),
+    )
+  })
+
+  it("Escape clears an active range selection before exiting the mode", () => {
+    const score = makeScore([makePart("p1", "S", 1)])
+    const notes = score.parts[0].measures[0].notes
+    const ctx = makeContext({
+      e: makeKey("Escape"),
+      score,
+      editorState: makeEditorState({
+        mode: "annotation",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 1 },
+        selectionAnchor: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+        selection: [notes[0].id, notes[1].id],
+      }),
+    })
+    dispatchKeyDown(ctx)
+    expect(ctx.setEditorState).toHaveBeenCalledWith({ selectionAnchor: null, selection: null })
+    expect(ctx.setUiState).not.toHaveBeenCalled()
+  })
+
+  it("Delete removes the selected annotation and leaves an active range selection untouched (annotation-first)", () => {
+    const score = makeScore([makePart("p1", "S", 1)])
+    const notes = score.parts[0].measures[0].notes
+    score.annotations = [
+      { id: "h1", partId: "p1", measureIndex: 0, noteId: notes[0].id, endNoteId: notes[1].id, type: "hairpin", value: "cresc", italic: false },
+    ]
+    const ctx = makeContext({
+      e: makeKey("Delete"),
+      score,
+      editorState: makeEditorState({
+        mode: "annotation",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+        annotationBand: "part",
+        selectedAnnotationId: "h1",
+        selectionAnchor: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+        selection: [notes[0].id, notes[1].id],
+      }),
+    })
+    dispatchKeyDown(ctx)
+    const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0]
+    expect(newScore.annotations).toHaveLength(0)
+    expect(newScore.parts[0].measures[0].notes.map((n: { id: string }) => n.id)).toEqual(notes.map((n) => n.id))
+    // Range selection is never touched by this branch.
+    const patch = (ctx.setEditorState as ReturnType<typeof vi.fn>).mock.calls[0][0]
+    expect(patch.selection).toBeUndefined()
+  })
+
+  it("Delete is inert in annotation mode when no annotation is selected", () => {
+    const score = makeScore([makePart("p1", "S", 1)])
+    const ctx = makeContext({
+      e: makeKey("Delete"),
+      score,
+      editorState: makeEditorState({
+        mode: "annotation",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+        annotationBand: "part",
+        selectedAnnotationId: null,
+      }),
+    })
+    dispatchKeyDown(ctx)
+    expect(ctx.setScore).not.toHaveBeenCalled()
+    expect(ctx.setEditorState).not.toHaveBeenCalled()
+  })
+
   it("Delete reselects the remaining top-of-stack annotation at the same slot instead of clearing selection", () => {
     const score = makeScore([makePart("p1", "S", 1)])
     const noteId = score.parts[0].measures[0].notes[0].id
     score.annotations = [
-      { id: "a1", partId: "p1", measureIndex: 0, noteId, type: "text", value: "a1", italic: false },
-      { id: "a2", partId: "p1", measureIndex: 0, noteId, type: "text", value: "a2", italic: false },
+      { id: "a1", partId: "p1", measureIndex: 0, noteId, endNoteId: null, type: "text", value: "a1", italic: false },
+      { id: "a2", partId: "p1", measureIndex: 0, noteId, endNoteId: null, type: "text", value: "a2", italic: false },
     ]
     const ctx = makeContext({
       e: makeKey("Delete"),
@@ -437,7 +535,7 @@ describe("annotation mode", () => {
     const score = makeScore([makePart("p1", "S", 1)])
     const noteId = score.parts[0].measures[0].notes[0].id
     score.annotations = [
-      { id: "a1", partId: "p1", measureIndex: 0, noteId, type: "text", value: "a1", italic: false },
+      { id: "a1", partId: "p1", measureIndex: 0, noteId, endNoteId: null, type: "text", value: "a1", italic: false },
     ]
     const ctx = makeContext({
       e: makeKey("Delete"),
@@ -457,9 +555,9 @@ describe("annotation mode", () => {
     const score = makeScore([makePart("p1", "S", 1)])
     const noteId = score.parts[0].measures[0].notes[0].id
     score.annotations = [
-      { id: "a1", partId: "p1", measureIndex: 0, noteId, type: "text", value: "a1", italic: false },
-      { id: "a2", partId: "p1", measureIndex: 0, noteId, type: "text", value: "a2", italic: false },
-      { id: "a3", partId: "p1", measureIndex: 0, noteId, type: "text", value: "a3", italic: false },
+      { id: "a1", partId: "p1", measureIndex: 0, noteId, endNoteId: null, type: "text", value: "a1", italic: false },
+      { id: "a2", partId: "p1", measureIndex: 0, noteId, endNoteId: null, type: "text", value: "a2", italic: false },
+      { id: "a3", partId: "p1", measureIndex: 0, noteId, endNoteId: null, type: "text", value: "a3", italic: false },
     ]
     const ctx = makeContext({
       e: makeKey("ArrowUp", { altKey: true }),
@@ -480,7 +578,7 @@ describe("annotation mode", () => {
     const score = makeScore([makePart("p1", "S", 1), makePart("p2", "A", 1)])
     const noteId = score.parts[0].measures[0].notes[0].id
     score.annotations = [
-      { id: "a1", partId: "p1", measureIndex: 0, noteId, type: "text", value: "a1", italic: false },
+      { id: "a1", partId: "p1", measureIndex: 0, noteId, endNoteId: null, type: "text", value: "a1", italic: false },
     ]
     const ctx = makeContext({
       e: makeKey("ArrowDown", { altKey: true }),

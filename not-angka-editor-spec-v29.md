@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.28  
+**Version:** 0.29  
 **Status:** Draft — under review  
-**Last updated:** 2026-08-25
+**Last updated:** 2026-09-05
 
 ---
 
@@ -121,9 +121,12 @@ A **tie** connects two notes of the same pitch, indicating the second is not re-
 A slur connects a sequence of two or more notes, indicating legato (smooth, connected) performance. Unlike a tie, both notes are fully attacked.
 
 - Rendered as a thin, smooth Bézier arc spanning from the first to the last note of the slurred group.
-- Arc drawn **above** the notes by default.
+- Arc drawn **above** the notes by default, or **below** when `Slur.direction` is `"below"` — flipped from the properties panel (click the arc, `panelMode: "slur"`) or the `x` key. Below mirrors all three geometries: same-row, row-split start/end, and interior rows.
+- **Endpoints lean inward**: start attaches to the **right** edge of the first note's numeral, end to the **left** edge of the last, instead of the numeral centres — reads as attached beside the noteheads. Falls back to centres if that would collapse or invert the span.
+- **Arc clearance is computed over every note in the span**, not just the two endpoints, so an interior note with more overlines (or, below, a deeper octave-dot stack) can't punch through the arc.
 - Slur arcs must be **thinner and smoother** than Parnumation's output.
-- In MusicXML: `<slur type="start" number="1"/>` on the first note's `<notations>`, `<slur type="stop" number="1"/>` on the last note's `<notations>`. Multiple simultaneous slurs use different `number` attributes.
+- No row height is reserved for the arc in either direction — it can overlap the lyric band beneath a below-facing arc. Accepted limitation (see §6).
+- In MusicXML: `<slur type="start" number="1"/>` on the first note's `<notations>`, `<slur type="stop" number="1"/>` on the last note's `<notations>`. Multiple simultaneous slurs use different `number` attributes. `"below"` maps to `placement="below"` (export not yet implemented — see §6).
 - Bézier control points are computed by the renderer — not stored in the data model. On MusicXML export, the renderer's computed Bézier values are written into the `bezier-x`/`bezier-y` attributes for fidelity.
 
 ### 2.4 Score Structure
@@ -150,7 +153,7 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
 | Staccato | Small dot above the note (distinct from the octave dot — different position and size). |
 | Fermata | Pause symbol (arc + dot) above the note. |
 | Dynamics | Text above the voice row: `p`, `mp`, `mf`, `f`, `ff`, `pp`, `sfz`. Italicized. Horizontally positioned at the note where the dynamic begins. |
-| Cresc. / decresc. | Text annotation `cresc.` or `decresc.` above the row (v1). Hairpin graphics (< >) are a v2 feature. |
+| Cresc. / decresc. | Text annotation `cresc.` or `decresc.` above the row, **or** a hairpin wedge (`<` opening, `>` closing) over a note range — both available in v1, independently. A hairpin is an `Annotation` with `type: "hairpin"` and a non-null `endNoteId` (§4.3), created annotation-mode-first (select a range, then the toolbar control next to `cresc.`, or `Ctrl+Shift+H`), defaulting to crescendo and switched afterward from the properties panel. Its mouth **leans outward** (start note's left edge to end note's right edge) — the inverse of the slur's inward lean (§2.3), since a hairpin covers its range rather than attaching between noteheads. Splits across a row break like a slur, mouth opening proportional to the span consumed. A single-note hairpin (`noteId === endNoteId`) is valid — a crescendo over one sustained note. |
 | `unis.` | Text label above the row indicating unison between voices. |
 
 ### 2.6 Multi-voice Layout
@@ -185,6 +188,16 @@ In intro, interlude, and ending sections, a **measure column** (the same measure
 - Visual: a horizontal thick bar spanning the measures in each visible part's band, with the measure count written above the top part's band.
 - The user opts in manually — the app does not auto-collapse or suggest collapsing.
 - The collapsed state is a display preference stored in `.notangka`. On MusicXML export, the individual rest measures are written out normally (MusicXML has its own multi-measure rest element: `<measure-rest/>`).
+
+### 2.8 Navigation Marks
+
+Segno, Coda, and the `D.S.`/`D.C.` family of jump directions, so a score can express its own performance order in print. Engraving-only — v1 has no playback; no jump semantics, measure-order change, or repeat expansion is derived from a mark.
+
+- Stored as an `Annotation` with `type: "navigation"`, `partId: null` (system band), `noteId: null` (measure-anchored) — no new anchoring mechanism, just one new alignment rule.
+- **Right-aligned at the anchor measure's right edge**, over the closing barline — the sole exception to every other type's left-edge anchoring. A property of the type, not user-editable. Folds into the co-located stacking key: a right-aligned mark and a left-aligned one at the same measure share a slot; two right-aligned marks still stack.
+- **Rendered bold upright.** `italic` forced `false` regardless of stored value (mirrors `dynamic` forcing `true`); no italic control offered.
+- **Template vocabulary**, plus free text: Segno (segno sign), Coda (coda sign), To Coda, `D.S. al Coda`, `D.S. al Fine`, `D.C. al Coda`, `D.C. al Fine`, Fine. Segno/Coda render as Unicode signs, per the fermata precedent (§2.5); drawn SVG path is the fallback if a font stack doesn't carry them.
+- **Placed from the measure properties panel:** click a barline (selects the measure to its left) or right-click a measure → "Measure properties…" — opens a panel with the template list, a free-text field, a Clear action, and that measure's line/page-break toggles.
 
 ---
 
@@ -369,6 +382,8 @@ A slur connects two or more notes. Input is **selection-first**:
 To **remove** a slur: select any note within it and press `Ctrl+Shift+S` again (toggle off), or click the slur arc — which sets `editorState.selectedSlurId` without moving the note cursor and renders the arc in the selection color (M7.5, §5.2) — and press `Delete`/`Backspace`. The selected-slur branch is checked **before** the ordinary delete-to-rest path, so it removes only the slur (`score.slurs` filtered by id) and leaves the underlying notes untouched. `selectedSlurId` is transient editor state (like `selectedAnnotationId`) — cleared by `Escape`, and by any cursor move, selection change, or mode change — so it never persists across unrelated actions.
 
 > **Ties vs. slurs:** Ties connect two notes of the **same pitch** across a barline (stored on the Note as `tied: true`). Slurs connect 2+ notes of **any pitch** (stored as a separate `Slur` object). Both render as arcs but must be visually distinct — ties are shorter, same-pitch, and span barlines; slurs are graceful multi-note arcs.
+
+**Direction (above/below):** a new slur defaults to `direction: "above"`. Clicking a slur's arc (§5.2) opens the properties panel in `panelMode: "slur"` with a flip control; `x` does the same for the selected slur, inert if none is selected. No toolbar button — panel and `x` only. See §2.3 for the geometry.
 
 ### 3.8 Keyboard Shortcuts — Navigation & Editing
 
@@ -914,13 +929,17 @@ interface Annotation {
   partId: string | null;             // which part row it appears above; null = above all parts (system band)
   measureIndex: number;              // horizontal anchor
   noteId: string | null;             // precise horizontal anchor within the measure
-  type: "dynamic" | "text" | "modulationCue" | "tempoChange";
-  value: string;                     // e.g. "mf", "cresc.", "[1=7]", "a tempo", "120" (tempoChange, rendered "♩=120")
-  italic: boolean;
+  endNoteId: string | null;          // non-null = SPAN annotation, covering noteId..endNoteId inclusive
+  type: "dynamic" | "text" | "modulationCue" | "tempoChange" | "hairpin" | "navigation";
+  value: string;                     // e.g. "mf", "cresc.", "[1=7]", "a tempo", "120" (tempoChange, rendered "♩=120");
+                                      // "cresc"/"dim" for hairpin (discriminator, not display text); template id or free text for navigation
+  italic: boolean;                   // forced true for "dynamic", forced false for "navigation", regardless of stored value
 }
 ```
 
 > **Key changes are not annotations.** `"keyChange"` is intentionally **not** an `AnnotationType` value. A key change is a measure-boundary event (mid-measure pitch shifts are written as accidentals, not key changes), so it is stored on `Measure.keyChange` and rendered by the dedicated key-change label pass. The annotation renderer never handles key changes.
+>
+> **`endNoteId` is general to every annotation type**, not hairpin-specific — keeps a future span-shaped direction (a dashed `rit.`/`accel.` line) expressible without another model change. `null` is the point-annotation default. Both endpoints of a span must reference notes in the same part and `endNoteId` must not precede `noteId` — except for a hairpin, where the two may be equal (single-note hairpin).
 
 #### LyricLine & Syllable
 
@@ -1146,8 +1165,12 @@ interface RowLayout {
   measures: MeasureLayout[]
   contentX: number                 // absolute SVG x where measures begin (after label + bar-number box)
   rowContentBottom: number         // absolute SVG y of the bottom of the last part's content (used by barline renderer)
-  slurBandTop: number              // height (px) of slur band added to partTops for this row; 0 when no slurs. Arc endpoint y for part P = partTops[P] + slurBandTop.
 }
+```
+
+> **No row height is reserved for slur arcs**, either direction. A below-facing arc can overflow into the lyric band — accepted limitation (§6). No `RowLayout` field budgets for it.
+
+```typescript
 interface MeasureLayout {
   measureIndex: number
   x: number
@@ -1250,7 +1273,7 @@ Renders the cursor rect over the active note and a selection highlight over each
 
 **Pass 8 — Slur renderer**
 
-For each `Slur` in `score.slurs`, resolves start/end note layouts and row membership by scanning the plan's rows. Same-row slurs render as a single quadratic Bézier arc above `rowLayout.slurBandTop`. Row-split slurs render as two arc segments clamped to the row's left/right content edges; 3+ row spans add a full-width shallow arc on each interior row. Rendered last — above all other layers. **Page bucketing (print-pagination, v27):** a page break is structurally a row break, so a split slur's start and end segments (and any interior-row segments) each land in their own row's page bucket — this needs no new geometry, only routing each already-computed segment to `row.pageIndex`'s output.
+For each `Slur` in `score.slurs`, resolves start/end note layouts and row membership by scanning the plan's rows. Same-row slurs render as a single quadratic Bézier arc; baseline computed over **every note in the span**, not just the two endpoints, so a taller interior note (or, below-facing, a deeper octave-dot stack) can't punch through. Endpoints lean inward toward each boundary note's facing edge rather than its centre. Row-split slurs render as two arc segments clamped to the row's left/right content edges; 3+ row spans add a full-width shallow arc on each interior row. `direction: "below"` mirrors all three geometries. No row height is reserved either direction (see the `RowLayout` note above) — accepted. Rendered last, above all other layers. **Page bucketing (print-pagination, v27):** a page break is a row break, so each segment lands in its own row's page bucket — no new geometry, just routing to `row.pageIndex`.
 
 **Pass 9 — Lyric renderer (M4)**
 
@@ -1337,8 +1360,9 @@ All gestures below resolve through the hit-testing pipeline (§4.5) and dispatch
 - **Click on a collapsed multi-rest block** (§3.15): selects it — the cursor renders as the existing block-spanning rect over the group head, with no note-level cursor inside the block.
 - **Double click on a collapsed multi-rest block:** expands it via `expandMeasures` (one undo step); the cursor does **not** enter input mode afterward — the user re-clicks/navigates into the now-visible measures to edit.
 - **Click on a `↵` line-break marker:** removes the break immediately (`toggleLineBreak`, one undo step) without touching cursor position or mode — the mouse twin of re-pressing `Ctrl+Shift+Enter` on that measure.
-- **Click on dead space** (page margins, the gap between rows, anywhere not covered by the above): **M7.5-fix:** deselects — clears `cursorPosition`, `selection`/`selectionAnchor`, `selectedAnnotationId`, and `selectedSlurId`, resets `mode: "select"`, and sets the right panel to an explicit empty ("Nothing Selected") state (`panelMode: "none"`). Previously a no-op.
-- **Right-click:** opens a context menu (Radix `ContextMenu`) with items resolved against the hit region under the cursor: **Insert measure after**, **Delete measure**, **Duplicate measure**, **Collapse to multi-rest** / **Expand multi-rest**, **Force line break after this bar** / **Remove line break** — each disabled when not applicable to the region (e.g. collapse only offered over a rest-only measure column or an existing block), reusing the same M7 mutations and toast-reject paths as their keyboard equivalents (§3.8, §3.13, §3.15). **M7.5-fix:** **Collapse to multi-rest** honors an active multi-measure range selection that contains the right-clicked measure, collapsing the whole range in one action (§3.15) rather than only the single clicked measure.
+- **Click on a barline** (a ~6px invisible corridor around the line): selects **the measure to its left** (`editorState.selectedMeasureIndex`) and opens `panelMode: "measure"` — bar number, navigation mark, line/page-break toggles — without moving the cursor, entering input mode, or changing selection. A collapsed block's closing barline resolves to its last underlying measure. Also reachable via **Measure properties…** in the context menu (below).
+- **Click on dead space** (page margins, the gap between rows, anywhere not covered by the above): **M7.5-fix:** deselects — clears `cursorPosition`, `selection`/`selectionAnchor`, `selectedAnnotationId`, `selectedSlurId`, and `selectedMeasureIndex`, resets `mode: "select"`, and sets the right panel to an explicit empty ("Nothing Selected") state (`panelMode: "none"`). Previously a no-op.
+- **Right-click:** opens a context menu (Radix `ContextMenu`) with items resolved against the hit region under the cursor: **Insert measure after**, **Delete measure**, **Duplicate measure**, **Collapse to multi-rest** / **Expand multi-rest**, **Force line break after this bar** / **Remove line break**, **Force page break after this bar** / **Remove page break**, and (last) **Measure properties…**, opening the same panel a barline click opens — each disabled when not applicable to the region (e.g. collapse only offered over a rest-only measure column or an existing block), reusing the same M7 mutations and toast-reject paths as their keyboard equivalents (§3.8, §3.13, §3.15). **M7.5-fix:** **Collapse to multi-rest** honors an active multi-measure range selection that contains the right-clicked measure, collapsing the whole range in one action (§3.15) rather than only the single clicked measure.
 
 ### 5.3 Keyboard Shortcut Reference
 
@@ -1354,7 +1378,6 @@ Pressing `?` opens a modal overlay with all shortcuts organized by category.
 | Audio playback | v2. |
 | Full playback (instruments, dynamics affecting audio, MIDI export) | v3. |
 | User accounts / cloud sync | Significant backend complexity. Post-PMF. |
-| Hairpin crescendo/decrescendo graphics | Text-only (`cresc.`, `decresc.`) is standard in reference scores. v2. |
 | Real-time collaboration | Requires backend. |
 | Mobile / touch input | Keyboard-first model is desktop-centric. Post v1. |
 | MIDI import | MusicXML import is richer (includes key, lyrics). |
@@ -1362,6 +1385,8 @@ Pressing `?` opens a modal overlay with all shortcuts organized by category.
 | PWA / installable app | v2. Low effort, high perceived value — worth revisiting after v1 ships. |
 | Plugin / extension system | Over-engineering for v1. |
 | Guitar tabs / other notation | Out of scope. |
+| MusicXML export of hairpin `<wedge>`, `<segno>`/`<coda>`/`<words>`, and slur `placement` | Not implemented; model and renderer support all three — serializer-only gap. |
+| Barline **type** editing (repeat open/close, double, final) via UI | `Measure.barlineEnd` is modelled and rendered but has no write path. Lands in the measure properties panel (§2.8) once `Measure.barlineStart`/repeat-open placement gets a dedicated redesign. |
 | `.` while one or more notes are selected auto-creates a new note adjacent to each selection with **half the selected note's duration** (a "shortcut to dot a note") | v2 keyboard convenience. In v1, `.` always inserts a `type: "dot"` Note with the currently-active duration at the cursor — see §3.4. The selection-aware behavior is reserved and must not conflict with the v1 keystroke. |
 
 ---
@@ -1417,7 +1442,6 @@ All resolved. This section is now a decision log — the outcome of each questio
 - Audio playback (Tone.js + piano soundfont)
 - Voice mute/solo
 - Mode B layout (two voices per row)
-- Hairpin crescendo/decrescendo graphics
 - PWA manifest (installable)
 - PDF via jsPDF or Puppeteer (higher fidelity)
 - Transposition tool
@@ -1432,4 +1456,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.28 —*
+*— End of Specification v0.29 —*

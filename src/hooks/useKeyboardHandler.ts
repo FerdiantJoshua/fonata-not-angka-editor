@@ -20,6 +20,8 @@ import {
   extendSelection,
   collapseSelection,
   toggleSlurOnSelection,
+  setSlurDirection,
+  createHairpin,
   ensureFirstVerse,
   setSyllable,
   lyricCursorStep,
@@ -161,9 +163,14 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
   const { e, score, editorState, setScore, setEditorState, setUiState } = ctx
   const { cursorPosition } = editorState
 
-  // Enter / Escape exit to select mode (works even without a cursor).
+  // Enter / Escape exit to select mode (works even without a cursor). Escape clears an active
+  // range selection first — a second Escape (with no range left) exits the mode.
   if (e.key === "Enter" || e.key === "Escape") {
     e.preventDefault()
+    if (e.key === "Escape" && editorState.selection && editorState.selection.length > 0) {
+      setEditorState(collapseSelection(editorState))
+      return
+    }
     setEditorState({ mode: "select" })
     setUiState({ panelMode: "score" })
     return
@@ -172,6 +179,25 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
 
   const band = editorState.annotationBand
   const annPartId = band === "system" ? null : cursorPosition.partId
+
+  // Ctrl+Shift+H — insert a crescendo hairpin over the current range selection, falling back to
+  // the single note under the cursor when there's no range; a no-op with neither.
+  if (e.ctrlKey && e.shiftKey && (e.key === "H" || e.key === "h")) {
+    e.preventDefault()
+    const curNote = noteAtCursor(score, cursorPosition)
+    const selection = editorState.selection
+    const startNoteId = selection && selection.length > 0 ? selection[0] : curNote?.id
+    const endNoteId = selection && selection.length > 0 ? selection[selection.length - 1] : curNote?.id
+    if (startNoteId && endNoteId) {
+      const result = createHairpin(score, annPartId, cursorPosition.measureIndex, startNoteId, endNoteId, "cresc")
+      if (result.id) {
+        setScore(result.score)
+        setEditorState({ selectedAnnotationId: result.id })
+        setUiState({ panelMode: "annotation" })
+      }
+    }
+    return
+  }
 
   // Delete / Backspace — remove the selected annotation,
   // Then reselect whatever remains at the same slot so repeated deletes don't need a round-trip.
@@ -184,6 +210,15 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
       const remaining = findAnnotationAtSlot(newScore, annPartId, cursorPosition.measureIndex, curNote?.id ?? null)
       setEditorState({ selectedAnnotationId: remaining?.id ?? null })
     }
+    return
+  }
+
+  // Shift+← / Shift+→ — extend/contract a range selection over the same slot sequence the plain
+  // arrows below walk. Delegates to the mode-agnostic extendSelection.
+  if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    e.preventDefault()
+    const patch = extendSelection(score, editorState, e.key === "ArrowRight" ? "right" : "left")
+    if (Object.keys(patch).length > 0) setEditorState(patch)
     return
   }
 
@@ -433,11 +468,20 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
   }
   if (e.key === "Escape") {
     e.preventDefault()
-    setEditorState({ mode: "select", selectedSlurId: null })
+    setEditorState({ mode: "select", selectedSlurId: null, selectedMeasureIndex: null })
     return
   }
 
-  // ── Selected slur: Delete/Backspace removes it
+  // ── Selected slur: x flips direction, Delete/Backspace removes it
+  if (editorState.selectedSlurId && (e.key === "x" || e.key === "X") && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    e.preventDefault()
+    const slur = score.slurs.find((s) => s.id === editorState.selectedSlurId)
+    if (slur) {
+      setScore(setSlurDirection(score, slur.id, slur.direction === "above" ? "below" : "above").score)
+    }
+    return
+  }
+
   // A selected slur takes priority over delete-to-rest below.
   if (editorState.selectedSlurId && (e.key === "Delete" || e.key === "Backspace")) {
     e.preventDefault()

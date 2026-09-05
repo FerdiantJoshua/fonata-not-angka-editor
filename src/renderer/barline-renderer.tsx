@@ -2,7 +2,7 @@ import type { Score } from "@/src/model"
 import { BAR_NUMBER_BOX_WIDTH, BAR_NUMBER_BOX_HEIGHT_EXTRA, BAR_NUMBER_BOX_TOP_MARGIN, SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, MeasureLayout, RowLayout } from "./layout"
 import { flattenRows } from "./layout"
-import { lineBreakHitValue, pageBreakHitValue } from "./hit-testing"
+import { lineBreakHitValue, pageBreakHitValue, barlineHitValue } from "./hit-testing"
 
 // ── Module constants ─────────────────────────────────────────────────────────
 
@@ -25,6 +25,7 @@ const COLLAPSED_COUNT_LABEL_GAP = 4         // px gap between the count label an
 const COLLAPSED_COUNT_FONT_SCALE = 1
 const LINE_BREAK_MARKER_FONT_SCALE = 0.9    // ↵ glyph size relative to score fontSize
 const LINE_BREAK_MARKER_Y_SCALE = 0.75      // marker vertical position, fraction of fontSize below row top
+const BARLINE_HIT_CORRIDOR_WIDTH = 6        // px — matches SLUR_HIT_CORRIDOR_WIDTH; a barline is a 1px line
 
 function rowTop(row: RowLayout): number {
   return row.barlineTop
@@ -270,6 +271,20 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
 
       pageElements.push(
         ...drawBarline(x, y1, y2, scoreMeasure.barlineEnd, barlineKey)
+      )
+
+      // Invisible hit corridor, resolving to the measure on the barline's LEFT.
+      pageElements.push(
+        <rect
+          key={`${barlineKey}-hit`}
+          x={x - BARLINE_HIT_CORRIDOR_WIDTH / 2}
+          y={y1}
+          width={BARLINE_HIT_CORRIDOR_WIDTH}
+          height={y2 - y1}
+          fill="transparent"
+          data-hit={barlineHitValue(barlineMeasureIndex)}
+          style={{ cursor: "pointer" }}
+        />
       )
 
       if (measure.isCollapsedBlock) {

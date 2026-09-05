@@ -53,6 +53,7 @@ function makeAnnotation(id: string, overrides: Partial<Annotation> = {}): Annota
     partId: "s",
     measureIndex: 0,
     noteId: null,
+    endNoteId: null,
     type: "text",
     value: id,
     italic: false,

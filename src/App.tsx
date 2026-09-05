@@ -19,8 +19,8 @@ import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, A
 import { nameToKeySignature, PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "@/src/model"
 import { createMeasure, makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode } from "@/src/model/accessors"
 import {
-  toggleSlurOnSelection, resolveNoteSequence, addVerse, removeVerse, moveVerse,
-  upsertDynamic, createAnnotation, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
+  toggleSlurOnSelection, setSlurDirection, removeSlurById, resolveNoteSequence, addVerse, removeVerse, moveVerse,
+  upsertDynamic, createAnnotation, createHairpin, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
   setMeasureTimeSignatureChange,
   addPart, removePart, collapseMeasures, expandMeasures, resolveCollapseAction,
   toggleLineBreak, toggleLineBreakAfterMeasure, resolveLineBreakAfterMeasureStoredIndex, noteIdToCursorPosition, reorderParts, reanchorAnnotation,
@@ -424,6 +424,11 @@ export default function NotAngkaEditor() {
         return
       case "slur":
         setEditorState({ selectedSlurId: region.slurId })
+        setUiState({ panelMode: "slur" })
+        return
+      case "barline":
+        setEditorState({ selectedMeasureIndex: region.measureIndex })
+        setUiState({ panelMode: "measure" })
         return
       case "annotation":
         handleAnnotationRegionHit(region)
@@ -445,6 +450,7 @@ export default function NotAngkaEditor() {
           selectionAnchor: null,
           selectedAnnotationId: null,
           selectedSlurId: null,
+          selectedMeasureIndex: null,
         })
         setUiState({ panelMode: "none" })
         return
@@ -528,6 +534,12 @@ export default function NotAngkaEditor() {
 
   const handleContextPageBreak = () => withValidTarget((t) => {
     setScore(togglePageBreakAfterMeasure(score, t.measureIndex).score)
+  })
+
+  // Second entry point to the same panel a barline click opens.
+  const handleContextMeasureProperties = () => withValidTarget((t) => {
+    setEditorState({ selectedMeasureIndex: t.measureIndex })
+    setUiState({ panelMode: "measure" })
   })
 
   const contextTargetMeasure = contextMenuTarget
@@ -636,6 +648,51 @@ export default function NotAngkaEditor() {
     }
   }
 
+  // ── Slur handlers (M7.5 + slur-placement) ────────────────────────────────
+  const selectedSlur = score.slurs.find((s) => s.id === editorState.selectedSlurId) ?? null
+
+  const handleSlurDirectionChange = (direction: "above" | "below") => {
+    if (!selectedSlur) return
+    setScore(setSlurDirection(score, selectedSlur.id, direction).score)
+  }
+
+  const handleRemoveSlur = () => {
+    if (!editorState.selectedSlurId) return
+    setScore(removeSlurById(score, editorState.selectedSlurId).score)
+    setEditorState({ selectedSlurId: null })
+    setUiState({ panelMode: "none" })
+  }
+
+  // ── Measure panel handlers (barline click / "Measure properties…") ────────
+  const selectedMeasureNav = editorState.selectedMeasureIndex !== null
+    ? score.annotations.find(
+        (a) => a.type === "navigation" && a.partId === null && a.measureIndex === editorState.selectedMeasureIndex,
+      ) ?? null
+    : null
+
+  const handleToggleMeasureLineBreak = () => {
+    if (editorState.selectedMeasureIndex === null) return
+    setScore(toggleLineBreakAfterMeasure(score, editorState.selectedMeasureIndex).score)
+  }
+  const handleToggleMeasurePageBreak = () => {
+    if (editorState.selectedMeasureIndex === null) return
+    setScore(togglePageBreakAfterMeasure(score, editorState.selectedMeasureIndex).score)
+  }
+  const handleSetMeasureNavigation = (value: string) => {
+    const mi = editorState.selectedMeasureIndex
+    if (mi === null) return
+    if (selectedMeasureNav) {
+      setScore(updateAnnotation(score, selectedMeasureNav.id, { value }).score)
+    } else {
+      const result = createAnnotation(score, { partId: null, measureIndex: mi, noteId: null, type: "navigation", value, italic: false })
+      setScore(result.score)
+    }
+  }
+  const handleClearMeasureNavigation = () => {
+    if (!selectedMeasureNav) return
+    setScore(deleteAnnotation(score, selectedMeasureNav.id).score)
+  }
+
   // ── Annotation handlers (M5) ──────────────────────────────────────────────
   const selectedAnnotation =
     score.annotations.find((a) => a.id === editorState.selectedAnnotationId) ?? null
@@ -662,6 +719,25 @@ export default function NotAngkaEditor() {
     const slot = annotationSlot()
     if (!slot) return
     const result = createAnnotation(score, { ...slot, type, value, italic: false })
+    setScore(result.score)
+    setEditorState({ selectedAnnotationId: result.id })
+    setUiState({ panelMode: "annotation" })
+  }
+
+  // Inserts a crescendo over the range selection, or the note under the cursor if no range.
+  // No-op with neither. Direction switches later from the properties panel.
+  const handleAddHairpin = () => {
+    const slot = annotationSlot()
+    if (!slot) return
+    const pos = editorState.cursorPosition
+    if (!pos) return
+    const curNote = noteAtCursor(score, pos)
+    const selection = editorState.selection
+    const startNoteId = selection && selection.length > 0 ? selection[0] : curNote?.id
+    const endNoteId = selection && selection.length > 0 ? selection[selection.length - 1] : curNote?.id
+    if (!startNoteId || !endNoteId) return
+    const result = createHairpin(score, slot.partId, slot.measureIndex, startNoteId, endNoteId, "cresc")
+    if (!result.id) return
     setScore(result.score)
     setEditorState({ selectedAnnotationId: result.id })
     setUiState({ panelMode: "annotation" })
@@ -823,6 +899,7 @@ export default function NotAngkaEditor() {
         isSlurActive={isSlurActive}
         editorMode={editorState.mode}
         onPlaceDynamic={handlePlaceDynamic}
+        onAddHairpin={handleAddHairpin}
         onAddTextAnnotation={handleAddTextAnnotation}
         collapseState={collapseState}
         onCollapseToggle={handleCollapseToggle}
@@ -888,6 +965,10 @@ export default function NotAngkaEditor() {
                 ? "Remove page break"
                 : "Force page break after this bar"}
             </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem disabled={!contextMenuTarget} onSelect={handleContextMeasureProperties}>
+              Measure properties…
+            </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
 
@@ -900,6 +981,23 @@ export default function NotAngkaEditor() {
           onDisplaySettingsChange={handleDisplaySettingsChange}
           onZoomChange={handleZoomChange}
           onNotePropertyChange={handleNotePropertyChange}
+          selectedSlur={selectedSlur}
+          onSlurDirectionChange={handleSlurDirectionChange}
+          onRemoveSlur={handleRemoveSlur}
+          selectedMeasureIndex={editorState.selectedMeasureIndex}
+          measureHasLineBreak={
+            editorState.selectedMeasureIndex !== null &&
+            score.lineBreaks.includes(resolveLineBreakAfterMeasureStoredIndex(score, editorState.selectedMeasureIndex) ?? -1)
+          }
+          measurePageBreak={
+            editorState.selectedMeasureIndex !== null &&
+            score.pageBreaks.includes(resolveLineBreakAfterMeasureStoredIndex(score, editorState.selectedMeasureIndex) ?? -1)
+          }
+          measureNavigationValue={selectedMeasureNav?.value ?? null}
+          onToggleMeasureLineBreak={handleToggleMeasureLineBreak}
+          onToggleMeasurePageBreak={handleToggleMeasurePageBreak}
+          onSetMeasureNavigation={handleSetMeasureNavigation}
+          onClearMeasureNavigation={handleClearMeasureNavigation}
           selectedAnnotation={selectedAnnotation}
           onAnnotationValueChange={handleAnnotationValueChange}
           onAnnotationItalicToggle={handleAnnotationItalicToggle}

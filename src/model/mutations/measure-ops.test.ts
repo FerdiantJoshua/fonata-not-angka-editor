@@ -54,6 +54,7 @@ function annotationAt(measureIndex: number, patch: Partial<Annotation> = {}): An
     partId: null,
     measureIndex,
     noteId: null,
+    endNoteId: null,
     type: "text",
     value: "rit.",
     italic: true,
@@ -117,6 +118,63 @@ describe("deleteMeasureAtCursor bookkeeping", () => {
     expect(result.score.annotations[0].value).toBe("p")
     const syllables = result.score.parts[0].lyricLines[0].syllables
     expect(Object.keys(syllables)).toEqual([survivorNote.id])
+  })
+
+  it("clamps a span annotation's endNoteId when its end anchor is deleted", () => {
+    const part = makePart("p1", "S", 8) // bars 0-7, notes 0..3 per bar (4/4 quarter rests)
+    const span = annotationAt(4, {
+      partId: "p1",
+      noteId: part.measures[4].notes[0].id,
+      endNoteId: part.measures[7].notes[3].id,
+      type: "hairpin",
+      value: "cresc",
+    })
+    const score = makeScore([part], { annotations: [span] })
+    const result = deleteMeasureAtCursor(score, { partId: "p1", measureIndex: 7, noteIndex: 0 })
+    expect(result.score.annotations).toHaveLength(1)
+    const survivor = result.score.annotations[0]
+    expect(survivor.noteId).toBe(part.measures[4].notes[0].id)
+    expect(survivor.endNoteId).toBe(part.measures[6].notes[3].id)
+  })
+
+  it("clamps a span annotation's noteId when its start anchor is deleted", () => {
+    const part = makePart("p1", "S", 8)
+    const span = annotationAt(4, {
+      partId: "p1",
+      noteId: part.measures[4].notes[0].id,
+      endNoteId: part.measures[7].notes[3].id,
+      type: "hairpin",
+      value: "cresc",
+    })
+    const score = makeScore([part], { annotations: [span] })
+    const result = deleteMeasureAtCursor(score, { partId: "p1", measureIndex: 4, noteIndex: 0 })
+    expect(result.score.annotations).toHaveLength(1)
+    const survivor = result.score.annotations[0]
+    expect(survivor.noteId).toBe(part.measures[5].notes[0].id)
+    expect(survivor.endNoteId).toBe(part.measures[7].notes[3].id)
+  })
+
+  it("removes a span annotation when every note it covers is deleted", () => {
+    const part = makePart("p1", "S", 8)
+    const span = annotationAt(4, {
+      partId: "p1",
+      noteId: part.measures[4].notes[0].id,
+      endNoteId: part.measures[4].notes[3].id,
+      type: "hairpin",
+      value: "cresc",
+    })
+    const score = makeScore([part], { annotations: [span] })
+    const result = deleteMeasureAtCursor(score, { partId: "p1", measureIndex: 4, noteIndex: 0 })
+    expect(result.score.annotations).toHaveLength(0)
+  })
+
+  it("leaves an unaffected point annotation untouched by span-clamp logic", () => {
+    const part = makePart("p1", "S", 8)
+    const point = annotationAt(1, { partId: "p1", noteId: part.measures[1].notes[0].id, type: "dynamic", value: "mf" })
+    const score = makeScore([part], { annotations: [point] })
+    const result = deleteMeasureAtCursor(score, { partId: "p1", measureIndex: 5, noteIndex: 0 })
+    expect(result.score.annotations).toHaveLength(1)
+    expect(result.score.annotations[0]).toMatchObject({ measureIndex: 1, noteId: part.measures[1].notes[0].id })
   })
 
   it("stays symmetric with insert: insert then delete restores anchors", () => {

@@ -1,6 +1,6 @@
 import type { Duration, PageSize, ScoreDisplaySettings } from "./types"
 
-export const CURRENT_VERSION = "1.3"
+export const CURRENT_VERSION = "1.4"
 
 // Page dimensions at 96dpi.
 export const PAGE_PIXEL_SIZES: Record<PageSize, { width: number; height: number }> = {
@@ -71,6 +71,25 @@ export const COLLAPSE_REJECT_MESSAGE: Record<string, string> = {
   "structural-event-in-range": "The range contains a key change, time signature change, or a non-final special barline.",
   "invalid-range": "Select a range of complete measures first.",
 }
+
+// Navigation-mark template vocabulary. `renderedText` becomes Annotation.value: sign templates
+// store an id-like string the renderer maps to a glyph; text templates store literal text.
+export interface NavigationTemplate {
+  id: string
+  label: string
+  renderedText: string
+}
+
+export const NAVIGATION_TEMPLATES: NavigationTemplate[] = [
+  { id: "segno", label: "Segno", renderedText: "segno" },
+  { id: "coda", label: "Coda", renderedText: "coda" },
+  { id: "toCoda", label: "To Coda", renderedText: "To Coda" },
+  { id: "dsAlCoda", label: "D.S. al Coda", renderedText: "D.S. al Coda" },
+  { id: "dsAlFine", label: "D.S. al Fine", renderedText: "D.S. al Fine" },
+  { id: "dcAlCoda", label: "D.C. al Coda", renderedText: "D.C. al Coda" },
+  { id: "dcAlFine", label: "D.C. al Fine", renderedText: "D.C. al Fine" },
+  { id: "fine", label: "Fine", renderedText: "Fine" },
+]
 
 export const TUPLET_REJECT_MESSAGE: Record<string, string> = {
   "empty-selection": "Select or place the cursor on a note first.",

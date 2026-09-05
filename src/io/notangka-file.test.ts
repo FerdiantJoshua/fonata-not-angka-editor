@@ -121,6 +121,24 @@ describe("parseNotangka — legacy hideEmptyVerses", () => {
   })
 })
 
+describe("parseNotangka — legacy endNoteId (v1.4 format bump)", () => {
+  it("opens a 1.3 file with no endNoteId key on its annotations, defaulting every one to null (a point annotation)", () => {
+    const score = makeScore({
+      annotations: [
+        { id: "a1", partId: "s", measureIndex: 0, noteId: "n1", type: "dynamic", value: "mf", italic: false } as unknown as Score["annotations"][number],
+      ],
+    })
+    const legacyScore = { ...score, version: "1.3" }
+
+    const result = parseNotangka(JSON.stringify(legacyScore))
+
+    expect(result.kind).toBe("success")
+    if (result.kind === "success") {
+      expect(result.score.annotations[0].endNoteId).toBeNull()
+    }
+  })
+})
+
 describe("parseNotangka <-> serializeNotangka round-trip", () => {
   it("round-trips DEMO_SCORE", () => {
     const result = parseNotangka(serializeNotangka(DEMO_SCORE, {}))

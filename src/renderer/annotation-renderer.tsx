@@ -1,7 +1,8 @@
 import type { Score, Annotation } from "@/src/model"
 import { SCORE_FONT, MEASURE_LEFT_PAD } from "@/src/model"
-import type { LayoutPlan, RowLayout, NoteLayout, MeasureLayout } from "./layout"
-import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA, flattenRows } from "./layout"
+import { effectiveTimeSignatures } from "@/src/model/accessors"
+import type { LayoutPlan, RowLayout, NoteLayout, MeasureLayout, SpanInterval } from "./layout"
+import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA, annotationAlignment, noteOrderKey, packSpanLevels, flattenRows } from "./layout"
 import { annotationHitValue } from "./hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
 
@@ -13,6 +14,18 @@ const CURSOR_COLOR = "rgba(59, 130, 246, 0.85)"
 const CURSOR_GUIDE_FILL = "rgba(59, 130, 246, 0.10)" // subtle full-width system-band tint
 const CURSOR_CARET_W = 1.5                           // px width of the part-band caret
 const CURSOR_LABEL_SCALE = 0.62                      // cursor label size relative to fontSize
+
+// Point types (endNoteId always null): the existing slot-equality-stacked lane. Also filters out
+// a stale legacy "keyChange" annotation if one is somehow still persisted.
+const RENDERABLE_POINT = new Set(["dynamic", "text", "modulationCue", "tempoChange", "navigation"])
+
+// Hairpin mouth leans OUTWARD (opposite of slur's inward lean in slur-renderer.tsx). Don't merge
+// the two helpers — would break both.
+const HAIRPIN_LEAN_RATIO = 0.125   // fraction of fontSize approximating half a numeral glyph's width
+const HAIRPIN_MOUTH_HALF_HEIGHT = 4  // px — half the wedge's fully-open mouth height
+const HAIRPIN_STROKE_COLOR = "#1a1a1a"
+const HAIRPIN_SELECTED_COLOR = "rgba(59, 130, 246, 0.9)"
+const HAIRPIN_STROKE_WIDTH = 1
 
 // ── Cached canvas text measurement ──────────────────────────────────────────────
 const _measureCache = new Map<string, number>()
@@ -36,11 +49,18 @@ function measureText(text: string, size: number, bold: boolean): number {
   return w
 }
 
-// Presentation text for an annotation (tempoChange gets a ♩= prefix; value stores bare text).
+const NAVIGATION_SIGN_GLYPHS: Record<string, NavigationSignGlyphValue> = { segno: { text: "𝄋", fontSizeMultiplier: 1.5 }, coda: { text: "𝄌", fontSizeMultiplier: 2.2 } }
+
+interface NavigationSignGlyphValue { text: string; fontSizeMultiplier: number }
+
+// tempoChange gets a ♩= prefix; navigation sign templates store an id mapped to a glyph; else bare text.
 function displayText(annotation: Annotation): string {
   if (annotation.type === "tempoChange") return `♩=${annotation.value}`
+  if (annotation.type === "navigation") return NAVIGATION_SIGN_GLYPHS[annotation.value]?.text ?? annotation.value
   return annotation.value
 }
+
+interface AnchorHit { nl: NoteLayout; row: RowLayout }
 
 // keyChange is not handled here — renderKeyChangeLabels draws it from Measure.keyChange.
 export function renderAnnotations(
@@ -53,7 +73,7 @@ export function renderAnnotations(
   const fontSize = ds.fontSize * ANNOTATION_FONT_SCALE
 
   // noteId → { NoteLayout, RowLayout }
-  const noteMap = new Map<string, { nl: NoteLayout; row: RowLayout }>()
+  const noteMap = new Map<string, AnchorHit>()
   // measureIndex → { MeasureLayout, RowLayout }
   const measureMap = new Map<number, { ml: MeasureLayout; row: RowLayout }>()
   for (const row of flattenRows(plan)) {
@@ -65,8 +85,26 @@ export function renderAnnotations(
     }
   }
 
-  // Resolve the left-edge anchor x + row for an annotation.
+  // Cumulative quarter-note count before each measure — the unit quarterPos() below measures in.
+  const tsPerMeasure = effectiveTimeSignatures(score)
+  const cumQuartersBeforeMeasure: number[] = []
+  {
+    let cum = 0
+    for (let i = 0; i < tsPerMeasure.length; i++) {
+      cumQuartersBeforeMeasure[i] = cum
+      const ts = tsPerMeasure[i]
+      cum += ts.numerator * (4 / ts.denominator)
+    }
+  }
+
+  // Anchor x + row for a point annotation. Every type left-aligns at the slot's left edge except
+  // "navigation", which right-aligns at the measure's right edge, over the barline.
   function resolveAnchor(a: Annotation): { x: number; row: RowLayout } | null {
+    if (a.type === "navigation") {
+      const mhit = measureMap.get(a.measureIndex)
+      if (!mhit) return null
+      return { x: mhit.ml.x + mhit.ml.width, row: mhit.row }
+    }
     if (a.noteId) {
       const hit = noteMap.get(a.noteId)
       if (!hit) return null
@@ -80,93 +118,128 @@ export function renderAnnotations(
     return { x, row: mhit.row }
   }
 
-  // Band baseline y for an annotation (system band vs per-part band).
-  function bandBaseline(a: Annotation, row: RowLayout): number | null {
-    if (a.partId === null) {
-      return row.systemAnnotationTop
-    }
-    const top = row.partAnnotationTops[a.partId]
+  // TOP of the combined (span-lane + point-lane) band. Points offset down by (totalDepth-1-level)
+  // * STACK_STEP; the span lane sits above the point lane.
+  function bandBaseline(partId: string | null, row: RowLayout): number | null {
+    if (partId === null) return row.systemAnnotationTop
+    const top = row.partAnnotationTops[partId]
     return top ?? null
   }
 
   const inAnnotationMode = editorState.mode === "annotation"
 
-  // Also guards against stale persisted data that may still contain a legacy "keyChange" annotation.
-  const RENDERABLE = new Set(["dynamic", "text", "modulationCue", "tempoChange"])
-
-  // Stack index/size for co-located annotations; stacks bottom-up (first in score.annotations closest to the notes).
+  // ── Point lane: slot-equality stacking, untouched except alignment now folds into the key ──
   const stackIndexMap = new Map<string, number>()
   const groupSizeMap = new Map<string, number>()
   {
     const groupCount = new Map<string, number>()
     for (const a of score.annotations) {
-      if (!RENDERABLE.has(a.type)) continue
-      const key = `${a.partId ?? "__sys__"}:${a.measureIndex}:${a.noteId ?? ""}`
+      if (!RENDERABLE_POINT.has(a.type)) continue
+      const key = `${a.partId ?? "__sys__"}:${a.measureIndex}:${a.noteId ?? ""}:${annotationAlignment(a)}`
       const idx = groupCount.get(key) ?? 0
       stackIndexMap.set(a.id, idx)
       groupCount.set(key, idx + 1)
     }
-    // Propagate final group sizes back to every annotation in the group.
     for (const a of score.annotations) {
-      if (!RENDERABLE.has(a.type)) continue
-      const key = `${a.partId ?? "__sys__"}:${a.measureIndex}:${a.noteId ?? ""}`
+      if (!RENDERABLE_POINT.has(a.type)) continue
+      const key = `${a.partId ?? "__sys__"}:${a.measureIndex}:${a.noteId ?? ""}:${annotationAlignment(a)}`
       groupSizeMap.set(a.id, groupCount.get(key) ?? 1)
     }
   }
-  // Layout reserves band height with the same step (computeAnnotationBandMetrics).
   const STACK_STEP = fontSize + ANNOTATION_STACK_STEP_EXTRA
 
-  // Row-wide max depth per (rowIndex, partId/system): a single annotation must still anchor to the
-  // bottom of the full band, so stacking needs the row-wide max depth, not just the local group size.
-  const rowPartMaxDepthMap = new Map<string, number>()
+  // Row-wide point-lane max depth per (rowIndex, partId/system) — one annotation still anchors
+  // to the point lane's bottom, not top, so stacking needs the row-wide max.
+  const rowPartPointDepthMap = new Map<string, number>()
   for (const a of score.annotations) {
-    if (!RENDERABLE.has(a.type) || a.partId === null) continue
+    if (!RENDERABLE_POINT.has(a.type) || a.partId === null) continue
     const anchor = resolveAnchor(a)
     if (!anchor) continue
     const localDepth = groupSizeMap.get(a.id) ?? 1
     const rowKey = `${anchor.row.rowIndex}:${a.partId}`
-    rowPartMaxDepthMap.set(rowKey, Math.max(rowPartMaxDepthMap.get(rowKey) ?? 0, localDepth))
+    rowPartPointDepthMap.set(rowKey, Math.max(rowPartPointDepthMap.get(rowKey) ?? 0, localDepth))
   }
-  const rowSysMaxDepthMap = new Map<number, number>()
+  const rowSysPointDepthMap = new Map<number, number>()
   for (const a of score.annotations) {
-    if (!RENDERABLE.has(a.type) || a.partId !== null) continue
+    if (!RENDERABLE_POINT.has(a.type) || a.partId !== null) continue
     const anchor = resolveAnchor(a)
     if (!anchor) continue
     const localDepth = groupSizeMap.get(a.id) ?? 1
-    rowSysMaxDepthMap.set(anchor.row.rowIndex, Math.max(rowSysMaxDepthMap.get(anchor.row.rowIndex) ?? 0, localDepth))
+    rowSysPointDepthMap.set(anchor.row.rowIndex, Math.max(rowSysPointDepthMap.get(anchor.row.rowIndex) ?? 0, localDepth))
   }
 
-  // ── Annotation glyphs (+ selection highlight) ──
+  // ── Span lane: interval-overlap packing, one pass per row. Mirrors layout.ts's Phase-1
+  // reservation exactly, so the two passes always agree on overlap/depth.
+  const spanLevelByRowAndId = new Map<string, number>()      // `${rowIndex}:${annotationId}` -> level
+  const spanRowDepthMap = new Map<string, number>()          // `${rowIndex}:${partKey}` -> depth
+  for (const row of flattenRows(plan)) {
+    const byGroup = new Map<string, SpanInterval[]>()
+    for (const a of score.annotations) {
+      if (a.endNoteId === null || a.noteId === null) continue
+      const startHit = noteMap.get(a.noteId)
+      const endHit = noteMap.get(a.endNoteId)
+      if (!startHit || !endHit) continue
+      if (startHit.row.rowIndex > row.rowIndex || endHit.row.rowIndex < row.rowIndex) continue
+      const startOrder = noteOrderKey(startHit.nl.measureIndex, startHit.nl.tickOffset)
+      const endOrder = noteOrderKey(endHit.nl.measureIndex, endHit.nl.tickOffset)
+      const localStart = startHit.row.rowIndex < row.rowIndex ? Number.NEGATIVE_INFINITY : startOrder
+      const localEnd = endHit.row.rowIndex > row.rowIndex ? Number.POSITIVE_INFINITY : endOrder
+      const key = `${row.rowIndex}:${a.partId ?? "__sys__"}`
+      if (!byGroup.has(key)) byGroup.set(key, [])
+      byGroup.get(key)!.push({ id: a.id, start: localStart, end: localEnd })
+    }
+    for (const [key, intervals] of byGroup) {
+      const levels = packSpanLevels(intervals)
+      let maxLevel = 0
+      for (const [id, lvl] of levels) {
+        spanLevelByRowAndId.set(`${row.rowIndex}:${id}`, lvl)
+        maxLevel = Math.max(maxLevel, lvl)
+      }
+      spanRowDepthMap.set(key, maxLevel + 1)
+    }
+  }
+
+  function totalDepthFor(partId: string | null, rowIndex: number): number {
+    const partKey = partId ?? "__sys__"
+    const pointDepth = partId === null ? (rowSysPointDepthMap.get(rowIndex) ?? 0) : (rowPartPointDepthMap.get(`${rowIndex}:${partId}`) ?? 0)
+    const spanDepth = spanRowDepthMap.get(`${rowIndex}:${partKey}`) ?? 0
+    return pointDepth + spanDepth
+  }
+  function pointDepthFor(partId: string | null, rowIndex: number): number {
+    return partId === null ? (rowSysPointDepthMap.get(rowIndex) ?? 0) : (rowPartPointDepthMap.get(`${rowIndex}:${partId}`) ?? 0)
+  }
+
+  // ── Point annotation glyphs (+ selection highlight) ──
   for (const a of score.annotations) {
-    if (!RENDERABLE.has(a.type)) continue
+    if (!RENDERABLE_POINT.has(a.type)) continue
     const anchor = resolveAnchor(a)
     if (!anchor) continue
-    const baseline = bandBaseline(a, anchor.row)
+    const baseline = bandBaseline(a.partId, anchor.row)
     if (baseline === null) continue
     const pageElements = elements[anchor.row.pageIndex]
 
     const stackIdx = stackIndexMap.get(a.id) ?? 0
-    const groupSize = groupSizeMap.get(a.id) ?? 1
-    // Bottom-up within the full row band: use the row-wide max depth so that a single
-    // annotation (groupSize=1) still anchors to the bottom slot of the band, not the top.
-    const rowMaxDepth = a.partId !== null
-      ? (rowPartMaxDepthMap.get(`${anchor.row.rowIndex}:${a.partId}`) ?? groupSize)
-      : (rowSysMaxDepthMap.get(anchor.row.rowIndex) ?? groupSize)
-    const stackedBaseline = baseline + (rowMaxDepth - 1 - stackIdx) * STACK_STEP
-
+    const totalDepth = totalDepthFor(a.partId, anchor.row.rowIndex) || (groupSizeMap.get(a.id) ?? 1)
+    const stackedBaseline = baseline + (totalDepth - 1 - stackIdx) * STACK_STEP
+    
     const text = displayText(a)
-    const bold = a.type === "dynamic"
-    const italic = a.type === "dynamic" ? true : a.italic
+    const isNavigation = a.type === "navigation"
+    const fontSizeMultiplier = NAVIGATION_SIGN_GLYPHS[a.value]?.fontSizeMultiplier ?? 1
+    const annotationFontSize = fontSize * fontSizeMultiplier
+    const bold = a.type === "dynamic" || isNavigation
+    const italic = isNavigation ? false : a.type === "dynamic" ? true : a.italic
+    const textAnchor = isNavigation ? "end" : "start"
+    const w = measureText(text, annotationFontSize, bold)
+    const boxX = isNavigation ? anchor.x - w : anchor.x
 
     if (inAnnotationMode && a.id === editorState.selectedAnnotationId) {
-      const w = measureText(text, fontSize, bold)
       pageElements.push(
         <rect
           key={`ann-sel-${a.id}`}
-          x={anchor.x - SELECTION_PAD}
-          y={stackedBaseline - fontSize + SELECTION_PAD / 2}
+          x={boxX - SELECTION_PAD}
+          y={stackedBaseline - annotationFontSize + SELECTION_PAD / 2}
           width={w + SELECTION_PAD * 2}
-          height={fontSize + SELECTION_PAD}
+          height={annotationFontSize + SELECTION_PAD}
           rx={2}
           ry={2}
           fill={SELECTION_FILL}
@@ -177,14 +250,13 @@ export function renderAnnotations(
     }
 
     // Bounding hit target behind the glyph ink so a near-miss click still resolves to this annotation.
-    const hitW = measureText(text, fontSize, bold)
     pageElements.push(
       <rect
         key={`annhit-${a.id}`}
-        x={anchor.x - SELECTION_PAD}
-        y={stackedBaseline - fontSize + SELECTION_PAD / 2}
-        width={hitW + SELECTION_PAD * 2}
-        height={fontSize + SELECTION_PAD}
+        x={boxX - SELECTION_PAD}
+        y={stackedBaseline - annotationFontSize + SELECTION_PAD / 2}
+        width={w + SELECTION_PAD * 2}
+        height={annotationFontSize + SELECTION_PAD}
         fill="transparent"
         data-hit={annotationHitValue(a.id)}
         style={{ cursor: "pointer" }}
@@ -196,10 +268,10 @@ export function renderAnnotations(
         key={`ann-${a.id}`}
         x={anchor.x}
         y={stackedBaseline}
-        textAnchor="start"
+        textAnchor={textAnchor}
         dominantBaseline="auto"
         fontFamily={SCORE_FONT}
-        fontSize={fontSize}
+        fontSize={annotationFontSize}
         fontWeight={bold ? "bold" : "normal"}
         fontStyle={italic ? "italic" : "normal"}
         fill={ANNOTATION_TEXT_FILL}
@@ -209,6 +281,71 @@ export function renderAnnotations(
         {text}
       </text>,
     )
+  }
+
+  // ── Span annotation wedges (hairpins) ──
+  for (const a of score.annotations) {
+    if (a.type !== "hairpin" || a.endNoteId === null || a.noteId === null) continue
+    const startHit = noteMap.get(a.noteId)
+    const endHit = noteMap.get(a.endNoteId)
+    if (!startHit || !endHit) continue
+    const selected = a.id === editorState.selectedAnnotationId
+
+    if (startHit.row.rowIndex === endHit.row.rowIndex) {
+      const row = startHit.row
+      const baseline = bandBaseline(a.partId, row)
+      if (baseline === null) continue
+      const level = spanLevelByRowAndId.get(`${row.rowIndex}:${a.id}`) ?? 0
+      const totalDepth = totalDepthFor(a.partId, row.rowIndex)
+      const combinedLevel = pointDepthFor(a.partId, row.rowIndex) + level
+      const stackedBaseline = baseline + (totalDepth - 1 - combinedLevel) * STACK_STEP
+      const { startX, endX } = leanOutward(startHit.nl.x, endHit.nl.x, ds.fontSize)
+      renderHairpinSegment(elements[row.pageIndex], a, startX, endX, 0, 1, stackedBaseline, selected)
+      continue
+    }
+
+    // Row-split: one segment per row crossed, mouth opening proportional to span consumed at
+    // each row boundary. Uses real quarter-note units (quarterPos), not noteOrderKey — that key's
+    // fixed per-measure multiplier is fine for ordering but wrong for interpolation.
+    const rows = flattenRows(plan)
+    function quarterPos(measureIndex: number, tickOffset: number): number {
+      const division = measureMap.get(measureIndex)?.ml.division ?? 1
+      return cumQuartersBeforeMeasure[measureIndex] + tickOffset / division
+    }
+    const startQ = quarterPos(startHit.nl.measureIndex, startHit.nl.tickOffset)
+    const endQ = quarterPos(endHit.nl.measureIndex, endHit.nl.tickOffset)
+    const totalSpanQ = endQ - startQ || 1
+
+    function fractionAtRowStart(rowIndex: number): number {
+      const row = rows.find((r) => r.rowIndex === rowIndex)
+      const firstMeasureIdx = row?.measures[0]?.measureIndex
+      if (firstMeasureIdx === undefined) return 0
+      const q = cumQuartersBeforeMeasure[firstMeasureIdx] ?? 0
+      return Math.max(0, Math.min(1, (q - startQ) / totalSpanQ))
+    }
+
+    for (let ri = startHit.row.rowIndex; ri <= endHit.row.rowIndex; ri++) {
+      const row = rows.find((r) => r.rowIndex === ri)
+      if (!row) continue
+      const baseline = bandBaseline(a.partId, row)
+      if (baseline === null) continue
+      const level = spanLevelByRowAndId.get(`${ri}:${a.id}`) ?? 0
+      const totalDepth = totalDepthFor(a.partId, ri)
+      const combinedLevel = pointDepthFor(a.partId, ri) + level
+      const stackedBaseline = baseline + (totalDepth - 1 - combinedLevel) * STACK_STEP
+
+      const isStartRow = ri === startHit.row.rowIndex
+      const isEndRow = ri === endHit.row.rowIndex
+      const lastMeasure = row.measures[row.measures.length - 1]
+      const rowRightEdge = lastMeasure ? lastMeasure.x + lastMeasure.width : row.contentX
+
+      const pStart = isStartRow ? 0 : fractionAtRowStart(ri)
+      const pEnd = isEndRow ? 1 : fractionAtRowStart(ri + 1)
+      const segStartX = isStartRow ? leanOutward(startHit.nl.x, endHit.nl.x, ds.fontSize).startX : row.contentX
+      const segEndX = isEndRow ? leanOutward(startHit.nl.x, endHit.nl.x, ds.fontSize).endX : rowRightEdge
+
+      renderHairpinSegment(elements[row.pageIndex], a, segStartX, segEndX, pStart, pEnd, stackedBaseline, selected)
+    }
   }
 
   // ── Transient annotation cursor (drawn on the fly; reserves no layout space) ──
@@ -312,4 +449,75 @@ export function renderAnnotations(
   }
 
   return elements
+}
+
+// Leans OUTWARD: start's left edge to end's right edge (inverse of slur's inward lean). Falls
+// back to raw centres if that would invert the span.
+function leanOutward(startX: number, endX: number, fontSize: number): { startX: number; endX: number } {
+  const lean = fontSize * HAIRPIN_LEAN_RATIO
+  const leanedStart = startX - lean
+  const leanedEnd = endX + lean
+  if (leanedStart >= leanedEnd) return { startX, endX }
+  return { startX: leanedStart, endX: leanedEnd }
+}
+
+// Half-mouth-height at fraction p (0 = span start, 1 = span end) of the total span consumed.
+// "cresc" opens left-to-right (closed at 0, fully open at 1); "dim" is the mirror.
+function hairpinHalfHeight(value: string, p: number): number {
+  const frac = value === "dim" ? 1 - p : p
+  return frac * HAIRPIN_MOUTH_HALF_HEIGHT
+}
+
+// Renders one row-segment of a hairpin wedge as two lines (upper/lower) plus a bounding hit rect.
+function renderHairpinSegment(
+  pageElements: React.ReactElement[],
+  a: Annotation,
+  segStartX: number,
+  segEndX: number,
+  pStart: number,
+  pEnd: number,
+  baseline: number,
+  selected: boolean,
+): void {
+  if (segEndX <= segStartX) return
+  const halfStart = hairpinHalfHeight(a.value, pStart)
+  const halfEnd = hairpinHalfHeight(a.value, pEnd)
+  const color = selected ? HAIRPIN_SELECTED_COLOR : HAIRPIN_STROKE_COLOR
+  const hitValue = annotationHitValue(a.id)
+  const key = `hairpin-${a.id}-${Math.round(segStartX)}`
+
+  pageElements.push(
+    <rect
+      key={`${key}-hit`}
+      x={segStartX}
+      y={baseline - HAIRPIN_MOUTH_HALF_HEIGHT}
+      width={segEndX - segStartX}
+      height={HAIRPIN_MOUTH_HALF_HEIGHT * 2}
+      fill="transparent"
+      data-hit={hitValue}
+      style={{ cursor: "pointer" }}
+    />,
+    <line
+      key={`${key}-upper`}
+      x1={segStartX}
+      y1={baseline - halfStart}
+      x2={segEndX}
+      y2={baseline - halfEnd}
+      stroke={color}
+      strokeWidth={HAIRPIN_STROKE_WIDTH}
+      data-hit={hitValue}
+      style={{ cursor: "pointer" }}
+    />,
+    <line
+      key={`${key}-lower`}
+      x1={segStartX}
+      y1={baseline + halfStart}
+      x2={segEndX}
+      y2={baseline + halfEnd}
+      stroke={color}
+      strokeWidth={HAIRPIN_STROKE_WIDTH}
+      data-hit={hitValue}
+      style={{ cursor: "pointer" }}
+    />,
+  )
 }

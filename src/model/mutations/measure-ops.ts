@@ -60,7 +60,7 @@ export function insertMeasureAfterCursor(score: Score, cursor: CursorPosition): 
 function shiftMeasureIndicesForDelete(
   score: Score,
   deletedIndex: number,
-): { lineBreaks: number[]; pageBreaks: number[]; annotations: Annotation[] } {
+): { lineBreaks: number[]; pageBreaks: number[] } {
   return {
     lineBreaks: score.lineBreaks
       .filter((i) => i !== deletedIndex)
@@ -68,10 +68,42 @@ function shiftMeasureIndicesForDelete(
     pageBreaks: score.pageBreaks
       .filter((i) => i !== deletedIndex)
       .map((i) => (i > deletedIndex ? i - 1 : i)),
-    annotations: score.annotations
-      .filter((a) => a.measureIndex !== deletedIndex)
-      .map((a) => (a.measureIndex > deletedIndex ? { ...a, measureIndex: a.measureIndex - 1 } : a)),
   }
+}
+
+// Point annotations detach on note delete, same as slurs/lyrics. Span annotations (non-null
+// endNoteId) clamp instead: a deleted endpoint moves to the nearest surviving note in the span,
+// removed only once the whole span is gone.
+function shiftAnnotationsForDelete(score: Score, deletedIndex: number, deletedIdSet: Set<string>): Annotation[] {
+  const clamped = score.annotations
+    .map((a): Annotation | null => {
+      if (a.endNoteId === null) {
+        if (a.measureIndex === deletedIndex) return null
+        if (a.noteId !== null && deletedIdSet.has(a.noteId)) return null
+        return a
+      }
+
+      const ownerPart = score.parts.find((p) => p.measures.some((m) => m.notes.some((n) => n.id === a.noteId)))
+      const allIds = ownerPart?.measures.flatMap((m) => m.notes.map((n) => n.id)) ?? []
+      const startIdx = a.noteId !== null ? allIds.indexOf(a.noteId) : -1
+      const endIdx = allIds.indexOf(a.endNoteId)
+      if (!ownerPart || startIdx < 0 || endIdx < 0) {
+        return a.measureIndex === deletedIndex ? null : a
+      }
+
+      const span = allIds.slice(startIdx, endIdx + 1)
+      const survivors = span.filter((id) => !deletedIdSet.has(id))
+      if (survivors.length === 0) return null
+
+      const newNoteId = survivors[0]
+      const newEndNoteId = survivors[survivors.length - 1]
+      const newMeasureIndex =
+        ownerPart.measures.find((m) => m.notes.some((n) => n.id === newNoteId))?.index ?? a.measureIndex
+      return { ...a, noteId: newNoteId, endNoteId: newEndNoteId, measureIndex: newMeasureIndex }
+    })
+    .filter((a): a is Annotation => a !== null)
+
+  return clamped.map((a) => (a.measureIndex > deletedIndex ? { ...a, measureIndex: a.measureIndex - 1 } : a))
 }
 
 export function deleteMeasureAtCursor(score: Score, cursor: CursorPosition): MutationResult {
@@ -123,7 +155,7 @@ export function deleteMeasureAtCursor(score: Score, cursor: CursorPosition): Mut
       }),
     })),
     slurs: score.slurs.filter((s) => !deletedIdSet.has(s.startNoteId) && !deletedIdSet.has(s.endNoteId)),
-    annotations: shifted.annotations.filter((a) => a.noteId === null || !deletedIdSet.has(a.noteId)),
+    annotations: shiftAnnotationsForDelete(score, measureIndex, deletedIdSet),
     lineBreaks: shifted.lineBreaks,
     pageBreaks: shifted.pageBreaks,
   }
@@ -221,7 +253,15 @@ export function duplicateMeasure(score: Score, measureIndex: number): MutationRe
       if (!remapped) continue
       noteId = remapped
     }
-    newAnnotations.push({ ...a, id: makeId(), measureIndex: insertAt, noteId })
+    // Span's end must also fall inside the duplicated measure — else drop it, don't dangle.
+    let endNoteId: string | null = null
+    if (a.endNoteId !== null) {
+      const idMap = a.partId ? idMapByPart.get(a.partId) : undefined
+      const remapped = idMap?.[a.endNoteId]
+      if (!remapped) continue
+      endNoteId = remapped
+    }
+    newAnnotations.push({ ...a, id: makeId(), measureIndex: insertAt, noteId, endNoteId })
   }
 
   const shifted = shiftMeasureIndicesForInsert(score, insertAt)

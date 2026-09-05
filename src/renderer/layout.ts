@@ -113,12 +113,14 @@ interface RowGroup {
 }
 
 interface AnnotationBandMetrics {
-  partDepths: Record<string, number>  // partId → max annotation stack depth in this row
-  sysMaxDepth: number                 // max stack depth for system-band (partId:null) annotations
+  partDepths: Record<string, number>  // partId → max COMBINED (point+span) annotation stack depth in this row
+  sysMaxDepth: number                 // max combined stack depth for system-band (partId:null) annotations
   sysAnnotationBandH: number          // total height of the system annotation band (0 if none)
   bandH: number                       // base single-slot band height (annFontSize + bottom gap)
   ascent: number                      // baseline offset from band top (= annFontSize)
   stackStepH: number                  // height reserved per additional stacked annotation
+  partPointDepths: Record<string, number>  // partId → point-lane-only depth (span lane sits above it)
+  sysPointMaxDepth: number                  // system-band point-lane-only depth
 }
 
 interface PartHeightBudgets {
@@ -137,6 +139,39 @@ interface RowPositions {
   barNumberBoxBottom: number
   systemAnnotationTop: number | null
   rowContentBottom: number
+}
+
+// ── Span-annotation interval ordering & packing ─────────────────────────────
+// Shared by layout (reserves band height, pre-pixel-geometry) and the annotation renderer (reuses
+// the same ordering from NoteLayout), so the two passes always agree on overlap.
+
+// Big enough that no measure's tick range collides with the next measure's.
+export const ORDER_MEASURE_MULT = 1_000_000
+
+export function noteOrderKey(measureIndex: number, tickOffset: number): number {
+  return measureIndex * ORDER_MEASURE_MULT + tickOffset
+}
+
+export interface SpanInterval {
+  id: string
+  start: number   // -Infinity when the span starts before the row/range being packed
+  end: number     // +Infinity when the span continues past the row/range being packed
+}
+
+// Sorts by start, assigns each span the lowest free level (touching endpoints count as
+// overlapping), reusing a freed lower level rather than drifting upward.
+export function packSpanLevels(spans: SpanInterval[]): Map<string, number> {
+  const indexed = spans.map((s, i) => ({ ...s, i }))
+  indexed.sort((a, b) => a.start - b.start || a.i - b.i)
+  const levelEnds: number[] = []
+  const result = new Map<string, number>()
+  for (const s of indexed) {
+    let level = 0
+    while (level < levelEnds.length && s.start <= levelEnds[level]) level++
+    levelEnds[level] = s.end
+    result.set(s.id, level)
+  }
+  return result
 }
 
 // ── Numeral geometry helpers ─────────────────────────────────────────────────
@@ -234,9 +269,9 @@ function estimateRunningHeadHeight(score: Score): number {
 // ── Note vertical geometry ────────────────────────────────────────────────────
 
 const NOTE_TOP_CLEARANCE = 4      // px gap between numeral cap and the note's visual top boundary
-const NOTE_BOTTOM_CLEARANCE = 4   // px gap below numeral baseline for descenders and layout comfort
-const OCTAVE_DOT_STEP = 5         // px per additional octave level (stacked dot spacing)
-const OCTAVE_BELOW_EXTRA = 4      // px extra clearance for the sub-baseline octave dot zone
+export const NOTE_BOTTOM_CLEARANCE = 4   // px gap below numeral baseline for descenders and layout comfort
+export const OCTAVE_DOT_STEP = 5         // px per additional octave level (stacked dot spacing)
+export const OCTAVE_BELOW_EXTRA = 4      // px extra clearance for the sub-baseline octave dot zone
 const MIN_SLOT_WIDTH = 4          // px — tick slots are never narrower than this
 const TUPLET_HEIGHT_ABOVE_OVERLINES = 8   // px — tuplet bracket budget when overlines are present
 const TUPLET_HEIGHT_NO_OVERLINES = 12     // px — tuplet bracket budget when no overlines
@@ -244,7 +279,7 @@ const ARTICULATION_ABOVE_GAP = 2   // px — layout gap above overlines before f
 const ARTICULATION_STEP_H = 8      // px — layout height reserved per articulation symbol
 export const ANNOTATION_FONT_SCALE = 0.85   // annotation text size relative to score fontSize (shared with renderer)
 export const ANNOTATION_STACK_STEP_EXTRA = 2  // px added to annotation font size per stacked slot (shared with annotation-renderer)
-const ANNOTATION_BAND_BOTTOM_GAP = 6        // px gap below annotation text before the next content
+export const ANNOTATION_BAND_BOTTOM_GAP = 6 // px gap below annotation text before the next content (shared with layout.test.ts)
 const PART_ANNOTATION_TOP_GAP = 4           // px gap between bar-number box bottom and the first part's annotation band top
 export const KEY_CHANGE_FONT_SCALE = 0.75   // key/meter-change label text size relative to score fontSize (shared with header-renderer)
 const LABEL_BAND_BOTTOM_GAP = 4             // px gap below a key/meter-change label before note content
@@ -515,50 +550,115 @@ function packMeasuresIntoRows(
 
 // ── Phase 3a: annotation band metrics ───────────────────────────────────────
 
+// Folds into the point-annotation stacking key so a right-aligned mark (navigation) and a
+// left-aligned one at the same measure don't stack together; two right-aligned marks still do.
+export function annotationAlignment(a: Annotation): "left" | "right" {
+  return a.type === "navigation" ? "right" : "left"
+}
+
+// Spans get their own lane, packed by interval overlap (not slot equality) — two spans starting
+// at different slots can still overlap. Returns per-part/system max overlap depth for this row.
+function computeSpanDepths(
+  annotations: Annotation[],
+  noteOrderMap: Map<string, number>,
+  rowMinMeasure: number,
+  rowMaxMeasure: number,
+): { partSpanDepths: Record<string, number>; sysSpanMaxDepth: number } {
+  const rowStart = noteOrderKey(rowMinMeasure, 0)
+  const rowEnd = noteOrderKey(rowMaxMeasure, ORDER_MEASURE_MULT - 1)
+
+  const byGroup = new Map<string, SpanInterval[]>()
+  for (const a of annotations) {
+    if (a.endNoteId === null || a.noteId === null) continue
+    const startOrder = noteOrderMap.get(a.noteId)
+    const endOrder = noteOrderMap.get(a.endNoteId)
+    if (startOrder === undefined || endOrder === undefined) continue
+    if (endOrder < rowStart || startOrder > rowEnd) continue  // doesn't pass through this row
+    const localStart = startOrder < rowStart ? Number.NEGATIVE_INFINITY : startOrder
+    const localEnd = endOrder > rowEnd ? Number.POSITIVE_INFINITY : endOrder
+    const key = a.partId ?? "__sys__"
+    if (!byGroup.has(key)) byGroup.set(key, [])
+    byGroup.get(key)!.push({ id: a.id, start: localStart, end: localEnd })
+  }
+
+  const partSpanDepths: Record<string, number> = {}
+  let sysSpanMaxDepth = 0
+  for (const [key, intervals] of byGroup) {
+    const levels = packSpanLevels(intervals)
+    const depth = Math.max(...levels.values()) + 1
+    if (key === "__sys__") sysSpanMaxDepth = depth
+    else partSpanDepths[key] = depth
+  }
+  return { partSpanDepths, sysSpanMaxDepth }
+}
+
 function computeAnnotationBandMetrics(
   annotations: Annotation[],
   groupMeasureIdxs: Set<number>,
   fontSize: number,
+  noteOrderMap: Map<string, number>,
+  rowMinMeasure: number,
+  rowMaxMeasure: number,
 ): AnnotationBandMetrics {
   const annFontSize = fontSize * ANNOTATION_FONT_SCALE
   const bandH = annFontSize + ANNOTATION_BAND_BOTTOM_GAP
   const ascent = annFontSize
   const stackStepH = annFontSize + ANNOTATION_STACK_STEP_EXTRA
 
-  // Per-part max stack depth
-  const partDepths: Record<string, number> = {}
+  // Per-part max stack depth for point (non-span) annotations — slot-equality stacking, untouched.
+  const partPointDepths: Record<string, number> = {}
   {
     const groupCount = new Map<string, number>()
     for (const a of annotations) {
+      if (a.endNoteId !== null) continue
       if (!groupMeasureIdxs.has(a.measureIndex) || a.partId === null) continue
-      const key = `${a.partId}:${a.measureIndex}:${a.noteId ?? ""}`
+      const key = `${a.partId}:${a.measureIndex}:${a.noteId ?? ""}:${annotationAlignment(a)}`
       groupCount.set(key, (groupCount.get(key) ?? 0) + 1)
     }
     for (const [key, count] of groupCount) {
       const pid = key.slice(0, key.indexOf(":"))
-      partDepths[pid] = Math.max(partDepths[pid] ?? 0, count)
+      partPointDepths[pid] = Math.max(partPointDepths[pid] ?? 0, count)
     }
   }
 
-  // System-band (partId:null) max stack depth
-  let sysMaxDepth = 0
+  // System-band (partId:null) max stack depth, point annotations only.
+  let sysPointMaxDepth = 0
   {
     const groupCount = new Map<string, number>()
     for (const a of annotations) {
+      if (a.endNoteId !== null) continue
       if (!groupMeasureIdxs.has(a.measureIndex) || a.partId !== null) continue
-      const key = `${a.measureIndex}:${a.noteId ?? ""}`
+      const key = `${a.measureIndex}:${a.noteId ?? ""}:${annotationAlignment(a)}`
       groupCount.set(key, (groupCount.get(key) ?? 0) + 1)
     }
     for (const [, count] of groupCount) {
-      sysMaxDepth = Math.max(sysMaxDepth, count)
+      sysPointMaxDepth = Math.max(sysPointMaxDepth, count)
     }
   }
+
+  const { partSpanDepths, sysSpanMaxDepth } = computeSpanDepths(annotations, noteOrderMap, rowMinMeasure, rowMaxMeasure)
+
+  // Combined (point + span) depth per part/system — the layout-facing height reservation.
+  const partDepths: Record<string, number> = { ...partPointDepths }
+  for (const [pid, depth] of Object.entries(partSpanDepths)) {
+    partDepths[pid] = (partPointDepths[pid] ?? 0) + depth
+  }
+  const sysMaxDepth = sysPointMaxDepth + sysSpanMaxDepth
 
   const sysAnnotationBandH = sysMaxDepth === 0
     ? 0
     : bandH + (sysMaxDepth - 1) * stackStepH
 
-  return { partDepths, sysMaxDepth, sysAnnotationBandH, bandH, ascent, stackStepH }
+  return {
+    partDepths,
+    sysMaxDepth,
+    sysAnnotationBandH,
+    bandH,
+    ascent,
+    stackStepH,
+    partPointDepths,
+    sysPointMaxDepth,
+  }
 }
 
 // ── Phase 3a2: key/meter-change label band height ───────────────────────────
@@ -626,10 +726,13 @@ function computePartHeightBudgets(
       firstPartNaturalAbove = aboveH
       const barNumBoxBottom = fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA + BAR_NUMBER_BOX_TOP_MARGIN
       const firstPartBandH = resolvePartAnnotationBandH(partDepths, part.id, bandH, stackStepH)
+      // No first-part annotation band + a system band present: add one more
+      // ANNOTATION_BAND_BOTTOM_GAP, else the system band sits too close to the notes below.
+      const noFirstPartBandExtraGap = firstPartBandH === 0 && sysAnnotationBandH > 0 ? ANNOTATION_BAND_BOTTOM_GAP : 0
       const minAboveForBox = firstPartBandH > 0
         // System band sits below box; part band sits below system band
         ? barNumBoxBottom + labelBandH + sysAnnotationBandH + PART_ANNOTATION_TOP_GAP + firstPartNaturalAbove
-        : barNumBoxBottom + labelBandH + sysAnnotationBandH + numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
+        : barNumBoxBottom + labelBandH + sysAnnotationBandH + noFirstPartBandExtraGap + numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
       aboveH = Math.max(aboveH, minAboveForBox)
     }
     maxAbove[part.id] = aboveH
@@ -837,6 +940,14 @@ export function computeLayout(
   const invalidMeasures = computeInvalidMeasures(score, visibleParts, prelimMeasures)
   const rowGroups = packMeasuresIntoRows(prelimMeasures, score.lineBreaks, score.pageBreaks, score.measuresPerRow, maxRowWidth)
 
+  // Whole-score noteId → order key, needed before Phase 4's pixel geometry exists.
+  const noteOrderMap = new Map<string, number>()
+  for (const pm of prelimMeasures) {
+    for (const [noteId, info] of pm.noteTickMap) {
+      noteOrderMap.set(noteId, noteOrderKey(pm.measureIndex, info.tickOffset))
+    }
+  }
+
   // p===0 is guarded explicitly: 0 * Infinity is NaN in JS, not 0.
   function pageContentTop(p: number): number {
     return (p === 0 ? 0 : p * pageHeightPx) + marginsPx.top + (p === 0 ? headerH : runningHeadH)
@@ -855,8 +966,18 @@ export function computeLayout(
     const contentX = marginsPx.left + labelColWidth
     const groupMeasureIdxs = new Set(group.measures.map((pm) => pm.measureIndex))
     const groupFirstMeasureIndex = group.measures[0]?.measureIndex
+    const lastPm = group.measures[group.measures.length - 1]
+    const rowMinMeasure = groupFirstMeasureIndex ?? 0
+    const rowMaxMeasure = lastPm ? lastPm.measureIndex + (lastPm.isCollapsedBlock ? (lastPm.collapsedCount ?? 1) - 1 : 0) : rowMinMeasure
 
-    const annMetrics = computeAnnotationBandMetrics(score.annotations, groupMeasureIdxs, displaySettings.fontSize)
+    const annMetrics = computeAnnotationBandMetrics(
+      score.annotations,
+      groupMeasureIdxs,
+      displaySettings.fontSize,
+      noteOrderMap,
+      rowMinMeasure,
+      rowMaxMeasure,
+    )
     const labelBandH = computeLabelBandH(score, group, displaySettings.fontSize)
     const heights = computePartHeightBudgets(group, visibleParts, partOrder, annMetrics, labelBandH, displaySettings)
 
