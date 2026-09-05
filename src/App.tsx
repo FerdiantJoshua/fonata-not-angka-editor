@@ -16,7 +16,7 @@ import {
 import { useEditorStore, useTemporalStore } from "@/src/store/useEditorStore"
 import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
 import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration } from "@/src/model"
-import { nameToKeySignature, PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "@/src/model"
+import { nameToKeySignature, PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK, DEFAULT_DISPLAY_SETTINGS } from "@/src/model"
 import { createMeasure, makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode } from "@/src/model/accessors"
 import {
   toggleSlurOnSelection, setSlurDirection, removeSlurById, resolveNoteSequence, addVerse, removeVerse, moveVerse,
@@ -826,11 +826,24 @@ export default function NotAngkaEditor() {
     setScore({
       ...score,
       title: settings.title,
+      subtitle: settings.subtitle,
       composer: settings.composer,
+      composerLabel: "",
+      lyricist: settings.lyricist,
+      arranger: settings.arranger,
+      footerText: settings.footerText,
       keySignature: nameToKeySignature(settings.key),
+      tonicMode: "do",
       timeSignature: { numerator, denominator },
       tempo: { ...score.tempo, bpm: settings.tempoBpm },
       parts,
+      measuresPerRow: settings.measuresPerRow,
+      lineBreaks: [],
+      pageBreaks: [],
+      slurs: [],
+      annotations: [],
+      displaySettings: DEFAULT_DISPLAY_SETTINGS,
+      createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     })
     setEditorState({ activePart: parts[0]?.id ?? null, cursorPosition: null, selection: null, mode: "select" })

@@ -60,6 +60,9 @@ export const PART_COLOR_MAP: Record<string, string> = {
 
 export const PART_COLOR_FALLBACK = "var(--primary)"
 
+export const MAX_MEASURES_PER_ROW = 8
+export const MAX_TEMPO = 300
+
 // Octave clamps. MAX_OCTAVE bounds a note's stored octave (dots above/below the
 // numeral); MAX_OCTAVE_SHIFT bounds the entry-state active octave shift (toolbar).
 export const MAX_OCTAVE = 4

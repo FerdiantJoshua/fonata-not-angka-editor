@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { MAX_MEASURES_PER_ROW, MAX_TEMPO } from "@/src/model/constants"
 
 interface NewScoreDialogProps {
   open: boolean
@@ -28,11 +29,18 @@ interface NewScoreDialogProps {
 
 export interface NewScoreSettings {
   title: string
+  subtitle: string
   composer: string
   key: string
+  composerLabel: string
+  lyricist: string
+  arranger: string
+  footerText: string
+  tonicMode: string
   timeSignature: string
   tempoBpm: number
   voiceCount: number
+  measuresPerRow: number
 }
 
 const keys = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
@@ -44,23 +52,37 @@ export function NewScoreDialog({
   onCreateScore,
 }: NewScoreDialogProps) {
   const [settings, setSettings] = useState<NewScoreSettings>({
-    title: "",
+    title: "Untitled Score",
+    subtitle: "",
     composer: "",
+    composerLabel: "",
+    lyricist: "",
+    arranger: "",
+    footerText: "",
     key: "C",
+    tonicMode: "do",
     timeSignature: "4/4",
     tempoBpm: 120,
     voiceCount: 4,
+    measuresPerRow: 4,
   })
 
   const handleCreate = () => {
     onCreateScore(settings)
     setSettings({
-      title: "",
+      title: "Untitled Score",
+      subtitle: "",
       composer: "",
+      composerLabel: "",
+      lyricist: "",
+      arranger: "",
+      footerText: "",
       key: "C",
+      tonicMode: "do",
       timeSignature: "4/4",
       tempoBpm: 120,
       voiceCount: 4,
+      measuresPerRow: 4,
     })
   }
 
@@ -85,16 +107,53 @@ export function NewScoreDialog({
               placeholder="Enter score title"
             />
           </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="composer">Composer / Arranger</Label>
-            <Input
-              id="composer"
-              value={settings.composer}
-              onChange={(e) =>
-                setSettings({ ...settings, composer: e.target.value })
-              }
-              placeholder="Optional"
-            />
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="subtitle">Subtitle</Label>
+              <Input
+                id="subtitle"
+                value={settings.subtitle}
+                onChange={(e) =>
+                  setSettings({ ...settings, subtitle: e.target.value })
+                }
+                placeholder="Optional"
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="composer">Composer</Label>
+              <Input
+                id="composer"
+                value={settings.composer}
+                onChange={(e) =>
+                  setSettings({ ...settings, composer: e.target.value })
+                }
+                placeholder="Optional"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="lyricist">Lyricist</Label>
+              <Input
+                id="lyricist"
+                value={settings.lyricist}
+                onChange={(e) =>
+                  setSettings({ ...settings, lyricist: e.target.value })
+                }
+                placeholder="Optional"
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="arranger">Arranger</Label>
+              <Input
+                id="arranger"
+                value={settings.arranger}
+                onChange={(e) =>
+                  setSettings({ ...settings, arranger: e.target.value })
+                }
+                placeholder="Optional"
+              />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
@@ -152,7 +211,7 @@ export function NewScoreDialog({
                   })
                 }
                 min={20}
-                max={300}
+                max={MAX_TEMPO}
               />
             </div>
             <div className="flex flex-col gap-2">
@@ -180,6 +239,24 @@ export function NewScoreDialog({
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="measuresPerRow">Measures per Row</Label>
+              <Input
+                id="measuresPerRow"
+                type="number"
+                value={settings.measuresPerRow}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    measuresPerRow: parseInt(e.target.value) || 4,
+                  })
+                }
+                min={1}
+                max={MAX_MEASURES_PER_ROW}
+              />
             </div>
           </div>
         </div>
