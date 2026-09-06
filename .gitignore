@@ -21,3 +21,6 @@ tsconfig.tsbuildinfo
 
 # Claude settings
 .claude/
+
+# Old Sample files
+sample/before_v2
