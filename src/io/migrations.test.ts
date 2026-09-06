@@ -58,23 +58,28 @@ function makeLegacyRawScore(partsMeasures: ReturnType<typeof makeLegacy1_4Measur
 
 describe("resolveMigrationChain", () => {
   it("refuses a version newer than CURRENT_VERSION", () => {
-    const result = resolveMigrationChain("2.1")
+    const result = resolveMigrationChain("3.1")
     expect(result).toEqual({ ok: false, reason: "newer-version" })
   })
 
   it("resolves the current version to an empty chain", () => {
-    const result = resolveMigrationChain("2.0")
+    const result = resolveMigrationChain("3.0")
     expect(result).toEqual({ ok: true, chain: [] })
   })
 
-  it("resolves a MAJOR-older version to the registered 1.4 -> 2.0 step, regardless of which 1.x MINOR it started at", () => {
+  it("resolves a MAJOR-older version to the registered 2.0 -> 3.0 step, regardless of which 2.x MINOR it started at", () => {
+    const result = resolveMigrationChain("2.0")
+    expect(result).toEqual({ ok: true, chain: [migrations[1]] })
+  })
+
+  it("resolves a version two MAJORs back through both registered steps in order", () => {
     const result = resolveMigrationChain("1.0")
-    expect(result).toEqual({ ok: true, chain: [migrations[0]] })
+    expect(result).toEqual({ ok: true, chain: [migrations[0], migrations[1]] })
   })
 
   it("refuses a version with no resolvable path", () => {
     const result = resolveMigrationChain("0.5")
-    // 0.x has no registered migration step, so no path exists to 2.0.
+    // 0.x has no registered migration step, so no path exists to 3.0.
     expect(result.ok).toBe(false)
   })
 })
@@ -131,6 +136,48 @@ describe("1.4 -> 2.0 migration", () => {
     expect(migrated.parts[1].measures[1].notes.every((n) => n.type === "rest")).toBe(true)
     // No spurious divergence report — the padded index simply has no second value to disagree with.
     expect(issues).toEqual([])
+  })
+})
+
+describe("2.0 -> 3.0 migration", () => {
+  function makeLegacy2_0MeasureProperty(overrides: Record<string, unknown> = {}) {
+    return {
+      barlineEnd: "normal",
+      timeSignatureChange: null,
+      keyChange: null,
+      collapsed: false,
+      collapseGroupSize: null,
+      ...overrides,
+    }
+  }
+
+  it("coerces repeatOpen and repeatClose to normal, reporting one issue per measure, and infers no repeat mark", () => {
+    const raw = {
+      version: "2.0",
+      measureProperties: [
+        makeLegacy2_0MeasureProperty({ barlineEnd: "repeatOpen" }),
+        makeLegacy2_0MeasureProperty({ barlineEnd: "normal" }),
+        makeLegacy2_0MeasureProperty({ barlineEnd: "repeatClose" }),
+      ],
+    }
+    const { result, issues } = applyMigrationChain(raw, [migrations[1]])
+    const migrated = result as Score
+    expect(migrated.version).toBe("3.0")
+    expect(migrated.measureProperties[0].barlineEnd).toBe("normal")
+    expect(migrated.measureProperties[2].barlineEnd).toBe("normal")
+    expect(migrated.measureProperties[0].repeatStart).toBe(false)
+    expect(migrated.measureProperties[2].repeatEnd).toBe(false)
+    expect(issues).toHaveLength(2)
+    expect(issues[0]).toContain("measureProperties[0].barlineEnd")
+    expect(issues[0]).toContain("repeatOpen")
+    expect(issues[1]).toContain("measureProperties[2].barlineEnd")
+    expect(issues[1]).toContain("repeatClose")
+  })
+
+  it("defaults a missing voltas field to an empty array", () => {
+    const raw = { version: "2.0", measureProperties: [makeLegacy2_0MeasureProperty()] }
+    const { result } = applyMigrationChain(raw, [migrations[1]])
+    expect((result as Score).voltas).toEqual([])
   })
 })
 

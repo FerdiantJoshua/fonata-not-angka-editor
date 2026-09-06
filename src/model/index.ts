@@ -19,6 +19,7 @@ export type {
   Note,
   Slur,
   Annotation,
+  Volta,
   LyricLine,
   Syllable,
   ScoreDisplaySettings,

@@ -128,6 +128,68 @@ describe("computeLayout — system annotation band bottom clearance", () => {
   })
 })
 
+describe("computeLayout — volta band (Pass 1, v31)", () => {
+  it("a row with no volta has identical height to the same score with no voltas at all", () => {
+    const part = makePart("s", "S", 4)
+    const noVoltas = makeScore([part])
+    const withVoltaElsewhere = makeScore([part], { voltas: [] })
+
+    const rowA = computeLayout(noVoltas, 794).pages[0].rows[0]
+    const rowB = computeLayout(withVoltaElsewhere, 794).pages[0].rows[0]
+    expect(rowA.height).toBe(rowB.height)
+    expect(rowA.voltaBandTop).toBeNull()
+    expect(rowB.voltaBandTop).toBeNull()
+  })
+
+  it("a touched row is taller than the same row with no volta, and reserves a band above the annotation band", () => {
+    const part = makePart("s", "S", 4)
+    const firstNoteId = part.measures[0].notes[0].id
+    const bare = makeScore([part], {
+      annotations: [{ id: "a1", partId: null, measureIndex: 0, noteId: null, endNoteId: null, type: "text", value: "rit.", italic: false }],
+    })
+    const touched = makeScore([part], {
+      annotations: [{ id: "a1", partId: null, measureIndex: 0, noteId: null, endNoteId: null, type: "text", value: "rit.", italic: false }],
+      voltas: [{ id: "v1", startIndex: 0, endIndex: 1, text: "1." }],
+    })
+    void firstNoteId
+
+    const rowBare = computeLayout(bare, 794).pages[0].rows[0]
+    const rowTouched = computeLayout(touched, 794).pages[0].rows[0]
+
+    expect(rowTouched.height).toBeGreaterThan(rowBare.height)
+    expect(rowTouched.voltaBandTop).not.toBeNull()
+    expect(rowTouched.systemAnnotationTop).not.toBeNull()
+    expect(rowTouched.voltaBandTop!).toBeLessThan(rowTouched.systemAnnotationTop!)
+  })
+
+  it("sits below a key/meter-change label on the same row, rather than colliding with it", () => {
+    const part = makePart("s", "S", 2)
+    const score = makeScore([part], {
+      measureProperties: [
+        { ...makeScore([part]).measureProperties[0], keyChange: { key: "D", tonicMode: "do" } },
+        makeScore([part]).measureProperties[1],
+      ],
+      voltas: [{ id: "v1", startIndex: 0, endIndex: 1, text: "1." }],
+    })
+    const row = computeLayout(score, 794).pages[0].rows[0]
+    expect(row.voltaBandTop).not.toBeNull()
+    // labelBandH separates the two — the volta band must start no earlier than one label-band
+    // height below the bar-number box bottom.
+    expect(row.voltaBandTop!).toBeGreaterThan(row.barNumberBoxBottom)
+  })
+
+  it("does not reserve a band for a row the volta's range doesn't touch", () => {
+    const part = makePart("s", "S", 8)
+    const score = makeScore([part], {
+      lineBreaks: [4],
+      voltas: [{ id: "v1", startIndex: 0, endIndex: 1, text: "1." }],
+    })
+    const rows = computeLayout(score, 794).pages[0].rows
+    expect(rows[0].voltaBandTop).not.toBeNull()
+    expect(rows[1].voltaBandTop).toBeNull()
+  })
+})
+
 describe("computeLayout — showBarNumbers", () => {
   it("defaults to true and reserves the bar-number box width", () => {
     const score = makeScore([makePart("s", "Soprano", 2)])

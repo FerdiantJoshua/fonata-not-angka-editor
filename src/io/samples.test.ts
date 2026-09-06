@@ -5,22 +5,38 @@ import { parseNotangka } from "./notangka-file"
 
 const SAMPLE_DIR = resolve(__dirname, "../../sample")
 
-const AT_2_0 = [
+const AT_3_0 = [
   "Demo Score.notangka",
   "KJ 34 - Di Salib Yesus di Kalvari v2.notangka",
   "KJ 34 - Di Salib Yesus di Kalvari.notangka",
   "Lord, I Stretch My Hands to You.notangka",
   "Sample_002.notangka",
-  "test.notangka",
 ]
 
-describe("sample fixtures at 2.0 open directly", () => {
-  it.each(AT_2_0)("%s opens as a real .notangka envelope at the current version", (name) => {
+describe("sample fixtures at 3.0 open directly", () => {
+  it.each(AT_3_0)("%s opens as a real .notangka envelope at the current version", (name) => {
     const text = readFileSync(resolve(SAMPLE_DIR, name), "utf8")
     const result = parseNotangka(text)
     expect(result.kind).toBe("success")
     if (result.kind === "success") {
-      expect(result.score.version).toBe("2.0")
+      expect(result.score.version).toBe("3.0")
+    }
+  })
+})
+
+describe("test.notangka stays at v2.0 permanently", () => {
+  it("still opens, and exercises the 2.0 -> 3.0 migration's repeatOpen coercion on load", () => {
+    const text = readFileSync(resolve(SAMPLE_DIR, "test.notangka"), "utf8")
+    const raw = JSON.parse(text)
+    expect(raw.version).toBe("2.0")
+    expect(raw.score.measureProperties[0].barlineEnd).toBe("repeatOpen")
+
+    const result = parseNotangka(text)
+    expect(result.kind).toBe("soft-failure")
+    if (result.kind === "soft-failure") {
+      expect(result.score.version).toBe("3.0")
+      expect(result.score.measureProperties[0].barlineEnd).toBe("normal")
+      expect(result.issues.some((issue) => issue.includes("repeatOpen"))).toBe(true)
     }
   })
 })
@@ -48,16 +64,19 @@ describe("converted sample files", () => {
 })
 
 describe("Score_001.notangka stays at v1.4 permanently", () => {
-  it("still opens, and exercises the 1.4 -> 2.0 migration path on load", () => {
+  it("still opens, and exercises the full 1.4 -> 2.0 -> 3.0 migration chain on load", () => {
     const text = readFileSync(resolve(SAMPLE_DIR, "Score_001.notangka"), "utf8")
     const raw = JSON.parse(text)
     expect(raw.version).toBe("1.4")
 
+    // This fixture also carries the retired repeatOpen/repeatClose barlineEnd values, so
+    // the 2.0 -> 3.0 step's coercion reports issues here too, alongside the 1.4 -> 2.0 step.
     const result = parseNotangka(text)
-    expect(result.kind).toBe("success")
-    if (result.kind === "success") {
-      expect(result.score.version).toBe("2.0")
+    expect(result.kind).toBe("soft-failure")
+    if (result.kind === "soft-failure") {
+      expect(result.score.version).toBe("3.0")
       expect(result.score.measureProperties.length).toBe(result.score.parts[0].measures.length)
+      expect(result.issues.some((issue) => issue.includes("repeatOpen"))).toBe(true)
     }
   })
 })

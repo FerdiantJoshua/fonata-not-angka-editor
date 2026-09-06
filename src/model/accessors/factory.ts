@@ -28,5 +28,8 @@ export function createMeasureProperty(barlineEnd: BarlineType = "normal"): Measu
     keyChange: null,
     collapsed: false,
     collapseGroupSize: null,
+    repeatStart: false,
+    repeatEnd: false,
+    repetitionCount: null,
   }
 }

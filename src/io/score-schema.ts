@@ -7,7 +7,7 @@ const durationSchema = z.enum(["whole", "half", "quarter", "eighth", "sixteenth"
 const accidentalSchema = z.enum(["sharp", "flat", "natural"])
 const articulationMarkSchema = z.enum(["accent", "staccato", "fermata"])
 const annotationTypeSchema = z.enum(["dynamic", "text", "modulationCue", "tempoChange", "hairpin", "navigation"])
-const barlineTypeSchema = z.enum(["normal", "double", "final", "repeatOpen", "repeatClose"])
+const barlineTypeSchema = z.enum(["normal", "double", "final", "heavy", "double-heavy"])
 const tonicModeSchema = z.enum(["do", "la", "sol", "mi", "re", "fa", "ti"])
 const pageSizeSchema = z.enum(["A4", "Letter", "A3"])
 
@@ -49,6 +49,16 @@ const measurePropertySchema = z.object({
   keyChange: keyChangeSchema.nullable(),
   collapsed: z.boolean(),
   collapseGroupSize: z.number().nullable(),
+  repeatStart: z.boolean(),
+  repeatEnd: z.boolean(),
+  repetitionCount: z.number().int().positive().nullable(),
+})
+
+const voltaSchema = z.object({
+  id: z.string(),
+  startIndex: z.number(),
+  endIndex: z.number(),
+  text: z.string(),
 })
 
 const syllableSchema = z.object({
@@ -134,6 +144,7 @@ export const scoreSchema = z.object({
   pageBreaks: z.array(z.number()).default([]),
   slurs: z.array(slurSchema),
   annotations: z.array(annotationSchema),
+  voltas: z.array(voltaSchema),
   displaySettings: displaySettingsSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -150,6 +161,35 @@ export const scoreSchema = z.object({
       return
     }
   }
+
+  // Voltas can't overlap and can't be inverted — same reasoning as the length invariant
+  // above: a shape-only schema can't express a cross-field/cross-item rule like this.
+  score.voltas.forEach((volta, i) => {
+    if (volta.startIndex > volta.endIndex) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["voltas", i],
+        message: `volta "${volta.id}" has startIndex (${volta.startIndex}) after endIndex (${volta.endIndex})`,
+      })
+    }
+    if (volta.startIndex < 0 || volta.endIndex >= score.measureProperties.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["voltas", i],
+        message: `volta "${volta.id}" range [${volta.startIndex}, ${volta.endIndex}] is out of range for a score with ${score.measureProperties.length} measures`,
+      })
+    }
+    for (let j = i + 1; j < score.voltas.length; j++) {
+      const other = score.voltas[j]
+      if (volta.startIndex <= other.endIndex && other.startIndex <= volta.endIndex) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["voltas", i],
+          message: `volta "${volta.id}" overlaps volta "${other.id}"`,
+        })
+      }
+    }
+  })
 })
 
 // Drift guard: fails to type-check if scoreSchema stops matching Score. Won't catch

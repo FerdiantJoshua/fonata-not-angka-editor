@@ -1,4 +1,4 @@
-import type { Score, Measure, MeasureProperty, Slur, Annotation } from "../types"
+import type { Score, Measure, MeasureProperty, Slur, Annotation, Volta, BarlineType } from "../types"
 import { createMeasure, createMeasureProperty } from "../accessors/factory"
 import { makeId } from "../accessors/id"
 import { remapNoteIds } from "../accessors/note-factory"
@@ -9,17 +9,28 @@ import type { CursorPosition, EditorState } from "../../store/useEditorStore"
 
 // ── Measure-level operations: insert / delete / duplicate / line breaks / multi-rest collapse ──
 
+// A measure inserted at insertAt widens any volta range it lands inside, and shifts a range
+// that starts at or after it — identical to how lineBreaks/annotations shift above.
+function shiftVoltasForInsert(voltas: Volta[], insertAt: number): Volta[] {
+  return voltas.map((v) => {
+    if (insertAt <= v.startIndex) return { ...v, startIndex: v.startIndex + 1, endIndex: v.endIndex + 1 }
+    if (insertAt <= v.endIndex) return { ...v, endIndex: v.endIndex + 1 }
+    return v
+  })
+}
+
 // Shared by insertMeasureAfterCursor and duplicateMeasure so their bookkeeping never diverges.
 function shiftMeasureIndicesForInsert(
   score: Score,
   insertAt: number,
-): { lineBreaks: number[]; pageBreaks: number[]; annotations: Annotation[] } {
+): { lineBreaks: number[]; pageBreaks: number[]; annotations: Annotation[]; voltas: Volta[] } {
   return {
     lineBreaks: score.lineBreaks.map((i) => (i >= insertAt ? i + 1 : i)),
     pageBreaks: score.pageBreaks.map((i) => (i >= insertAt ? i + 1 : i)),
     annotations: score.annotations.map((a) =>
       a.measureIndex >= insertAt ? { ...a, measureIndex: a.measureIndex + 1 } : a
     ),
+    voltas: shiftVoltasForInsert(score.voltas, insertAt),
   }
 }
 
@@ -56,6 +67,7 @@ export function insertMeasureAfterCursor(score: Score, cursor: CursorPosition): 
       lineBreaks: shifted.lineBreaks,
       pageBreaks: shifted.pageBreaks,
       annotations: shifted.annotations,
+      voltas: shifted.voltas,
     },
     newCursor,
   }
@@ -63,11 +75,25 @@ export function insertMeasureAfterCursor(score: Score, cursor: CursorPosition): 
 
 // ── deleteMeasureAtCursor ────────────────────────────────────────────────────
 
+// Deleting a measure narrows a volta range that contained it, and drops a range that would
+// become empty as a result — mirroring shiftAnnotationsForDelete's clamp-then-drop shape.
+function shiftVoltasForDelete(voltas: Volta[], deletedIndex: number): Volta[] {
+  return voltas
+    .map((v): Volta | null => {
+      if (deletedIndex < v.startIndex) return { ...v, startIndex: v.startIndex - 1, endIndex: v.endIndex - 1 }
+      if (deletedIndex > v.endIndex) return v
+      // deletedIndex falls inside [startIndex, endIndex]
+      if (v.startIndex === v.endIndex) return null
+      return { ...v, endIndex: v.endIndex - 1 }
+    })
+    .filter((v): v is Volta => v !== null)
+}
+
 // Symmetric to shiftMeasureIndicesForInsert: entries past the deleted measure shift down; entries AT it are dropped.
 function shiftMeasureIndicesForDelete(
   score: Score,
   deletedIndex: number,
-): { lineBreaks: number[]; pageBreaks: number[] } {
+): { lineBreaks: number[]; pageBreaks: number[]; voltas: Volta[] } {
   return {
     lineBreaks: score.lineBreaks
       .filter((i) => i !== deletedIndex)
@@ -75,6 +101,7 @@ function shiftMeasureIndicesForDelete(
     pageBreaks: score.pageBreaks
       .filter((i) => i !== deletedIndex)
       .map((i) => (i > deletedIndex ? i - 1 : i)),
+    voltas: shiftVoltasForDelete(score.voltas, deletedIndex),
   }
 }
 
@@ -173,6 +200,7 @@ export function deleteMeasureAtCursor(score: Score, cursor: CursorPosition): Mut
     annotations: shiftAnnotationsForDelete(score, measureIndex, deletedIdSet),
     lineBreaks: shifted.lineBreaks,
     pageBreaks: shifted.pageBreaks,
+    voltas: shifted.voltas,
   }
 
   const newCursor: CursorPosition = { partId, measureIndex: newMeasureIdx, noteIndex: Math.max(0, noteIndex) }
@@ -290,6 +318,7 @@ export function duplicateMeasure(score: Score, measureIndex: number): MutationRe
       pageBreaks: shifted.pageBreaks,
       annotations: [...shifted.annotations, ...newAnnotations],
       slurs: [...score.slurs, ...newSlurs],
+      voltas: shifted.voltas,
     },
     newCursor,
   }
@@ -346,6 +375,16 @@ export function togglePageBreakAfterMeasure(score: Score, measureIndex: number):
   return togglePageBreak(score, stored)
 }
 
+// ── Barline End ───────────────────────────────────────────────
+export function setBarlineEnd(score: Score, measureIndex: number, value: BarlineType): { score: Score } {
+  const property = score.measureProperties[measureIndex]
+  if (!property) return { score }
+  const measureProperties = score.measureProperties.map((mp, i) =>
+    i === measureIndex ? { ...mp, barlineEnd: value } : mp
+  )
+  return { score: { ...score, measureProperties } }
+}
+
 // ── Multi-rest collapse/expand ───────────────────────────────────────────────
 // Measure-column scope: aligned barlines make per-part collapse geometrically impossible, so the
 // precondition and collapsed/collapseGroupSize flags always apply uniformly across every part.
@@ -391,6 +430,12 @@ export function collapseMeasures(
     if (!property) return { score, rejected: "invalid-range" }
     if (property.keyChange || property.timeSignatureChange) return { score, rejected: "structural-event-in-range" }
     if (i < endIndex && property.barlineEnd !== "normal") return { score, rejected: "structural-event-in-range" }
+    if (property.repeatStart || property.repeatEnd) return { score, rejected: "structural-event-in-range" }
+  }
+  for (const volta of score.voltas) {
+    if (volta.startIndex <= endIndex && startIndex <= volta.endIndex) {
+      return { score, rejected: "structural-event-in-range" }
+    }
   }
 
   for (const part of score.parts) {

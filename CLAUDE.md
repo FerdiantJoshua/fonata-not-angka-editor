@@ -50,26 +50,30 @@ src/model/                              data layer
     measure-ops.ts   insert/delete/duplicate measure, toggleLineBreak, collapse/expandMeasures
     tuplets.ts       toggleTupletOnSelection (apply/un-tuplet), locateTupletGroupRange
     new-score.ts     createNewScore — pure New Score builder, extracted from App.tsx for testability
+    repeats.ts       setRepeatStart/setRepeatEnd/setRepetitionCount — never touch barlineEnd
+    voltas.ts        volta CRUD, resolveVoltaAction/applyVoltaAction (shared by toolbar + Ctrl+Shift+B)
 
 src/io/                                 bytes ↔ Score pipeline, shared by file open and localStorage hydration
   notangka-file.ts   parseNotangka, serializeNotangka — envelope/bare-score/storage-dump shapes, two-tier failure model
   score-schema.ts    scoreSchema (zod) — validates untrusted input; length-invariant .superRefine (measureProperties.length === every part's measure count)
-  migrations.ts      resolveMigrationChain/applyMigrationChain (matched by MAJOR version) + the 1.4 → 2.0 migration (lifts Measure's five score-wide fields into Score.measureProperties)
+  migrations.ts      resolveMigrationChain/applyMigrationChain (matched by MAJOR version) + the 1.4 → 2.0 migration (lifts Measure's five score-wide fields into Score.measureProperties) + the 2.0 → 3.0 migration (coerces retired repeatOpen/repeatClose barlineEnd values, defaults voltas)
 
-src/renderer/                           8-pass pure SVG renderer, see CLAUDE.md §Rendering below
+src/renderer/                           11-pass pure SVG renderer, see CLAUDE.md §Rendering below
   layout.ts             Pass 1 — computeLayout, TickSlot/NoteLayout/LayoutPlan, computeInvalidMeasures
   note-renderer.tsx      Pass 2 — numerals, octave dots, accidentals, dots
   overline-renderer.tsx  Pass 3 — beam grouping, tuplet brackets
   articulation-renderer.tsx  Pass 4 — accent/staccato/fermata
-  barline-renderer.tsx   Pass 5 — barlines, bar numbers, collapsed-block bars, line-break markers, barline click corridor
+  barline-renderer.tsx   Pass 5 — boundary-iterated barlines (repeat marks merge/split at shared boundaries), bar numbers, repetition-count labels, collapsed-block bars, line-break markers, barline click corridor
+  barline-glyphs.ts       resolveBoundaryGlyph(left, right, position) — pure barline/repeat glyph resolution table, no DOM
   header-renderer.tsx    Pass 6 — title/footer/key+meter labels/part labels
   cursor-renderer.tsx    Pass 7 — cursor, selection highlight, active-part bar
   slur-renderer.tsx      Pass 8 — slur Bézier arcs, direction-aware (above/below), inward endpoint lean
-  lyric-renderer.tsx     Pass 9 — syllables, hyphens, melisma lines
-  annotation-renderer.tsx Pass 10 — dynamics/text/modulationCue/tempoChange/hairpin (span lane, wedge)/navigation (right-aligned)
+  volta-renderer.tsx     Pass 9 — 1st/2nd-ending brackets from Score.voltas, split across row/page breaks
+  lyric-renderer.tsx     Pass 10 — syllables, hyphens, melisma lines
+  annotation-renderer.tsx Pass 11 — dynamics/text/modulationCue/tempoChange/hairpin (span lane, wedge)/navigation (right-aligned)
   hit-testing.ts          hitTest(), data-hit vocabulary, resolveAnnotationDropTarget
 
-src/components/editor/ScoreCanvas.tsx   composes all 10 passes; pure renderer, no score-mutating state
+src/components/editor/ScoreCanvas.tsx   composes all 11 passes; pure renderer, no score-mutating state
 src/store/useEditorStore.ts             Zustand store: score/editorState/uiState; zundo; localStorage autosave
 src/hooks/useKeyboardHandler.ts         global keydown — module-level per-mode handlers over KeyContext
 ```
@@ -95,7 +99,7 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `not-angka-editor-spec-v30.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `not-angka-editor-spec-v31.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 
@@ -113,7 +117,9 @@ Other docs: `not-angka-editor-spec-v30.md` (source of truth), `decision-history.
 - `Note.tuplet` = `{ position, ratio: { actual, normal } }` only — no `type` enum.
 - `Score.parts: Part[]`, not `voices`. "Voice" = `Note.voice` (1-based, polyphony within a part), not a `Part`.
 - `DEFAULT_DIVISION = 120` (2³×3×5). Tick duration = `4 × division / denominator(duration)`.
-- `Measure = { notes: Note[] }` — nothing else. `barlineEnd`, `timeSignatureChange`, `keyChange`, `collapsed`, `collapseGroupSize` live once per measure index in `Score.measureProperties: MeasureProperty[]`, not per part — `measureProperties.length` is the authoritative measure count. There is no `Measure.index`; a measure's index is its position in `Part.measures`.
+- `Measure = { notes: Note[] }` — nothing else. `barlineEnd`, `timeSignatureChange`, `keyChange`, `collapsed`, `collapseGroupSize`, `repeatStart`, `repeatEnd`, `repetitionCount` live once per measure index in `Score.measureProperties: MeasureProperty[]`, not per part — `measureProperties.length` is the authoritative measure count. There is no `Measure.index`; a measure's index is its position in `Part.measures`.
+- `BarlineType = "normal" | "double" | "final" | "heavy" | "double-heavy"` — no `repeatOpen`/`repeatClose` (v31). A repeat mark is `repeatStart`/`repeatEnd` (booleans, not a barline value): `repeatStart` opens at that measure's **left** edge, `repeatEnd` closes at its **right** edge. `repeatEnd` supersedes `barlineEnd` at render time without discarding the stored value.
+- `Score.voltas: Volta[]` — 1st/2nd-ending brackets as score-level spans (`{ id, startIndex, endIndex, text }`), same pattern as `slurs`/`annotations`, never per-measure flags. Ranges never overlap.
 
 ## Out of Scope for v1
 
@@ -122,8 +128,8 @@ Audio playback, Mode B (2 voices/row), cloud sync, mobile/touch, MIDI import. Se
 ## Current Known Limitations
 
 - Slur arcs have no term in the row height budget: they overflow their row band by up to ~28px (~31px including the invisible hit corridor). The three constants that once documented a planned budget for this (`SLUR_BAND_HEIGHT`, `SLUR_CLEARANCE_GAP`, `ARC_STROKE_THICKNESS`) were dead code (declared, never read) and were deleted in `print-pagination`. Safe today only because a page viewport is far larger than 28px — would not be safe under row-level viewports. `direction: "below"` slurs overflow the same way, into the lyric band below.
-- `Score.measureProperties[i].barlineEnd` (barline type) is modelled and rendered but has no write path yet — lands in the measure properties panel later.
 - Segno/Coda render as literal Unicode glyphs (`𝄋`/`𝄌`), unverified against the deployed font stack; SVG-path fallback if they don't render.
+- The combined back-to-back repeat glyph (`repeatEnd` + `repeatStart` at a shared boundary) fits `MEASURE_LEFT_PAD`/`MEASURE_RIGHT_PAD`'s existing 18px of slack with only ~3px to spare (measured extent 15px). If that glyph is ever restyled, re-measure before assuming the pads still absorb it — see `openspec/changes/repeat-system/design.md`.
 
 - No coalesce arbitrary-content-to-tuplet outside the `Alt+2`–`Alt+7` selection flow.
 - Septuplet's alternate `normal:6` (3-beat span) ratio not wired in — only `normal:4`.

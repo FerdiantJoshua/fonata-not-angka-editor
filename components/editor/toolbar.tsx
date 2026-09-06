@@ -44,6 +44,8 @@ interface ToolbarProps {
   onAddTextAnnotation: (type: AnnotationType, value: string) => void
   collapseState: "collapse" | "expand" | "disabled"
   onCollapseToggle: () => void
+  voltaState: "add" | "remove" | "disabled"
+  onVoltaToggle: () => void
 }
 
 const DYNAMIC_VALUES: DynamicValue[] = ["pp", "p", "mp", "mf", "f", "ff", "sfz"]
@@ -117,6 +119,8 @@ export function Toolbar({
   onAddTextAnnotation,
   collapseState,
   onCollapseToggle,
+  voltaState,
+  onVoltaToggle,
 }: ToolbarProps) {
   const durations: { value: Duration; label: string; tooltip: string; shortcut: string }[] = [
     { value: "whole",        label: "𝅝",    tooltip: "Whole note (1)",       shortcut: "Shift+1" },
@@ -341,6 +345,17 @@ export function Toolbar({
         shortcut="Ctrl+Shift+M"
       >
         {collapseState === "expand" ? "⊟" : "⊞"}
+      </ToolbarButton>
+
+      {/* Volta (1st/2nd ending) toggle */}
+      <ToolbarButton
+        active={voltaState === "remove"}
+        disabled={voltaState === "disabled"}
+        onClick={onVoltaToggle}
+        tooltip={voltaState === "remove" ? "Remove volta" : "Add volta over selection"}
+        shortcut="Ctrl+Shift+B"
+      >
+        1./2.
       </ToolbarButton>
 
       {/* Input Mode Indicator */}

@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useEditorStore, useTemporalStore } from "@/src/store/useEditorStore"
 import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
-import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration } from "@/src/model"
+import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration, BarlineType } from "@/src/model"
 import { PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "@/src/model"
 import { makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode } from "@/src/model/accessors"
 import {
@@ -30,6 +30,9 @@ import {
   replaceInPlaceAtCursor, replaceDurationAtCursor, shiftOctaveOnNote, toggleAccidentalOnNote,
   toggleArticulationOnNote, toggleTiedOnNote,
   createNewScore, type NewScoreSettings,
+  setRepeatStart, setRepeatEnd, setRepetitionCount,
+  removeVolta, setVoltaText, setVoltaRange, resolveVoltaAction, applyVoltaAction,
+  setBarlineEnd,
 } from "@/src/model/mutations"
 import type { HitRegion } from "@/src/renderer/hit-testing"
 import { Toaster } from "@/components/ui/toaster"
@@ -191,6 +194,14 @@ export default function NotAngkaEditor() {
       setEditorState({ selection: null, selectionAnchor: null })
     }
   }
+
+  // Volta add/remove toolbar state — same command resolution as Ctrl+Shift+B
+  // (resolveVoltaAction in the model layer, defined with the volta handlers below).
+  const voltaAction = useMemo(() => resolveVoltaAction(score, editorState), [score, editorState])
+  const voltaState: "add" | "remove" | "disabled" =
+    voltaAction.kind === "remove" ? "remove"
+    : voltaAction.kind === "add" ? "add"
+    : "disabled"
 
   // ── Note-edit dispatcher (design D4) ──────────────────────────────────────
   // Single vocabulary shared by the toolbar and the properties panel: resolves
@@ -422,6 +433,10 @@ export default function NotAngkaEditor() {
         setEditorState({ selectedMeasureIndex: region.measureIndex })
         setUiState({ panelMode: "measure" })
         return
+      case "volta":
+        setEditorState({ selectedVoltaId: region.voltaId })
+        setUiState({ panelMode: "volta" })
+        return
       case "annotation":
         handleAnnotationRegionHit(region)
         return
@@ -443,6 +458,7 @@ export default function NotAngkaEditor() {
           selectedAnnotationId: null,
           selectedSlurId: null,
           selectedMeasureIndex: null,
+          selectedVoltaId: null,
         })
         setUiState({ panelMode: "none" })
         return
@@ -684,6 +700,69 @@ export default function NotAngkaEditor() {
     setScore(deleteAnnotation(score, selectedMeasureNav.id).score)
   }
 
+  const handleSetMeasureRepeatStart = (value: boolean) => {
+    if (editorState.selectedMeasureIndex === null) return
+    setScore(setRepeatStart(score, editorState.selectedMeasureIndex, value).score)
+  }
+  const handleSetMeasureRepeatEnd = (value: boolean) => {
+    if (editorState.selectedMeasureIndex === null) return
+    setScore(setRepeatEnd(score, editorState.selectedMeasureIndex, value).score)
+  }
+  const handleSetMeasureRepetitionCount = (value: number | null) => {
+    if (editorState.selectedMeasureIndex === null) return
+    setScore(setRepetitionCount(score, editorState.selectedMeasureIndex, value).score)
+  }
+  const handleSetMeasureBarline = (value: BarlineType) => {
+    if (editorState.selectedMeasureIndex === null) return
+    setScore(setBarlineEnd(score, editorState.selectedMeasureIndex, value).score)
+  }
+
+  // ── Volta handlers (v31) ──────────────────────────────────────────────────
+  const selectedVolta = score.voltas.find((v) => v.id === editorState.selectedVoltaId) ?? null
+
+  const handleVoltaTextChange = (text: string) => {
+    if (!selectedVolta) return
+    setScore(setVoltaText(score, selectedVolta.id, text).score)
+  }
+  const handleVoltaRangeChange = (startIndex: number, endIndex: number) => {
+    if (!selectedVolta) return
+    const result = setVoltaRange(score, selectedVolta.id, startIndex, endIndex)
+    if (result.rejected) {
+      toast({ title: "Can't update volta", description: "That range overlaps another volta or is inverted.", variant: "destructive" })
+      return
+    }
+    setScore(result.score)
+  }
+  const handleRemoveVolta = () => {
+    if (!editorState.selectedVoltaId) return
+    setScore(removeVolta(score, editorState.selectedVoltaId).score)
+    setEditorState({ selectedVoltaId: null })
+    setUiState({ panelMode: "none" })
+  }
+
+  // Shared by the toolbar button and Ctrl+Shift+B (useKeyboardHandler.ts) via applyVoltaAction
+  // so they can never disagree.
+  const handleVoltaToggle = () => {
+    const result = applyVoltaAction(score, resolveVoltaAction(score, editorState))
+    switch (result.kind) {
+      case "removed":
+        setScore(result.score)
+        setEditorState({ selectedVoltaId: null })
+        setUiState({ panelMode: "none" })
+        return
+      case "added":
+        setScore(result.score)
+        setEditorState({ selectedVoltaId: result.voltaId })
+        setUiState({ panelMode: "volta" })
+        return
+      case "rejected":
+        toast({ title: "Can't create volta", description: "That range overlaps an existing volta.", variant: "destructive" })
+        return
+      case "none":
+        return
+    }
+  }
+
   // ── Annotation handlers (M5) ──────────────────────────────────────────────
   const selectedAnnotation =
     score.annotations.find((a) => a.id === editorState.selectedAnnotationId) ?? null
@@ -872,6 +951,8 @@ export default function NotAngkaEditor() {
         onAddTextAnnotation={handleAddTextAnnotation}
         collapseState={collapseState}
         onCollapseToggle={handleCollapseToggle}
+        voltaState={voltaState}
+        onVoltaToggle={handleVoltaToggle}
       />
 
       <div className="editor-body flex flex-1 overflow-hidden">
@@ -967,6 +1048,20 @@ export default function NotAngkaEditor() {
           onToggleMeasurePageBreak={handleToggleMeasurePageBreak}
           onSetMeasureNavigation={handleSetMeasureNavigation}
           onClearMeasureNavigation={handleClearMeasureNavigation}
+          measureProperty={
+            editorState.selectedMeasureIndex !== null
+              ? score.measureProperties[editorState.selectedMeasureIndex] ?? null
+              : null
+          }
+          onSetMeasureRepeatStart={handleSetMeasureRepeatStart}
+          onSetMeasureRepeatEnd={handleSetMeasureRepeatEnd}
+          onSetMeasureRepetitionCount={handleSetMeasureRepetitionCount}
+          onSetMeasureBarline={handleSetMeasureBarline}
+          selectedVolta={selectedVolta}
+          onVoltaTextChange={handleVoltaTextChange}
+          onVoltaRangeChange={handleVoltaRangeChange}
+          onRemoveVolta={handleRemoveVolta}
+          measureCount={score.measureProperties.length}
           selectedAnnotation={selectedAnnotation}
           onAnnotationValueChange={handleAnnotationValueChange}
           onAnnotationItalicToggle={handleAnnotationItalicToggle}

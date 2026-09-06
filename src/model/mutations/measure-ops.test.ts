@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { makeTestPart as makePart, makeTestScore as makeScore } from "../test-helpers"
-import { deleteMeasureAtCursor, insertMeasureAfterCursor, collapseMeasures, toggleLineBreakAfterMeasure, togglePageBreakAfterMeasure } from "./measure-ops"
+import { deleteMeasureAtCursor, insertMeasureAfterCursor, duplicateMeasure, collapseMeasures, toggleLineBreakAfterMeasure, togglePageBreakAfterMeasure } from "./measure-ops"
 import { insertNoteAtCursor } from "./entry"
 import type { Annotation, Slur } from "../types"
 
@@ -257,5 +257,98 @@ describe("togglePageBreakAfterMeasure — independent of lineBreaks", () => {
     const score = makeScore([makePart("p1", "S", 6)])
     const result = togglePageBreakAfterMeasure(score, 5)
     expect(result.score.pageBreaks).toEqual([])
+  })
+})
+
+// ── Volta index shifting ─────────────────────────────────────────────────────
+
+describe("volta index shifting on insert/delete", () => {
+  function scoreWithVolta(measureCount: number, startIndex: number, endIndex: number) {
+    const score = makeScore([makePart("p1", "S", measureCount)])
+    return { ...score, voltas: [{ id: "v1", startIndex, endIndex, text: "1." }] }
+  }
+
+  it("insert before the volta shifts the whole range forward", () => {
+    const score = scoreWithVolta(10, 5, 7)
+    const result = insertMeasureAfterCursor(score, { partId: "p1", measureIndex: 2, noteIndex: 0 })
+    expect(result.score.voltas[0]).toMatchObject({ startIndex: 6, endIndex: 8 })
+  })
+
+  it("insert inside the volta widens it", () => {
+    const score = scoreWithVolta(10, 5, 7)
+    const result = insertMeasureAfterCursor(score, { partId: "p1", measureIndex: 5, noteIndex: 0 })
+    expect(result.score.voltas[0]).toMatchObject({ startIndex: 5, endIndex: 8 })
+  })
+
+  it("delete inside the volta narrows it", () => {
+    const score = scoreWithVolta(10, 5, 7)
+    const result = deleteMeasureAtCursor(score, { partId: "p1", measureIndex: 6, noteIndex: 0 })
+    expect(result.score.voltas[0]).toMatchObject({ startIndex: 5, endIndex: 6 })
+  })
+
+  it("deleting the volta's only measure drops it", () => {
+    const score = scoreWithVolta(10, 5, 5)
+    const result = deleteMeasureAtCursor(score, { partId: "p1", measureIndex: 5, noteIndex: 0 })
+    expect(result.score.voltas).toEqual([])
+  })
+
+  it("duplicateMeasure shifts a following volta identically to insertMeasureAfterCursor at the same index", () => {
+    const dupScore = scoreWithVolta(10, 5, 7)
+    const dupResult = duplicateMeasure(dupScore, 2)
+
+    const insertScore = scoreWithVolta(10, 5, 7)
+    const insertResult = insertMeasureAfterCursor(insertScore, { partId: "p1", measureIndex: 2, noteIndex: 0 })
+
+    expect(dupResult.score.voltas).toEqual(insertResult.score.voltas)
+  })
+
+  it("duplicateMeasure resets repeat marks on the copy but keeps the source's", () => {
+    let score = makeScore([makePart("p1", "S", 6)])
+    score = {
+      ...score,
+      measureProperties: score.measureProperties.map((mp, i) =>
+        i === 2 ? { ...mp, repeatStart: true, repeatEnd: true, repetitionCount: 3 } : mp
+      ),
+    }
+    const result = duplicateMeasure(score, 2)
+    expect(result.score.measureProperties[2]).toMatchObject({ repeatStart: true, repeatEnd: true, repetitionCount: 3 })
+    expect(result.score.measureProperties[3]).toMatchObject({ repeatStart: false, repeatEnd: false, repetitionCount: null })
+  })
+})
+
+// ── collapseMeasures structural guard — repeats and voltas ──────────────────
+
+describe("collapseMeasures rejects repeat marks and volta overlap", () => {
+  it("rejects a range containing a repeatStart", () => {
+    let score = makeScore([makePart("p1", "S", 6)])
+    score = {
+      ...score,
+      measureProperties: score.measureProperties.map((mp, i) => (i === 2 ? { ...mp, repeatStart: true } : mp)),
+    }
+    const result = collapseMeasures(score, 1, 3)
+    expect(result.rejected).toBe("structural-event-in-range")
+  })
+
+  it("rejects a range containing a repeatEnd", () => {
+    let score = makeScore([makePart("p1", "S", 6)])
+    score = {
+      ...score,
+      measureProperties: score.measureProperties.map((mp, i) => (i === 2 ? { ...mp, repeatEnd: true } : mp)),
+    }
+    const result = collapseMeasures(score, 1, 3)
+    expect(result.rejected).toBe("structural-event-in-range")
+  })
+
+  it("rejects a range overlapped by a volta", () => {
+    let score = makeScore([makePart("p1", "S", 6)])
+    score = { ...score, voltas: [{ id: "v1", startIndex: 2, endIndex: 4, text: "1." }] }
+    const result = collapseMeasures(score, 0, 3)
+    expect(result.rejected).toBe("structural-event-in-range")
+  })
+
+  it("still accepts a plain rest-only range with no repeat marks or voltas", () => {
+    const score = makeScore([makePart("p1", "S", 6)])
+    const result = collapseMeasures(score, 1, 3)
+    expect(result.rejected).toBeUndefined()
   })
 })

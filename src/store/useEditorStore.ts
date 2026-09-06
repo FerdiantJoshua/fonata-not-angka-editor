@@ -89,12 +89,13 @@ export interface EditorState {
   annotationBand: "system" | "part"    // which band the annotation cursor occupies; "system" → partId:null on create
   selectedSlurId: string | null        // slur selected by arc click (M7.5); outside `score` (no undo entries)
   selectedMeasureIndex: number | null  // measure selected via barline click or context menu; outside `score` (no undo entries)
+  selectedVoltaId: string | null       // volta selected by bracket click (v31); outside `score` (no undo entries)
 }
 
 export interface UiState {
   leftPanelCollapsed: boolean
   rightPanelCollapsed: boolean
-  panelMode: "none" | "score" | "note" | "slur" | "annotation" | "measure"
+  panelMode: "none" | "score" | "note" | "slur" | "annotation" | "measure" | "volta"
   shortcutsModalOpen: boolean
   newScoreDialogOpen: boolean
   keyChangeDialogOpen: boolean
@@ -137,6 +138,7 @@ export const useEditorStore = create<EditorStore>()(
         annotationBand: "part",
         selectedSlurId: null,
         selectedMeasureIndex: null,
+        selectedVoltaId: null,
       },
       uiState: {
         leftPanelCollapsed: false,
@@ -182,11 +184,21 @@ export const useEditorStore = create<EditorStore>()(
               ("selection" in patch && patch.selection !== prev.selection) ||
               ("mode" in patch && patch.mode !== prev.mode)
             )
+          // selectedVoltaId mirrors selectedSlurId: transient, same clear conditions.
+          const clearsVolta =
+            prev.selectedVoltaId !== null &&
+            !("selectedVoltaId" in patch) &&
+            (
+              ("cursorPosition" in patch && patch.cursorPosition !== prev.cursorPosition) ||
+              ("selection" in patch && patch.selection !== prev.selection) ||
+              ("mode" in patch && patch.mode !== prev.mode)
+            )
           return {
             editorState: {
               ...next,
               ...(clearsSlur ? { selectedSlurId: null } : {}),
               ...(clearsMeasure ? { selectedMeasureIndex: null } : {}),
+              ...(clearsVolta ? { selectedVoltaId: null } : {}),
             },
           }
         }),

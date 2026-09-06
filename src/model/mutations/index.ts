@@ -13,6 +13,8 @@
 //   measure-ops.ts   — measure insert/delete/duplicate, line breaks,
 //                      multi-rest collapse/expand (M2b + M7)
 //   tuplets.ts       — selection-first tuplet toggle (apply / un-tuplet), spec §3.5
+//   repeats.ts       — repeatStart/repeatEnd/repetitionCount setters (v31)
+//   voltas.ts        — volta CRUD + resolveVoltaAction (v31)
 
 export * from "./entry"
 export * from "./navigation"
@@ -24,3 +26,5 @@ export * from "./clipboard-ops"
 export * from "./measure-ops"
 export * from "./tuplets"
 export * from "./new-score"
+export * from "./repeats"
+export * from "./voltas"

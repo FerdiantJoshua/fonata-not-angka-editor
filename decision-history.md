@@ -6,10 +6,10 @@ Organized newest-first by change/milestone.
 
 ---
 
-## repeat-system (2026-09-06) — decisions locked, implementation pending
+## repeat-system (2026-09-06) — shipped
 
-Exploration only so far. The 23 binding decisions below are final; nothing is built yet. Full
-working notes: `openspec/explore/2026-09-06-repeat-system.md` (+ its sequence-diagram companion).
+Spec bumped v30→v31. Format version bumped 2.0→3.0. Full working notes and the 23 binding
+decisions: `openspec/explore/2026-09-06-repeat-system.md` (+ its sequence-diagram companion).
 
 **The feature already existed and was broken.** `BarlineType` carried `repeatOpen`/`repeatClose`
 as values of `barlineEnd` — but `barlineEnd` renders at a measure's **right** edge, and an open
@@ -84,6 +84,34 @@ the reset ships with a test.
 `repeatEnd` with no preceding `repeatStart` is legal music — repeat to score start — and must never
 be flagged); coordinating repeats with the existing `navigation` annotations (D.S./D.C./Fine/Coda),
 which remain an independent jump system; line-break hinting around repeats and voltas.
+
+**What the implementation forced to change, vs. the plan above:**
+
+- **The 2.0 → 3.0 migration needed a second job the plan didn't call out.** Coercing
+  `repeatOpen`/`repeatClose` was the documented part; regenerating the real `sample/` fixtures
+  through it surfaced that every *pre-3.0* `MeasureProperty` is also missing `repeatStart`,
+  `repeatEnd`, and `repetitionCount` outright (they didn't exist yet) — not just measures that
+  happened to carry a retired `barlineEnd` value. The migration now defaults all three on every
+  entry, unconditionally, before the coercion check runs. Caught by re-parsing a regenerated sample
+  and getting a wall of "expected boolean, received undefined" schema errors.
+- **`resolveBoundaryGlyph` did not end up as literally `leftGlyph(left)` plus a dot suffix.**
+  That framing works for the merge case, but for a solo `repeatStart` on the right it would produce
+  the wrong glyph whenever the left measure's own `barlineEnd` isn't `"normal"` (e.g. dots appended
+  to a `final` bar's thin+thick pair reads nothing like a repeat-open mark). Implemented instead as:
+  a repeat mark (`repeatEnd` alone, `repeatStart` alone, or both merged) always **replaces** the
+  boundary's glyph outright rather than decorating whatever `barlineEnd` would have drawn — the same
+  "supersedes, does not combine" rule the spec already states for `repeatEnd` vs. `barlineEnd` on a
+  single measure, generalized to the boundary. Verified by a 99-case table-driven test over every
+  `barlineEnd` × `repeatEnd` × `repeatStart` × `position` combination.
+- **The repetition-count label needed a documented fallback for "no volta on this row."** The plan
+  said the count positions from `row.voltaBandTop`, but a plain `3x` repeat with no bracket present
+  reserves no volta band at all (by design — the band is conditional on a volta actually touching
+  the row). The label falls back to `row.barNumberBoxBottom` in that case, since a short text label
+  doesn't need a dedicated reservation the way a full-width bracket does.
+- **`EditorState.selectedVoltaId` and `UiState.panelMode: "volta"`** were needed to wire volta
+  selection through to the properties panel and weren't named in the design doc's field list —
+  straightforward additions mirroring the existing `selectedSlurId`/`"slur"` pair, not a design
+  change.
 
 ---
 

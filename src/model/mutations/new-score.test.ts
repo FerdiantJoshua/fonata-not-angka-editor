@@ -49,4 +49,12 @@ describe("createNewScore", () => {
       expect(part.measures.length).toBe(score.measureProperties.length)
     }
   })
+
+  it("resets voltas to empty, none of the previous score's voltas surviving", () => {
+    const previousScore = makeTestScore([makeTestPart("s", "S", 40)], {
+      voltas: [{ id: "v1", startIndex: 2, endIndex: 4, text: "1." }],
+    })
+    const { score } = createNewScore(previousScore, makeSettings())
+    expect(score.voltas).toEqual([])
+  })
 })

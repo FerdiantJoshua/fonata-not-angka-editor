@@ -1,6 +1,6 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.30  
+**Version:** 0.31  
 **Status:** Draft — under review  
 **Last updated:** 2026-09-06
 
@@ -133,11 +133,15 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
 
 | Element | Visual convention |
 |---|---|
-| Barline | Vertical bar `\|` separating measures. Spans all voice rows. |
-| Double barline | `\|\|` at section boundaries. |
-| Final barline | Thin + thick bar at the very end. |
-| Repeat open | `\|:` at start of repeated section. |
-| Repeat close | `:\|` at end. |
+| Barline | Vertical bar `\|` separating measures. Spans all voice rows. `Score.measureProperties[i].barlineEnd` (v31): `"normal" \| "double" \| "final" \| "heavy" \| "double-heavy"`. |
+| Double barline | `\|\|` at section boundaries (`barlineEnd: "double"`). |
+| Final barline | Thin + thick bar at the very end (`barlineEnd: "final"`). |
+| Heavy barline | A single thick bar (`barlineEnd: "heavy"`), and thick+thick (`barlineEnd: "double-heavy"`) — added v31 alongside the repeat rework below. |
+| Repeat start | `\|:` opening a repeated section. **v31:** a boolean, `Score.measureProperties[i].repeatStart`, opening at that measure's **left** edge — not a `barlineEnd` value (see §4.3). Replaces the pre-v31 `repeatOpen` barline value, which rendered at the wrong edge and had no write path. |
+| Repeat end | `:\|` closing a repeated section. **v31:** `Score.measureProperties[i].repeatEnd`, closing at that measure's **right** edge. Replaces `repeatClose`. May carry `repetitionCount: number \| null` — see next row. |
+| Repetition count | `3x` (or any count) drawn above a `repeatEnd` mark, stating how many times the passage plays. `null` = the conventional two passes, no label. Independent of any volta — a plain repeat can be `3x` with no bracket at all. |
+| Repeat start + end at a shared boundary | Renders as one combined back-to-back mark (`:‖:`), not two overlapping glyphs. Split by a row break into a closing mark ending one row and an opening mark starting the next. |
+| Volta (1st/2nd ending) | A bracket over one or more measures, open at the top, hooked downward at both ends, with editable text (`1.`, `2.`, `1., 3.`, etc.) above it. `Score.voltas: Volta[]` — a score-level span, like slurs and annotations, not a per-measure flag (§4.3). Voltas never overlap. A range crossing a row/page break splits into one bracket segment per row, text on the first segment only. |
 | Time signature | Fraction (e.g. `4/4`, `3/4`, `6/8`) at score start; repeated inline when a time change occurs (e.g. a single `5/4` measure within a `4/4` score, as in the Bagimu Negeri reference). Mid-score changes are set via a dialog (`Ctrl+Shift+K` at a measure — see §3.11) that writes `Score.measureProperties[i].timeSignatureChange` (v30 — was `Measure.timeSignatureChange`), mirroring the key-change dialog. The layout engine's beat-boundary and overline-grouping math honors the *effective* time signature at each measure (the meter in force after walking every `timeSignatureChange` up to that point), not just the score-level default — so a mid-score meter change regroups overlines correctly. Existing note content that no longer sums to the new meter is flagged (orange border, §3.14) but stays fully editable; the app never auto-reflows or re-bars it. |
 | Key / tonal center | `<mode> = <tonic>` style in the score header, e.g. `Do = C` (major) or `La = A` (natural minor). The header's mode prefix reflects `Score.tonicMode`. Inline key changes written as `(Do=E)`, `(La=C#)`, etc. above the measure — each inline change carries **its own** tonic mode (`Score.measureProperties[i].keyChange: { key, tonicMode } | null`, v30 — was `Measure.keyChange`), independent of `Score.tonicMode` and of any other key change in the score (select-mode-editing-and-layout-fixes, spec v24): a "La = A" change at bar 20 labels that bar `(La=A)` without relabeling the header or any other key change's own label. `effectiveTonicMode(score, measureIndex)` (§4.3) resolves the mode in effect at a given measure by walking key changes forward from measure 0, falling back to `Score.tonicMode` before the first change — this is what seeds the key-change dialog's tonic-mode selector. See §4.3 `TonicMode`/`KeyChange`. |
 | Modulation cue | `[1=7]` style annotation (seen in Rayuan Pulau Kelapa) indicating a transposition relationship for performers. Stored as a text annotation — no structural effect on pitch data. |
@@ -630,9 +634,10 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"2.0"` (v30 — the first MAJOR bump; see below. `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
-- The app defines a single constant `CURRENT_VERSION = "2.0"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
+- Initial version: `"1.0"`. Current version: `"3.0"` (v31 — the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
+- The app defines a single constant `CURRENT_VERSION = "3.0"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
 - **The 1.4 → 2.0 migration (v30)** is the first registered MAJOR-bump step, moving `Measure.barlineEnd` / `.timeSignatureChange` / `.keyChange` / `.collapsed` / `.collapseGroupSize` and `.index` off every part's measures and into `Score.measureProperties` (§4.3). It also folds in the legacy bare-string `keyChange` normalization (previously a separate unconditional pre-pass) since this is the last point the pre-2.0 shape is in hand. Two conflicts a defective build's file could contain are handled without refusing the file: parts disagreeing on one of the five values resolve to `parts[0]`'s value, reported to the user as a soft-failure issue; parts with differing measure counts are padded — never truncated — up to the longest part's count with rest-filled measures.
+- **The 2.x → 3.0 migration (v31)** is matched by MAJOR version, so it applies uniformly to any pre-3.0 file. It coerces the retired `barlineEnd` values `"repeatOpen"`/`"repeatClose"` to `"normal"`, reporting one soft-failure issue per affected measure — neither the author's intent nor the rendered position is recoverable, since the value was never settable from the UI, so coercing rather than guessing a translation is the honest move (see decision-history.md). No repeat mark is ever inferred from the coerced value. Missing `Score.voltas` defaults to `[]`.
 
 #### Migration module interface
 
@@ -713,6 +718,15 @@ The chosen mode is a per-user preference stored in `UserViewState` in localStora
 
 **Margins are true millimetres.** `Score.displaySettings.margins` (§4.3) is interpreted as millimetres and converted to rendering pixels at the layout boundary (96dpi) — not consumed directly as pixel values. This is a visual break from pre-v27 behavior: margins grow from what had been an unlabelled 15px to their documented 15mm (~56.7px).
 
+### 3.21 Repeats and Voltas (v31)
+
+- **Repeat marks are booleans, not barline values, and supersede the barline without discarding it.** `repeatStart`/`repeatEnd` on `Score.measureProperties[i]` (§4.3) open/close a repeat at that measure's left/right edge respectively. While `repeatEnd` is true, `barlineEnd` is preserved but not rendered — the properties panel shows it disabled, not blank — and turning `repeatEnd` off restores it. A measure with `repeatEnd` may also carry `repetitionCount: number | null` — rendered as `3x` above the close mark; `null` means the conventional two passes and renders nothing. The count is independent of any volta.
+- **`repeatEnd` + `repeatStart` at a shared boundary merge into one combined back-to-back mark**, rather than drawing two overlapping glyphs. Split by a row break, it renders as a closing mark ending the earlier row and an opening mark starting the next.
+- **Voltas** (`Score.voltas`, §4.3) are 1st/2nd-ending brackets covering a measure range, editable from the properties panel (text + numeric start/end) once selected. Every bracket hooks downward at both ends, uniformly — the hook never varies by whether the bracket coincides with a repeat mark. A range crossing a row/page break renders as one segment per row, text on the first segment only. Overlapping or inverted ranges are rejected.
+- **Editing surface:** selecting a measure exposes `repeatStart`/`repeatEnd`/`repetitionCount`/`barlineEnd` controls. Volta creation/removal is a toggle — available as a toolbar button beside the collapse-to-multi-rest button and as `Ctrl+Shift+B` — both resolving through one shared rule: if the cursor/selection lies inside an existing volta, remove it; otherwise create one over the range of the current note selection (falling back to the cursor's measure). Toolbar and shortcut can never disagree, since both call the same resolver.
+- **State does not leak across scores or duplicated measures.** New Score always starts with no voltas and no repeat marks on any measure. Duplicating a measure never copies `repeatStart`/`repeatEnd`/`repetitionCount` onto the copy — only its note content. A volta range shifts on measure insert/delete purely as index bookkeeping, exactly like `Score.lineBreaks` and annotation anchors (§4.3) — never because a duplicated measure's volta membership was copied.
+- **Non-goals:** nested repeats; validating an orphan `repeatEnd` with no preceding `repeatStart` (that's legal — it means repeat to score start); coordinating repeats with the `navigation` annotation family (D.S./D.C./Fine/Coda, §2.8), which stays an independent, unrelated jump system.
+
 ---
 
 ## 4. Technical Architecture
@@ -778,6 +792,7 @@ interface Score {
   pageBreaks: number[];              // sorted measure indices where a forced page break occurs before that measure (§3.20) — mirrors lineBreaks; implies a row break too
   slurs: Slur[];                     // all slur spans across all parts
   annotations: Annotation[];         // dynamics, text labels, key changes, modulation cues
+  voltas: Volta[];                   // 1st/2nd-ending brackets (v31) — see Volta below
   displaySettings: ScoreDisplaySettings;  // persisted per-score; affects print output
   createdAt: string;                 // ISO timestamp
   updatedAt: string;
@@ -869,11 +884,24 @@ interface Measure {
 // Score-wide attributes of one measure index, shared by every part at that index (v30).
 // Position in Score.measureProperties IS the measure index.
 interface MeasureProperty {
-  barlineEnd: "normal" | "double" | "final" | "repeatOpen" | "repeatClose";
+  barlineEnd: "normal" | "double" | "final" | "heavy" | "double-heavy";  // v31: repeatOpen/repeatClose removed — see repeatStart/repeatEnd below
   timeSignatureChange: { numerator: number; denominator: number } | null;
   keyChange: KeyChange | null;       // v24: was `string | null` — see KeyChange above
   collapsed: boolean;                // part of a collapsed multi-rest block
   collapseGroupSize: number | null;  // if first of a collapsed group: how many measures
+  repeatStart: boolean;              // v31: opens a repeat at this measure's LEFT edge
+  repeatEnd: boolean;                // v31: closes a repeat at this measure's RIGHT edge
+  repetitionCount: number | null;    // v31: play count for a repeatEnd (e.g. 3 → "3x"); null = two passes, no label; inert unless repeatEnd is true
+}
+
+// A 1st/2nd-ending bracket (v31). Score-level span, like Slur/Annotation — not a
+// per-measure flag, since adjacent voltas (|1.--|2.--|) can't be distinguished by
+// contiguity alone. Ranges are inclusive and never overlap.
+interface Volta {
+  id: string;
+  startIndex: number;                // inclusive measure index
+  endIndex: number;                  // inclusive measure index, >= startIndex
+  text: string;                      // freely editable; defaults to "1.", "2.", ... on creation
 }
 ```
 
@@ -882,6 +910,10 @@ interface MeasureProperty {
 **Setting/reading a key change (v24, updated v30):** `setMeasureKeyChange(score, measureIndex, change: KeyChange | null)` writes or clears `Score.measureProperties[measureIndex].keyChange` and touches no `Part` and never `Score.tonicMode`. `effectiveTonicMode(score, measureIndex): TonicMode` resolves the mode in effect at a measure — a single forward walk of `keyChange` marks in `Score.measureProperties` from measure 0, falling back to `Score.tonicMode` before the first change — used to seed the key-change dialog's tonic-mode selector and by the key-change label renderer (§4.5) to format each label with its own change's mode rather than the score header's mode.
 
 **Legacy persisted data:** scores saved before v24 stored the key change as a bare key-name string. Scores saved before v30 (format version ≤ 1.4) stored these five attributes per-part on `Measure`. Both cases are normalized during the 1.4 → 2.0 format migration (§3.18) — the legacy string is turned into `{ key, tonicMode: Score.tonicMode }` at the same step that lifts the five attributes into `Score.measureProperties`, since that migration is the last point the pre-2.0 shape is in hand.
+
+**Repeats are booleans, not barline values (v31).** `repeatStart`/`repeatEnd` replace the old `repeatOpen`/`repeatClose` `barlineEnd` values, which rendered at the wrong edge (`barlineEnd` always paints at a measure's right edge, but an open repeat belongs at the left) and had no UI write path. A boolean pair makes the mark's edge structural — it can't be attached to the wrong side. While `repeatEnd` is true, the measure's `barlineEnd` value is preserved but not rendered (the repeat glyph takes that position); turning `repeatEnd` off restores the barline. `repetitionCount` lives on the measure, not on a volta, because a plain repeat with no bracket can still be played `3x`.
+
+**Voltas are score-level spans (v31), same pattern as slurs/annotations.** A per-measure flag can't separate two adjacent brackets (`|1.--|2.--|` — the measures are contiguous), so `Score.voltas` stores explicit `{ startIndex, endIndex }` ranges instead. `addVolta`/`removeVolta`/`setVoltaText`/`setVoltaRange` reject an overlapping or inverted range. Volta ranges shift on measure insert/delete exactly like `Score.lineBreaks` and annotation anchors do (§4.3 index-shift helpers) — deleting a measure narrows a range that contained it, and drops a range that would become empty. `createNewScore` and `duplicateMeasure` never carry repeat/volta state onto their output (see the `{ ...score }` inheritance trap discussion in decision-history.md).
 
 #### Note
 
@@ -1276,6 +1308,10 @@ Multiple articulations on the same note stack upward, 14px apart. Rendering arti
 
 Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]` to `row.rowContentBottom`. Includes bar number boxes.
 
+**Boundary iteration, not measure iteration (v31).** The pass walks each row's *N+1* boundaries (one before the first measure, one after each measure) rather than its *N* measures, so a boundary can see the measure on both sides — required for `repeatEnd` + `repeatStart` to merge into one combined back-to-back mark, and for that merge to split correctly across a row break. Each boundary is resolved through a pure `resolveBoundaryGlyph(left, right, position)` in `src/renderer/barline-glyphs.ts` (`position` is `rowStart` / `mid` / `rowEnd`), so the glyph table is unit-testable with no DOM. `rowStart` also absorbs what used to be a hardcoded row-opening line, so a `repeatStart` on a row's first measure renders correctly. A collapsed block's boundary uses its *last* underlying measure on the left and the next block's *first* measure on the right. The `3x` repetition-count label draws at a `repeatEnd` boundary with a non-null count, positioned from the layout plan's volta band (below) so the label and any volta bracket never collide.
+
+**Pass 9 — Volta renderer (v31).** Draws 1st/2nd-ending brackets from `Score.voltas` — a horizontal line hooked downward at both ends, with text on the first segment only. A range crossing a row or page break splits into one segment per row it touches. Reserves a conditional volta band in the layout plan (Pass 1), above the annotation band and level with the bar-number box, only on rows a volta actually touches — since voltas never overlap, the band is always exactly one bracket deep.
+
 **Pass 6 — Header renderer**
 
 Renders title, subtitle, lyricist, composer+composerLabel, arranger, key+time+tempo line, part labels, inline key change and meter change labels. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.) — the score header always formats with `Score.tonicMode`, while `renderKeyChangeLabels` formats each inline key-change label with **that change's own** `tonicMode` (v24, `Score.measureProperties[i].keyChange.tonicMode` — moved off `Measure` in v30, see §4.3), so one key change's tonic mode never leaks into the header or into any other key change's own label.
@@ -1401,7 +1437,6 @@ Pressing `?` opens a modal overlay with all shortcuts organized by category.
 | Plugin / extension system | Over-engineering for v1. |
 | Guitar tabs / other notation | Out of scope. |
 | MusicXML export of hairpin `<wedge>`, `<segno>`/`<coda>`/`<words>`, and slur `placement` | Not implemented; model and renderer support all three — serializer-only gap. |
-| Barline **type** editing (repeat open/close, double, final) via UI | `Score.measureProperties[i].barlineEnd` (v30 — was `Measure.barlineEnd`) is modelled and rendered but has no write path. Lands in the measure properties panel (§2.8) once `Measure.barlineStart`/repeat-open placement gets a dedicated redesign. |
 | `.` while one or more notes are selected auto-creates a new note adjacent to each selection with **half the selected note's duration** (a "shortcut to dot a note") | v2 keyboard convenience. In v1, `.` always inserts a `type: "dot"` Note with the currently-active duration at the cursor — see §3.4. The selection-aware behavior is reserved and must not conflict with the v1 keystroke. |
 
 ---
@@ -1471,4 +1506,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.30 —*
+*— End of Specification v0.31 —*

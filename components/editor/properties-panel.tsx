@@ -23,10 +23,18 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion"
 import { keySignatureToName, nameToKeySignature } from "@/src/model/key-mapping"
-import type { Score, ScoreDisplaySettings, PageSize, Duration, Accidental, ArticulationMark, Annotation, Slur } from "@/src/model"
+import type { Score, ScoreDisplaySettings, PageSize, Duration, Accidental, ArticulationMark, Annotation, Slur, MeasureProperty, BarlineType, Volta } from "@/src/model"
 import { NAVIGATION_TEMPLATES } from "@/src/model"
 
-type PanelMode = "none" | "score" | "note" | "slur" | "annotation" | "measure"
+type PanelMode = "none" | "score" | "note" | "slur" | "annotation" | "measure" | "volta"
+
+const BARLINE_TYPE_LABELS: Record<BarlineType, string> = {
+  normal: "Normal",
+  double: "Double",
+  final: "Final",
+  heavy: "Heavy",
+  "double-heavy": "Double heavy",
+}
 
 const TEXT_ANNOTATION_PRESETS = ["cresc.", "decresc.", "a tempo", "rit.", "unis.", "div."]
 const ANNOTATION_TYPE_LABELS: Record<Annotation["type"], string> = {
@@ -67,6 +75,16 @@ interface PropertiesPanelProps {
   onToggleMeasurePageBreak?: () => void
   onSetMeasureNavigation?: (value: string) => void
   onClearMeasureNavigation?: () => void
+  measureProperty?: MeasureProperty | null
+  onSetMeasureRepeatStart?: (value: boolean) => void
+  onSetMeasureRepeatEnd?: (value: boolean) => void
+  onSetMeasureRepetitionCount?: (value: number | null) => void
+  onSetMeasureBarline?: (value: BarlineType) => void
+  selectedVolta?: Volta | null
+  onVoltaTextChange?: (text: string) => void
+  onVoltaRangeChange?: (startIndex: number, endIndex: number) => void
+  onRemoveVolta?: () => void
+  measureCount?: number
   selectedAnnotation?: Annotation | null
   onAnnotationValueChange?: (value: string) => void
   onAnnotationItalicToggle?: () => void
@@ -99,6 +117,16 @@ export function PropertiesPanel({
   onToggleMeasurePageBreak,
   onSetMeasureNavigation,
   onClearMeasureNavigation,
+  measureProperty,
+  onSetMeasureRepeatStart,
+  onSetMeasureRepeatEnd,
+  onSetMeasureRepetitionCount,
+  onSetMeasureBarline,
+  selectedVolta,
+  onVoltaTextChange,
+  onVoltaRangeChange,
+  onRemoveVolta,
+  measureCount,
   selectedAnnotation,
   onAnnotationValueChange,
   onAnnotationItalicToggle,
@@ -136,7 +164,7 @@ export function PropertiesPanel({
             <Type className="h-4 w-4 text-muted-foreground" />
           )}
           <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {mode === "score" ? "Score Settings" : mode === "note" ? "Note Properties" : mode === "slur" ? "Slur" : mode === "measure" ? "Measure" : mode === "none" ? "Nothing Selected" : "Annotation"}
+            {mode === "score" ? "Score Settings" : mode === "note" ? "Note Properties" : mode === "slur" ? "Slur" : mode === "measure" ? "Measure" : mode === "volta" ? "Volta" : mode === "none" ? "Nothing Selected" : "Annotation"}
           </span>
         </div>
         <Button
@@ -193,6 +221,21 @@ export function PropertiesPanel({
             onTogglePageBreak={onToggleMeasurePageBreak}
             onSetNavigation={onSetMeasureNavigation}
             onClearNavigation={onClearMeasureNavigation}
+            measureProperty={measureProperty ?? null}
+            onSetRepeatStart={onSetMeasureRepeatStart}
+            onSetRepeatEnd={onSetMeasureRepeatEnd}
+            onSetRepetitionCount={onSetMeasureRepetitionCount}
+            onSetBarlineEnd={onSetMeasureBarline}
+          />
+        )}
+        {mode === "volta" && (
+          <VoltaForm
+            key={selectedVolta?.id ?? "none"}
+            volta={selectedVolta ?? null}
+            measureCount={measureCount ?? 0}
+            onTextChange={onVoltaTextChange}
+            onRangeChange={onVoltaRangeChange}
+            onRemove={onRemoveVolta}
           />
         )}
         {mode === "none" && (
@@ -730,8 +773,8 @@ function SlurForm({
   )
 }
 
-// Bar number, navigation mark, line/page break only. No barline type, key/time-signature
-// summaries, or collapse-to-multi-rest — deliberately out for now.
+// Bar number, navigation mark, line/page break, repeat/barline controls. No key/time-signature
+// summaries or collapse-to-multi-rest — deliberately out for now.
 function MeasureForm({
   measureIndex,
   hasLineBreak,
@@ -741,6 +784,11 @@ function MeasureForm({
   onTogglePageBreak,
   onSetNavigation,
   onClearNavigation,
+  measureProperty,
+  onSetRepeatStart,
+  onSetRepeatEnd,
+  onSetRepetitionCount,
+  onSetBarlineEnd,
 }: {
   measureIndex: number | null
   hasLineBreak: boolean
@@ -750,6 +798,11 @@ function MeasureForm({
   onTogglePageBreak?: () => void
   onSetNavigation?: (value: string) => void
   onClearNavigation?: () => void
+  measureProperty: MeasureProperty | null
+  onSetRepeatStart?: (value: boolean) => void
+  onSetRepeatEnd?: (value: boolean) => void
+  onSetRepetitionCount?: (value: number | null) => void
+  onSetBarlineEnd?: (value: BarlineType) => void
 }) {
   if (measureIndex === null) {
     return (
@@ -835,6 +888,140 @@ function MeasureForm({
           </button>
         </div>
       </div>
+
+      {measureProperty && (
+        <>
+          <Separator />
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="measure-repeat-start" className="text-xs text-muted-foreground">Repeat start</Label>
+              <button
+                id="measure-repeat-start"
+                onClick={() => onSetRepeatStart?.(!measureProperty.repeatStart)}
+                className={cn("toolbar-btn h-6 px-2 text-xs", measureProperty.repeatStart && "active")}
+              >
+                {measureProperty.repeatStart ? "On" : "Off"}
+              </button>
+            </div>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="measure-repeat-end" className="text-xs text-muted-foreground">Repeat end</Label>
+              <button
+                id="measure-repeat-end"
+                onClick={() => onSetRepeatEnd?.(!measureProperty.repeatEnd)}
+                className={cn("toolbar-btn h-6 px-2 text-xs", measureProperty.repeatEnd && "active")}
+              >
+                {measureProperty.repeatEnd ? "On" : "Off"}
+              </button>
+            </div>
+            {measureProperty.repeatEnd && (
+              <div className="flex items-center justify-between">
+                <Label htmlFor="measure-repetition-count" className="text-xs text-muted-foreground">Play count</Label>
+                <Input
+                  id="measure-repetition-count"
+                  type="number"
+                  min={1}
+                  className="h-7 w-16"
+                  value={measureProperty.repetitionCount ?? ""}
+                  placeholder="2"
+                  onChange={(e) => {
+                    const n = e.target.value === "" ? null : Number.parseInt(e.target.value, 10)
+                    onSetRepetitionCount?.(n !== null && n > 0 ? n : null)
+                  }}
+                />
+              </div>
+            )}
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-xs text-muted-foreground">Barline{measureProperty.repeatEnd ? " (hidden by repeat)" : ""}</Label>
+              <Select
+                value={measureProperty.barlineEnd}
+                disabled={measureProperty.repeatEnd}
+                onValueChange={(v) => onSetBarlineEnd?.(v as BarlineType)}
+              >
+                <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(BARLINE_TYPE_LABELS) as BarlineType[]).map((type) => (
+                    <SelectItem key={type} value={type}>{BARLINE_TYPE_LABELS[type]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function VoltaForm({
+  volta,
+  measureCount,
+  onTextChange,
+  onRangeChange,
+  onRemove,
+}: {
+  volta: Volta | null
+  measureCount: number
+  onTextChange?: (text: string) => void
+  onRangeChange?: (startIndex: number, endIndex: number) => void
+  onRemove?: () => void
+}) {
+  if (!volta) {
+    return (
+      <div className="flex flex-col gap-2 p-3 text-xs text-muted-foreground">
+        <p>No volta selected.</p>
+        <p>Click a volta bracket on the canvas to edit it here.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-3 p-3">
+      <div className="flex flex-col gap-1.5">
+        <Label className="text-xs text-muted-foreground">Text</Label>
+        <Input
+          value={volta.text}
+          onChange={(e) => onTextChange?.(e.target.value)}
+          placeholder="1."
+          className="h-8"
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <Label className="text-xs text-muted-foreground">Range (bar numbers)</Label>
+        <div className="flex items-center gap-2">
+          <Input
+            type="number"
+            min={1}
+            max={measureCount}
+            className="h-8"
+            value={volta.startIndex + 1}
+            onChange={(e) => {
+              const n = Number.parseInt(e.target.value, 10)
+              if (Number.isNaN(n)) return
+              onRangeChange?.(n - 1, volta.endIndex)
+            }}
+          />
+          <span className="text-xs text-muted-foreground">to</span>
+          <Input
+            type="number"
+            min={1}
+            max={measureCount}
+            className="h-8"
+            value={volta.endIndex + 1}
+            onChange={(e) => {
+              const n = Number.parseInt(e.target.value, 10)
+              if (Number.isNaN(n)) return
+              onRangeChange?.(volta.startIndex, n - 1)
+            }}
+          />
+        </div>
+      </div>
+
+      <Separator />
+
+      <Button variant="outline" className="text-destructive" onClick={() => onRemove?.()}>
+        Remove volta
+      </Button>
     </div>
   )
 }

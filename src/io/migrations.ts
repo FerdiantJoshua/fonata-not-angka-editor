@@ -51,6 +51,9 @@ function migrate_1_4_to_2_0(raw: unknown): { result: unknown; issues: string[] }
         keyChange: null,
         collapsed: false,
         collapseGroupSize: null,
+        repeatStart: false,
+        repeatEnd: false,
+        repetitionCount: null,
       })
       continue
     }
@@ -76,6 +79,9 @@ function migrate_1_4_to_2_0(raw: unknown): { result: unknown; issues: string[] }
       keyChange: keyChange as MeasureProperty["keyChange"],
       collapsed: Boolean(source.collapsed),
       collapseGroupSize: (source.collapseGroupSize as number | null) ?? null,
+      repeatStart: false,
+      repeatEnd: false,
+      repetitionCount: null,
     })
   }
 
@@ -98,9 +104,40 @@ function migrate_1_4_to_2_0(raw: unknown): { result: unknown; issues: string[] }
   }
 }
 
+// The retired repeatOpen/repeatClose barlineEnd values have no reliable reading — the
+// author's intent (repeat opens/closes here) and the rendered pixels (painted at the
+// opposite edge, since barlineEnd always draws at a measure's right edge) disagree, and
+// the value was never settable from the UI so no file carries real authoring intent.
+// Coercing to "normal" with a reported issue is honest; translating would silently move
+// a mark based on a guess (see decision-history.md).
+function migrate_2_0_to_3_0(raw: unknown): { result: unknown; issues: string[] } {
+  if (!isRecord(raw) || !Array.isArray(raw.measureProperties)) return { result: raw, issues: [] }
+
+  const issues: string[] = []
+  const measureProperties = (raw.measureProperties as Array<Record<string, unknown>>).map((mp, i) => {
+    const next: Record<string, unknown> = {
+      ...mp,
+      repeatStart: mp.repeatStart ?? false,
+      repeatEnd: mp.repeatEnd ?? false,
+      repetitionCount: mp.repetitionCount ?? null,
+    }
+    if (next.barlineEnd === "repeatOpen" || next.barlineEnd === "repeatClose") {
+      issues.push(`measureProperties[${i}].barlineEnd: retired value "${next.barlineEnd}" coerced to "normal"`)
+      next.barlineEnd = "normal"
+    }
+    return next
+  })
+
+  return {
+    result: { ...raw, measureProperties, voltas: Array.isArray(raw.voltas) ? raw.voltas : [], version: "3.0" },
+    issues,
+  }
+}
+
 // Ordered by `from` version.
 export const migrations: Migration[] = [
   { from: "1.4", to: "2.0", migrate: migrate_1_4_to_2_0 },
+  { from: "2.0", to: "3.0", migrate: migrate_2_0_to_3_0 },
 ]
 
 function parseVersion(version: string): { major: number; minor: number } {

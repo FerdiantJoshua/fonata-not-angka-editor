@@ -41,6 +41,8 @@ import {
   removeSlurById,
   toggleLineBreakAfterMeasure,
   toggleTupletOnSelection,
+  resolveVoltaAction,
+  applyVoltaAction,
 } from "@/src/model/mutations"
 import { setClipboard, getClipboard, readClipboardForPaste } from "@/src/model/clipboard"
 import { partById, noteAtCursor, annotationsAtSlot } from "@/src/model/accessors"
@@ -598,6 +600,29 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
         setScore(result.score)
         setEditorState({ selection: null, selectionAnchor: null })
       }
+    }
+    return
+  }
+
+  // ── Volta add/remove: Ctrl+Shift+B (v31)
+  // Shares applyVoltaAction with the toolbar button (App.tsx) so they can never disagree.
+  if (e.ctrlKey && e.shiftKey && e.key === "B") {
+    e.preventDefault()
+    const result = applyVoltaAction(score, resolveVoltaAction(score, editorState))
+    switch (result.kind) {
+      case "removed":
+        setScore(result.score)
+        setEditorState({ selectedVoltaId: null })
+        setUiState({ panelMode: "none" })
+        break
+      case "added":
+        setScore(result.score)
+        setEditorState({ selectedVoltaId: result.voltaId })
+        setUiState({ panelMode: "volta" })
+        break
+      case "rejected":
+        toast({ title: "Can't create volta", description: "That range overlaps an existing volta.", variant: "destructive" })
+        break
     }
     return
   }

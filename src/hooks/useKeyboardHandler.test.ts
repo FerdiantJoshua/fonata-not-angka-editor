@@ -25,6 +25,7 @@ function makeEditorState(patch: Partial<EditorState> = {}): EditorState {
     annotationBand: "part",
     selectedSlurId: null,
     selectedMeasureIndex: null,
+    selectedVoltaId: null,
     ...patch,
   }
 }

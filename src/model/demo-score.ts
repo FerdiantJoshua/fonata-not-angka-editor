@@ -49,7 +49,7 @@ function measure(notes: Note[]): Measure {
 
 function measureProperty(
   barlineEnd: MeasureProperty["barlineEnd"] = "normal",
-  opts: Partial<Pick<MeasureProperty, "timeSignatureChange" | "keyChange" | "collapsed" | "collapseGroupSize">> = {},
+  opts: Partial<Pick<MeasureProperty, "timeSignatureChange" | "keyChange" | "collapsed" | "collapseGroupSize" | "repeatStart" | "repeatEnd" | "repetitionCount">> = {},
 ): MeasureProperty {
   return {
     barlineEnd,
@@ -57,17 +57,20 @@ function measureProperty(
     keyChange: opts.keyChange ?? null,
     collapsed: opts.collapsed ?? false,
     collapseGroupSize: opts.collapseGroupSize ?? null,
+    repeatStart: opts.repeatStart ?? false,
+    repeatEnd: opts.repeatEnd ?? false,
+    repetitionCount: opts.repetitionCount ?? null,
   }
 }
 
 // Score-wide, one entry per measure index (0-30) — replaces the per-part `opts` that used
 // to be passed identically into all four parts' measure() calls.
 const demoMeasureProperties: MeasureProperty[] = [
-  measureProperty("repeatOpen"),                                                                              // M0
+  measureProperty("normal", { repeatStart: true }),                                                           // M0 — repeat opens at its left edge
   measureProperty(),                                                                                          // M1
   measureProperty(),                                                                                          // M2
   measureProperty("double"),                                                                                  // M3
-  measureProperty("repeatClose"),                                                                             // M4
+  measureProperty("normal", { repeatEnd: true, repetitionCount: 3 }),                                         // M4 — repeat closes here, played 3x
   measureProperty(),                                                                                          // M5
   measureProperty("normal", { keyChange: { key: "D", tonicMode: "do" } }),                                    // M6
   measureProperty(),                                                                                          // M7
@@ -99,7 +102,7 @@ const demoMeasureProperties: MeasureProperty[] = [
 // ── Soprano measures ─────────────────────────────────────────────────────
 
 const sopranoMeasures: Measure[] = [
-  // M0 — repeatOpen barline
+  // M0 — repeatStart
   measure( [
     n("s0-0", 1, "quarter"),
     n("s0-1", 3, "quarter"),
@@ -143,7 +146,7 @@ const sopranoMeasures: Measure[] = [
     n("s3-6", 7, "quarter", { articulations: ["fermata"] }),
   ]),
 
-  // M4 — repeatClose barline
+  // M4 — repeatEnd, repetitionCount 3
   measure( [
     n("s4-0", 5, "quarter", { tied: true }),
     n("s4-1", 5, "quarter", { tied: true }),
@@ -402,7 +405,7 @@ const sopranoMeasures: Measure[] = [
 // ── Alto measures ─────────────────────────────────────────────────────
 
 const altoMeasures: Measure[] = [
-  // M0 — repeatOpen barline
+  // M0 — repeatStart
   measure( [
     n("a0-0", 3, "quarter", { octave: -1 }),
     n("a0-1", 5, "quarter", { octave: -1 }),
@@ -446,7 +449,7 @@ const altoMeasures: Measure[] = [
     n("a3-6", 3, "quarter"),
   ]),
 
-  // M4 — repeatClose barline
+  // M4 — repeatEnd, repetitionCount 3
   measure( [
     n("a4-0", 3, "quarter"),
     n("a4-1", 5, "quarter"),
@@ -685,7 +688,7 @@ const altoMeasures: Measure[] = [
 // ── Tenor measures ─────────────────────────────────────────────────────
 
 const tenorMeasures: Measure[] = [
-  // M0 — repeatOpen barline
+  // M0 — repeatStart
   measure( [
     r("t0-r0", "quarter"),
     r("t0-r1", "quarter"),
@@ -717,7 +720,7 @@ const tenorMeasures: Measure[] = [
     r("t3-r3", "quarter"),
   ]),
 
-  // M4 — repeatClose barline
+  // M4 — repeatEnd, repetitionCount 3
   measure( [
     r("t4-r0", "quarter"),
     r("t4-r1", "quarter"),
@@ -936,7 +939,7 @@ const tenorMeasures: Measure[] = [
 // ── Bass measures ─────────────────────────────────────────────────────
 
 const bassMeasures: Measure[] = [
-  // M0 — repeatOpen barline
+  // M0 — repeatStart
   measure( [
     r("b0-r0", "quarter"),
     r("b0-r1", "quarter"),
@@ -968,7 +971,7 @@ const bassMeasures: Measure[] = [
     r("b3-r3", "quarter"),
   ]),
 
-  // M4 — repeatClose barline
+  // M4 — repeatEnd, repetitionCount 3
   measure( [
     r("b4-r0", "quarter"),
     r("b4-r1", "quarter"),
@@ -1410,6 +1413,14 @@ const slurs: Slur[] = [
   { id: "slur-tall-interior-s2", partId: "part-soprano", startNoteId: "s2-0", endNoteId: "s2-4", direction: "above" },
 ]
 
+// ── Voltas ─────────────────────────────────────────────────────────────────
+// Adjacent 1st/2nd endings right after the M0-M4 repeat, single measure each.
+
+const voltas: Score["voltas"] = [
+  { id: "volta-1", startIndex: 5, endIndex: 5, text: "1." },
+  { id: "volta-2", startIndex: 6, endIndex: 6, text: "2." },
+]
+
 // ── Demo Score ─────────────────────────────────────────────────────────────
 
 export const DEMO_SCORE: Score = {
@@ -1471,6 +1482,7 @@ export const DEMO_SCORE: Score = {
   pageBreaks: [],
   slurs,
   annotations,
+  voltas,
   displaySettings: DEFAULT_DISPLAY_SETTINGS,
   createdAt: "2026-05-08T00:00:00.000Z",
   updatedAt: "2026-07-04T06:33:05.578Z",

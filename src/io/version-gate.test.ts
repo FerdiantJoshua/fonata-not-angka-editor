@@ -53,8 +53,8 @@ function makeBareScoreAtVersion(version: string, displaySettings: object) {
 }
 
 describe("version gate", () => {
-  it("refuses a 2.1 fixture as a newer-version hard failure", () => {
-    const score = makeBareScoreAtVersion("2.1", DEFAULT_DISPLAY_SETTINGS)
+  it("refuses a 3.1 fixture as a newer-version hard failure", () => {
+    const score = makeBareScoreAtVersion("3.1", DEFAULT_DISPLAY_SETTINGS)
 
     const result = parseNotangka(JSON.stringify(score))
 

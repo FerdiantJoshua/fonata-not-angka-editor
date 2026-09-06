@@ -61,6 +61,7 @@ export interface RowLayout {
   partLyricTops: Record<string, Record<number, number>> // partId → { verseIndex → baseline }; a verse is absent from the inner map when it has no syllables anywhere in this row (hidden, no space reserved)
   partAnnotationTops: Record<string, number> // partId → baseline of the part's annotation band; absent if no annotations in the row
   systemAnnotationTop: number | null  // topmost system-band (partId:null) annotation baseline; null if none in the row
+  voltaBandTop: number | null  // absolute SVG y where the volta bracket pass draws; null if no volta touches this row (v31)
   barlineTop: number     // absolute SVG y where barlines start (below bar-number-box padding, above first-part note content)
   barNumberBoxBottom: number  // absolute SVG y of the bottom of the bar-number box row; use for key-change label placement
   contentX: number       // absolute SVG x where measures begin (after label + bar-number box)
@@ -138,6 +139,7 @@ interface RowPositions {
   barlineTop: number
   barNumberBoxBottom: number
   systemAnnotationTop: number | null
+  voltaBandTop: number | null
   rowContentBottom: number
 }
 
@@ -679,6 +681,29 @@ function computeLabelBandH(score: Score, group: RowGroup, fontSize: number): num
   return groupHasChangeLabel(score, group) ? fontSize * KEY_CHANGE_FONT_SCALE + LABEL_BAND_BOTTOM_GAP : 0
 }
 
+// ── Phase 3a3: volta band height (v31) ──────────────────────────────────────
+// Reserved above the annotation band, level with the bar-number box, only on rows a volta
+// touches — always exactly one bracket deep, since voltas never overlap (spec: repeat-structure
+// "Repeat and volta marks occupy dedicated vertical space").
+
+const VOLTA_BOTTOM_MARGIN = 4
+export const VOLTA_BAND_HEIGHT = 16 + VOLTA_BOTTOM_MARGIN // px — bracket stroke + text, one depth level
+
+function groupTouchesVolta(score: Score, group: RowGroup): boolean {
+  for (const pm of group.measures) {
+    const count = pm.isCollapsedBlock ? (pm.collapsedCount ?? 1) : 1
+    for (let i = 0; i < count; i++) {
+      const mi = pm.measureIndex + i
+      if (score.voltas.some((v) => v.startIndex <= mi && mi <= v.endIndex)) return true
+    }
+  }
+  return false
+}
+
+function computeVoltaBandH(score: Score, group: RowGroup): number {
+  return groupTouchesVolta(score, group) ? VOLTA_BAND_HEIGHT : 0
+}
+
 // Effective annotation band height for a single part (0 when no annotations in row).
 function resolvePartAnnotationBandH(
   partDepths: Record<string, number>,
@@ -698,6 +723,7 @@ function computePartHeightBudgets(
   partOrder: string[],
   annMetrics: AnnotationBandMetrics,
   labelBandH: number,
+  voltaBandH: number,
   displaySettings: Score["displaySettings"],
 ): PartHeightBudgets {
   const { partDepths, sysAnnotationBandH, bandH, stackStepH } = annMetrics
@@ -730,8 +756,8 @@ function computePartHeightBudgets(
       const noFirstPartBandExtraGap = firstPartBandH === 0 && sysAnnotationBandH > 0 ? ANNOTATION_BAND_BOTTOM_GAP : 0
       const minAboveForBox = firstPartBandH > 0
         // System band sits below box; part band sits below system band
-        ? barNumBoxBottom + labelBandH + sysAnnotationBandH + PART_ANNOTATION_TOP_GAP + firstPartNaturalAbove
-        : barNumBoxBottom + labelBandH + sysAnnotationBandH + noFirstPartBandExtraGap + numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
+        ? barNumBoxBottom + labelBandH + voltaBandH + sysAnnotationBandH + PART_ANNOTATION_TOP_GAP + firstPartNaturalAbove
+        : barNumBoxBottom + labelBandH + voltaBandH + sysAnnotationBandH + noFirstPartBandExtraGap + numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
       aboveH = Math.max(aboveH, minAboveForBox)
     }
     maxAbove[part.id] = aboveH
@@ -749,6 +775,8 @@ function computeRowPositions(
   partOrder: string[],
   heights: PartHeightBudgets,
   annMetrics: AnnotationBandMetrics,
+  voltaBandH: number,
+  labelBandH: number,
   displaySettings: Score["displaySettings"],
   rowY: number,
 ): RowPositions {
@@ -758,8 +786,12 @@ function computeRowPositions(
   const firstPartId = partOrder[0]
 
   const barNumberBoxBottom = rowY + BAR_NUMBER_BOX_TOP_MARGIN + fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA
+  // Below the key/meter-change label (if any) — renderKeyChangeLabels anchors its text
+  // directly at barNumberBoxBottom regardless of other reserved bands, so the volta band
+  // must start after it to avoid drawing on top of the label.
+  const voltaBandTop: number | null = voltaBandH > 0 ? barNumberBoxBottom + labelBandH : null
   const systemAnnotationTop: number | null = sysMaxDepth > 0
-    ? barNumberBoxBottom + ascent
+    ? barNumberBoxBottom + labelBandH + voltaBandH + ascent
     : null
 
   const partTops: Record<string, number> = {}
@@ -830,6 +862,7 @@ function computeRowPositions(
     barlineTop,
     barNumberBoxBottom,
     systemAnnotationTop,
+    voltaBandTop,
     rowContentBottom: partY - displaySettings.lineSpacing,  // drop the last inter-part gap
   }
 }
@@ -978,11 +1011,12 @@ export function computeLayout(
       rowMaxMeasure,
     )
     const labelBandH = computeLabelBandH(score, group, displaySettings.fontSize)
-    const heights = computePartHeightBudgets(group, visibleParts, partOrder, annMetrics, labelBandH, displaySettings)
+    const voltaBandH = computeVoltaBandH(score, group)
+    const heights = computePartHeightBudgets(group, visibleParts, partOrder, annMetrics, labelBandH, voltaBandH, displaySettings)
 
     // computeRowPositions is additive in rowY, so a y=0 trial call gives the row's true
     // height before we know where it'll land.
-    const trialPositions = computeRowPositions(group, visibleParts, partOrder, heights, annMetrics, displaySettings, 0)
+    const trialPositions = computeRowPositions(group, visibleParts, partOrder, heights, annMetrics, voltaBandH, labelBandH, displaySettings, 0)
     const thisRowH = trialPositions.rowContentBottom + LYRIC_BOTTOM_PAD
 
     if (viewMode !== "pageless") {
@@ -996,7 +1030,7 @@ export function computeLayout(
       }
     }
 
-    const positions = computeRowPositions(group, visibleParts, partOrder, heights, annMetrics, displaySettings, rowY)
+    const positions = computeRowPositions(group, visibleParts, partOrder, heights, annMetrics, voltaBandH, labelBandH, displaySettings, rowY)
     const { rowContentBottom, partBaselines } = positions
 
     const measureLayouts: MeasureLayout[] = []
@@ -1018,6 +1052,7 @@ export function computeLayout(
       partLyricTops: positions.partLyricTops,
       partAnnotationTops: positions.partAnnotationTops,
       systemAnnotationTop: positions.systemAnnotationTop,
+      voltaBandTop: positions.voltaBandTop,
       barlineTop: positions.barlineTop,
       barNumberBoxBottom: positions.barNumberBoxBottom,
       contentX,

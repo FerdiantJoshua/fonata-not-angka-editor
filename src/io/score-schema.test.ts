@@ -1,0 +1,66 @@
+import { describe, it, expect } from "vitest"
+import { scoreSchema } from "./score-schema"
+import { makeTestPart, makeTestScore } from "@/src/model/test-helpers"
+
+function validScore() {
+  const part = makeTestPart("s", "S", 4)
+  return makeTestScore([part])
+}
+
+describe("scoreSchema — barlineEnd / repeat fields", () => {
+  it("rejects the retired repeatOpen barline value", () => {
+    const score = validScore()
+    score.measureProperties[0] = { ...score.measureProperties[0], barlineEnd: "repeatOpen" as never }
+    expect(scoreSchema.safeParse(score).success).toBe(false)
+  })
+
+  it("rejects repetitionCount: 0", () => {
+    const score = validScore()
+    score.measureProperties[0] = { ...score.measureProperties[0], repeatEnd: true, repetitionCount: 0 }
+    expect(scoreSchema.safeParse(score).success).toBe(false)
+  })
+
+  it("rejects a negative repetitionCount", () => {
+    const score = validScore()
+    score.measureProperties[0] = { ...score.measureProperties[0], repeatEnd: true, repetitionCount: -3 }
+    expect(scoreSchema.safeParse(score).success).toBe(false)
+  })
+
+  it("accepts a valid positive repetitionCount", () => {
+    const score = validScore()
+    score.measureProperties[0] = { ...score.measureProperties[0], repeatEnd: true, repetitionCount: 3 }
+    expect(scoreSchema.safeParse(score).success).toBe(true)
+  })
+})
+
+describe("scoreSchema — voltas", () => {
+  it("rejects an inverted range", () => {
+    const score = validScore()
+    score.voltas = [{ id: "v1", startIndex: 2, endIndex: 1, text: "1." }]
+    expect(scoreSchema.safeParse(score).success).toBe(false)
+  })
+
+  it("rejects an out-of-range endIndex", () => {
+    const score = validScore()
+    score.voltas = [{ id: "v1", startIndex: 0, endIndex: 99, text: "1." }]
+    expect(scoreSchema.safeParse(score).success).toBe(false)
+  })
+
+  it("rejects an overlapping pair", () => {
+    const score = validScore()
+    score.voltas = [
+      { id: "v1", startIndex: 0, endIndex: 2, text: "1." },
+      { id: "v2", startIndex: 1, endIndex: 3, text: "2." },
+    ]
+    expect(scoreSchema.safeParse(score).success).toBe(false)
+  })
+
+  it("accepts adjacent, non-overlapping voltas", () => {
+    const score = validScore()
+    score.voltas = [
+      { id: "v1", startIndex: 0, endIndex: 1, text: "1." },
+      { id: "v2", startIndex: 2, endIndex: 3, text: "2." },
+    ]
+    expect(scoreSchema.safeParse(score).success).toBe(true)
+  })
+})

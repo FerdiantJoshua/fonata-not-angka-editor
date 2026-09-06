@@ -8,7 +8,7 @@ export type Duration = "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "
 export type Accidental = "sharp" | "flat" | "natural"
 export type ArticulationMark = "accent" | "staccato" | "fermata"
 export type AnnotationType = "dynamic" | "text" | "modulationCue" | "tempoChange" | "hairpin" | "navigation"
-export type BarlineType = "normal" | "double" | "final" | "repeatOpen" | "repeatClose"
+export type BarlineType = "normal" | "double" | "final" | "heavy" | "double-heavy"
 export type DynamicValue = "pp" | "p" | "mp" | "mf" | "f" | "ff" | "sfz"
 export type LayoutMode = "onePerRow"
 
@@ -46,6 +46,7 @@ export interface Score {
   pageBreaks: number[]   // sorted measure indices (0-based) where a page break is forced before that measure — mirrors lineBreaks; implies a row break too
   slurs: Slur[]
   annotations: Annotation[]
+  voltas: Volta[]
   displaySettings: ScoreDisplaySettings
   createdAt: string
   updatedAt: string
@@ -86,6 +87,22 @@ export interface MeasureProperty {
   keyChange: KeyChange | null
   collapsed: boolean
   collapseGroupSize: number | null
+  // repeatStart opens the repeat at this measure's LEFT edge; repeatEnd closes it at this
+  // measure's RIGHT edge. Booleans instead of a barlineEnd value — see BarlineType history.
+  repeatStart: boolean
+  repeatEnd: boolean
+  // Total play count (e.g. 3 renders "3x"). Only meaningful when repeatEnd is true;
+  // inert and not editable otherwise. null = conventional two passes, no label.
+  repetitionCount: number | null
+}
+
+// A 1st/2nd-ending bracket. Score-level span (like Slur/Annotation), not a per-measure
+// flag — adjacent voltas (e.g. |1.--|2.--|) can't be told apart from contiguity alone.
+export interface Volta {
+  id: string
+  startIndex: number   // inclusive measure index
+  endIndex: number     // inclusive measure index, >= startIndex
+  text: string         // freely editable; defaults to "1.", "2.", ... on creation
 }
 
 export interface Note {

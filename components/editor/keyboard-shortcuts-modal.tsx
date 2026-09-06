@@ -28,6 +28,8 @@ const shortcutGroups: ShortcutGroup[] = [
       { keys: ["Ctrl", "↓"], description: "Lower octave (dot below)" },
       { keys: ["Shift", "S"], description: "Toggle sharp" },
       { keys: ["Shift", "F"], description: "Toggle flat" },
+      { keys: ["/"], description: "Toggle sharp (alias)" },
+      { keys: ["\\"], description: "Toggle flat (alias)" },
       { keys: ["N"], description: "Toggle natural" },
     ],
   },
@@ -36,10 +38,11 @@ const shortcutGroups: ShortcutGroup[] = [
     shortcuts: [
       { keys: ["Shift", "1"], description: "Whole note" },
       { keys: ["Shift", "2"], description: "Half note" },
-      { keys: ["Shift", "4"], description: "Quarter note" },
-      { keys: ["Shift", "8"], description: "Eighth note" },
-      { keys: ["Shift", "6"], description: "Sixteenth note" },
-      { keys: ["."], description: "Toggle dotted" },
+      { keys: ["Shift", "3"], description: "Quarter note" },
+      { keys: ["Shift", "4"], description: "Eighth note" },
+      { keys: ["Shift", "5"], description: "Sixteenth note" },
+      { keys: ["Shift", "6"], description: "32nd note" },
+      { keys: ["."], description: "Insert a dot (sustain) note after the cursor" },
       { keys: ["-"], description: "Toggle tie" },
     ],
   },
@@ -66,6 +69,30 @@ const shortcutGroups: ShortcutGroup[] = [
     title: "Slur",
     shortcuts: [
       { keys: ["Ctrl", "Shift", "S"], description: "Apply/remove slur on selection" },
+      { keys: ["x"], description: "Flip selected slur's direction (above/below)" },
+      { keys: ["Delete"], description: "Remove the selected slur" },
+    ],
+  },
+  {
+    title: "Repeats & Voltas",
+    shortcuts: [
+      { keys: ["Ctrl", "Shift", "B"], description: "Add/remove a volta (1st/2nd ending)" },
+    ],
+  },
+  {
+    title: "Annotations",
+    shortcuts: [
+      { keys: ["Ctrl", "Alt", "K"], description: "Enter annotation mode" },
+      { keys: ["Ctrl", "Shift", "H"], description: "Add a crescendo hairpin over the selection" },
+      { keys: ["Alt", "↑", "↓"], description: "Cycle co-located (stacked) annotations" },
+    ],
+  },
+  {
+    title: "Measure & Score",
+    shortcuts: [
+      { keys: ["Ctrl", "K"], description: "Open key-change dialog at the cursor measure" },
+      { keys: ["Ctrl", "Shift", "K"], description: "Open time-signature-change dialog at the cursor measure" },
+      { keys: ["Ctrl", "Shift", "M"], description: "Collapse/expand a rest-only multi-measure block" },
     ],
   },
   {
@@ -76,7 +103,11 @@ const shortcutGroups: ShortcutGroup[] = [
       { keys: ["Tab"], description: "Next measure" },
       { keys: ["Shift", "Tab"], description: "Previous measure" },
       { keys: ["Shift", "←", "→"], description: "Extend selection" },
+      { keys: ["Shift", "↑", "↓"], description: "Extend selection to the part above/below" },
       { keys: ["Ctrl", "A"], description: "Select all in current voice" },
+      { keys: ["Enter"], description: "Enter input mode at the cursor" },
+      { keys: ["i"], description: "Enter input mode (select mode only)" },
+      { keys: ["Escape"], description: "Return to select mode" },
     ],
   },
   {
@@ -85,6 +116,7 @@ const shortcutGroups: ShortcutGroup[] = [
       { keys: ["Delete"], description: "Delete note, replace with rest" },
       { keys: ["Ctrl", "Z"], description: "Undo" },
       { keys: ["Ctrl", "Y"], description: "Redo" },
+      { keys: ["Ctrl", "Shift", "Z"], description: "Redo (alias)" },
       { keys: ["Ctrl", "C"], description: "Copy" },
       { keys: ["Ctrl", "V"], description: "Paste" },
       { keys: ["Ctrl", "X"], description: "Cut" },
@@ -99,14 +131,17 @@ const shortcutGroups: ShortcutGroup[] = [
     shortcuts: [
       { keys: ["Ctrl", "Alt", "L"], description: "Enter lyrics mode" },
       { keys: ["Space"], description: "Advance to next note (in lyrics mode)" },
-      { keys: ["-"], description: "Syllable break within word" },
+      { keys: ["-"], description: "Syllable break within word (hyphen)" },
+      { keys: ["_"], description: "Melisma — extend the syllable across notes" },
+      { keys: ["↑", "↓"], description: "Switch active verse (in lyrics mode)" },
+      { keys: ["Tab"], description: "Switch to the next part's lyrics" },
+      { keys: ["Shift", "Tab"], description: "Switch to the previous part's lyrics" },
       { keys: ["Enter"], description: "Exit lyrics mode" },
     ],
   },
   {
     title: "File",
     shortcuts: [
-      { keys: ["Ctrl", "N"], description: "New score" },
       { keys: ["Ctrl", "O"], description: "Open file" },
       { keys: ["Ctrl", "S"], description: "Save file" },
       { keys: ["?"], description: "Show this help" },

@@ -18,6 +18,7 @@ export type HitRegion =
   | { kind: "lineBreak"; measureIndex: number }
   | { kind: "pageBreak"; measureIndex: number }
   | { kind: "barline"; measureIndex: number }
+  | { kind: "volta"; voltaId: string }
 
 // ── data-hit attribute values ────────────────────────────────────────────────
 // Centralized here so every render pass that emits one imports from a single source
@@ -43,6 +44,9 @@ export function pageBreakHitValue(measureIndex: number): string {
 // measureIndex is always the measure to the barline's LEFT.
 export function barlineHitValue(measureIndex: number): string {
   return `barline:${measureIndex}`
+}
+export function voltaHitValue(voltaId: string): string {
+  return `volta:${voltaId}`
 }
 
 // Parses a `data-hit` attribute value back into a typed HitRegion.
@@ -82,6 +86,8 @@ export function parseDataHit(value: string): HitRegion | null {
       if (Number.isNaN(measureIndex)) return null
       return { kind: "barline", measureIndex }
     }
+    case "volta":
+      return rest ? { kind: "volta", voltaId: rest } : null
     default:
       return null
   }

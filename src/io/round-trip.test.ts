@@ -59,8 +59,40 @@ describe("round-trip: serialize -> parse deep equality", () => {
       id: "collapsed-fixture",
       title: "Collapsed Multi-rest Fixture",
       measureProperties: [
-        { barlineEnd: "normal", timeSignatureChange: null, keyChange: null, collapsed: true, collapseGroupSize: 2 },
-        { barlineEnd: "final", timeSignatureChange: null, keyChange: null, collapsed: true, collapseGroupSize: null },
+        { barlineEnd: "normal", timeSignatureChange: null, keyChange: null, collapsed: true, collapseGroupSize: 2, repeatStart: false, repeatEnd: false, repetitionCount: null },
+        { barlineEnd: "final", timeSignatureChange: null, keyChange: null, collapsed: true, collapseGroupSize: null, repeatStart: false, repeatEnd: false, repetitionCount: null },
+      ],
+    })
+    expectSuccessfulRoundTrip(score)
+  })
+
+  it("repeat marks, a repetition count, and two adjacent voltas", () => {
+    const timeSignature = { numerator: 4, denominator: 4 }
+    const part = {
+      id: "s",
+      name: "S",
+      color: "var(--primary)",
+      visible: true,
+      measures: Array.from({ length: 8 }, () => createMeasure(timeSignature)),
+      lyricLines: [],
+      hideEmptyVerses: false,
+    }
+    const score: Score = makeTestScore([part], {
+      id: "repeat-volta-fixture",
+      title: "Repeat + Volta Fixture",
+      measureProperties: Array.from({ length: 8 }, (_, i) => ({
+        barlineEnd: i === 7 ? "final" : "normal",
+        timeSignatureChange: null,
+        keyChange: null,
+        collapsed: false,
+        collapseGroupSize: null,
+        repeatStart: i === 0,
+        repeatEnd: i === 5,
+        repetitionCount: i === 5 ? 3 : null,
+      })),
+      voltas: [
+        { id: "v1", startIndex: 4, endIndex: 4, text: "1." },
+        { id: "v2", startIndex: 5, endIndex: 5, text: "2." },
       ],
     })
     expectSuccessfulRoundTrip(score)

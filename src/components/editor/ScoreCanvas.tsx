@@ -10,6 +10,7 @@ import { renderBarlines } from "@/src/renderer/barline-renderer"
 import { renderHeader, renderFooter, renderRunningHead, renderKeyChangeLabels, renderPartLabels } from "@/src/renderer/header-renderer"
 import { renderCursor } from "@/src/renderer/cursor-renderer"
 import { renderSlurs } from "@/src/renderer/slur-renderer"
+import { renderVoltas } from "@/src/renderer/volta-renderer"
 import { renderLyrics } from "@/src/renderer/lyric-renderer"
 import { renderAnnotations } from "@/src/renderer/annotation-renderer"
 import { hitTest, parseDataHit, resolveAnnotationDropTarget, DATA_HIT_ATTR, type HitRegion } from "@/src/renderer/hit-testing"
@@ -21,7 +22,7 @@ export interface ScoreCanvasProps {
   zoom: number
   viewMode: ViewMode
   selectedNoteId: string | null
-  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activeLyricLine" | "lyricDraft" | "selectedAnnotationId" | "annotationBand" | "activePart" | "selectedSlurId">
+  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activeLyricLine" | "lyricDraft" | "selectedAnnotationId" | "annotationBand" | "activePart" | "selectedSlurId" | "selectedVoltaId">
   onHit: (region: HitRegion, gesture: { kind: "click" | "dblclick" | "contextmenu"; shiftKey: boolean }) => void
   onAnnotationReanchor?: (annotationId: string, target: { partId: string | null; measureIndex: number; noteId: string | null }) => void
 }
@@ -154,6 +155,11 @@ export function ScoreCanvas({
   const slurElements = useMemo(
     () => renderSlurs(plan, score, editorState),
     [plan, score, editorState.selectedSlurId],
+  )
+
+  const voltaElements = useMemo(
+    () => renderVoltas(plan, score, editorState),
+    [plan, score, editorState.selectedVoltaId],
   )
 
   const lyricElements = useMemo(
@@ -361,6 +367,7 @@ export function ScoreCanvas({
             <g id="annotations">{annotationElements[page.pageIndex]}</g>
             <g id="cursor" className="score-cursor-overlay">{cursorElements[page.pageIndex]}</g>
             <g id="slurs">{slurElements[page.pageIndex]}</g>
+            <g id="voltas">{voltaElements[page.pageIndex]}</g>
             {effectiveViewMode === "page" && page.pageIndex < plan.pages.length - 1 && (
               // Drawn inside the page's own svg, not as document whitespace, so pages stay
               // contiguous in the DOM. Screen-only.
