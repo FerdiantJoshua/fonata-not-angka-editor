@@ -6,6 +6,87 @@ Organized newest-first by change/milestone.
 
 ---
 
+## repeat-system (2026-09-06) — decisions locked, implementation pending
+
+Exploration only so far. The 23 binding decisions below are final; nothing is built yet. Full
+working notes: `openspec/explore/2026-09-06-repeat-system.md` (+ its sequence-diagram companion).
+
+**The feature already existed and was broken.** `BarlineType` carried `repeatOpen`/`repeatClose`
+as values of `barlineEnd` — but `barlineEnd` renders at a measure's **right** edge, and an open
+repeat belongs at its **left**. `demo-score.ts` set `repeatOpen` on M0 meaning "repeat opens at
+M0" while it painted before M1. Never settable from the UI, so no user intent exists to preserve:
+the two values are deleted, and a 2.0 → 3.0 step coerces any legacy occurrence to `"normal"` with
+an entry in the existing soft-failure issues channel. Repeats become two booleans on
+`MeasureProperty` — `repeatStart`, `repeatEnd` — which cannot encode the off-by-one at all.
+
+**Voltas go in `Score.voltas`, not `measureProperties`.** The first design put a volta on each
+measure and derived bracket grouping by walking backward over contiguous volta measures. That
+cannot express `|1.--- |2.---|`: bars 5-8 are all contiguous, so the walk merges two brackets into
+one. A volta is a span, and the house pattern already separates the two — point facts live in
+`measureProperties`, spans live in `Score` (`slurs`, `annotations`, `lineBreaks`). Span objects
+also delete a workaround: the per-measure design accepted that inserting a bar mid-volta leaves
+stale hand-edited numbering to the right. Spans just grow, text untouched. The index-shift cost
+that argued against a Score-level array turned out to be already paid — `lineBreaks` is a bare
+measure-index array and rides through `shiftMeasureIndicesForInsert`/`ForDelete` (`measure-ops.ts:16,70`).
+
+**`barlineStart` was proposed, then dropped.** The only start-of-measure glyph with semantic
+weight is the open repeat, and that is the `repeatStart` boolean. A section-opening double bar is
+the previous measure's `barlineEnd: "double"` — identical pixels. Dropping it also dropped
+`reversed-final`, which existed solely because thin-thick is backwards at a start position. Final
+end vocabulary: `normal | double | final | heavy | double-heavy`.
+
+**No horizontal budget for the merged `:||:` glyph — measured, not assumed.** An early estimate of
+20-24px would have forced `computeLayout` to learn barline widths for the first time. Actual extent
+is `x-7.5 … x+7.5` = 15px against 18px of `MEASURE_RIGHT_PAD`(8) + `MEASURE_LEFT_PAD`(10) slack.
+Today's repeat glyphs already overhang 6.5px into those pads unreserved, so this is the established
+behaviour. Layout stays ignorant of barlines.
+
+**`renderBarlines` flips from measure-iteration to boundary-iteration.** A row of N measures has
+N+1 boundaries; each resolves through a pure `resolveBoundaryGlyph(left, right, position)` in a new
+`barline-glyphs.ts`. The table is small because `repeatStart` almost always just appends dots to
+the right of whatever the left glyph is — only `repeatEnd + repeatStart` needs a real merge. The
+`position` param (`rowStart` / `mid` / `rowEnd`) is what lets a composite split across a line break,
+and it absorbs the hardcoded row-start line at `barline-renderer.tsx:295-306` as boundary 0 rather
+than a special case bolted on after the loop.
+
+**Repetition count is a bar property, not a volta property** — a plain repeat with no volta can
+still be `3x`. So it lives on `MeasureProperty` and `barline-renderer` draws it, positioned from
+`row.voltaBandTop` so it and `volta-renderer` agree on the band without importing each other.
+
+**Volta creation reuses collapse's shape, because measure selection does not exist.**
+`EditorState.selection` is a `string[]` of note ids. Rather than add a measure-range primitive,
+`resolveVoltaAction` mirrors `resolveCollapseAction` (`measure-ops.ts:362`): derive min/max measure
+index from the note selection. Shared by a toolbar button beside collapse and by `Ctrl+Shift+B`, so
+the two can never diverge — the same contract the comment at `useKeyboardHandler.ts:585` records
+for collapse. Range adjustment afterwards is numeric in a `VoltaForm`, so no new selection concept
+is needed anywhere.
+
+**`Ctrl+Shift+B`, not `Ctrl+Shift+V`.** `Ctrl+Shift` is this editor's "act on the current
+selection, and toggle" namespace (M collapse, S slur, H hairpin, K time signature). `V` for volta
+was the better mnemonic but sits next to `Ctrl+V` paste, which the editor already owns. `E` for
+"ending" collides with Firefox devtools. Chrome's bookmarks-bar binding on `Ctrl+Shift+B` is
+preventable.
+
+**`keyboard-shortcuts-modal.tsx` audit, folded into this change.** Not a tangent — the change adds
+a shortcut, so the modal is being edited anyway. Four entries are wrong and ~19 are missing. The
+duration errors trace directly to a decision already in this file: the scheme switched from
+denominator-based (`Shift+4`=quarter, `Shift+8`=eighth) to sequential (`Shift+1`=whole…`Shift+6`=32nd),
+and the modal was never updated — it still shows the pre-switch keys. `Ctrl+N` is documented but
+handled nowhere, and `.` is described as "Toggle dotted", contradicting the invariant that a dot is
+its own independent `Note`.
+
+**New Score must reset `voltas`.** The same trap the 2.0 refactor hit: `handleCreateScore`'s
+`{ ...score, <overrides> }` silently inherits any field not named in the override list.
+`createNewScore` was extracted into `mutations/new-score.ts` precisely so this is unit-testable, so
+the reset ships with a test.
+
+**Deferred, deliberately:** nested repeats; validating orphan/dangling repeats (note that a
+`repeatEnd` with no preceding `repeatStart` is legal music — repeat to score start — and must never
+be flagged); coordinating repeats with the existing `navigation` annotations (D.S./D.C./Fine/Coda),
+which remain an independent jump system; line-break hinting around repeats and voltas.
+
+---
+
 ## extract-measure-properties (2026-09-06)
 
 Spec bumped v29→v30. Format version bumped 1.4→2.0 — the first MAJOR bump.
