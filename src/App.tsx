@@ -825,6 +825,7 @@ export default function NotAngkaEditor() {
     })
     setScore({
       ...score,
+      id: Math.random().toString(36).substring(2, 11),
       title: settings.title,
       subtitle: settings.subtitle,
       composer: settings.composer,
