@@ -6,8 +6,9 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { parseNotangka, serializeNotangka } from "./notangka-file"
 import { DEMO_SCORE } from "../model/demo-score"
-import { DEFAULT_DISPLAY_SETTINGS, CURRENT_VERSION } from "../model/constants"
+import { CURRENT_VERSION } from "../model/constants"
 import { createMeasure } from "../model/accessors/factory"
+import { makeTestScore } from "../model/test-helpers"
 import type { Score } from "../model"
 
 const SAMPLE_DIR = resolve(__dirname, "../../sample")
@@ -44,43 +45,24 @@ describe("round-trip: serialize -> parse deep equality", () => {
   })
 
   it("a collapsed multi-rest (no fixture above exercises this)", () => {
-    const headMeasure = { ...createMeasure(0, { numerator: 4, denominator: 4 }, "normal"), collapsed: true, collapseGroupSize: 2 }
-    const tailMeasure = { ...createMeasure(1, { numerator: 4, denominator: 4 }, "final"), collapsed: true, collapseGroupSize: null }
-    const score: Score = {
-      id: "collapsed-fixture",
-      version: CURRENT_VERSION,
-      title: "Collapsed Multi-rest Fixture",
-      subtitle: null,
-      composer: null,
-      composerLabel: null,
-      lyricist: null,
-      arranger: null,
-      footerText: null,
-      keySignature: { type: null, value: 0 },
-      tonicMode: "do",
-      timeSignature: { numerator: 4, denominator: 4 },
-      tempo: { bpm: 100, label: null },
-      parts: [
-        {
-          id: "s",
-          name: "S",
-          color: "var(--primary)",
-          visible: true,
-          measures: [headMeasure, tailMeasure],
-          lyricLines: [],
-          hideEmptyVerses: false,
-        },
-      ],
-      layoutMode: "onePerRow",
-      measuresPerRow: 4,
-      lineBreaks: [],
-      pageBreaks: [],
-      slurs: [],
-      annotations: [],
-      displaySettings: DEFAULT_DISPLAY_SETTINGS,
-      createdAt: "2026-01-01T00:00:00.000Z",
-      updatedAt: "2026-01-01T00:00:00.000Z",
+    const timeSignature = { numerator: 4, denominator: 4 }
+    const part = {
+      id: "s",
+      name: "S",
+      color: "var(--primary)",
+      visible: true,
+      measures: [createMeasure(timeSignature), createMeasure(timeSignature)],
+      lyricLines: [],
+      hideEmptyVerses: false,
     }
+    const score: Score = makeTestScore([part], {
+      id: "collapsed-fixture",
+      title: "Collapsed Multi-rest Fixture",
+      measureProperties: [
+        { barlineEnd: "normal", timeSignatureChange: null, keyChange: null, collapsed: true, collapseGroupSize: 2 },
+        { barlineEnd: "final", timeSignatureChange: null, keyChange: null, collapsed: true, collapseGroupSize: null },
+      ],
+    })
     expectSuccessfulRoundTrip(score)
   })
 })

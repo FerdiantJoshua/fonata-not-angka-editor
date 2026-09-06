@@ -2,7 +2,7 @@
 // (decision 1). parseNotangka never decides policy — caller does.
 import { CURRENT_VERSION, type Score } from "@/src/model"
 import { scoreSchema } from "./score-schema"
-import { resolveMigrationChain, applyMigrationChain, normalizeKeyChange, normalizeHideEmptyVerses } from "./migrations"
+import { resolveMigrationChain, applyMigrationChain, normalizeHideEmptyVerses } from "./migrations"
 
 export type ExportPrefs = Record<string, unknown>
 
@@ -62,18 +62,20 @@ function resolveScore(rawScore: unknown, exportPrefs: ExportPrefs): ParseResult 
     }
   }
 
-  const migrated = applyMigrationChain(rawScore, resolution.chain)
-  const normalized = normalizeKeyChange(migrated as Score)
+  const { result: migrated, issues: migrationIssues } = applyMigrationChain(rawScore, resolution.chain)
 
-  const validation = scoreSchema.safeParse(normalized)
-  if (validation.success) {
+  const validation = scoreSchema.safeParse(migrated)
+  if (validation.success && migrationIssues.length === 0) {
     return { kind: "success", score: normalizeHideEmptyVerses(validation.data as Score), exportPrefs }
   }
 
+  const schemaIssues = validation.success
+    ? []
+    : validation.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
   return {
     kind: "soft-failure",
-    score: normalizeHideEmptyVerses(normalized as Score),
-    issues: validation.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`),
+    score: normalizeHideEmptyVerses((validation.success ? validation.data : migrated) as Score),
+    issues: [...migrationIssues, ...schemaIssues],
     exportPrefs,
   }
 }

@@ -72,9 +72,9 @@ export function buildClipboardPayload(
   if (part) {
     // One pass over the part's notes builds the lookup; expandedRange then resolves in O(1) each.
     const infoById = new Map<string, { note: Note; measureIndex: number }>()
-    for (const measure of part.measures) {
-      for (const note of measure.notes) {
-        infoById.set(note.id, { note, measureIndex: measure.index })
+    for (let measureIndex = 0; measureIndex < part.measures.length; measureIndex++) {
+      for (const note of part.measures[measureIndex].notes) {
+        infoById.set(note.id, { note, measureIndex })
       }
     }
     for (const id of expandedRange) {

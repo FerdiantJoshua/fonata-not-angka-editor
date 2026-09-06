@@ -39,6 +39,7 @@ export interface Score {
   timeSignature: { numerator: number; denominator: number }
   tempo: { bpm: number; label: string | null }
   parts: Part[]
+  measureProperties: MeasureProperty[]   // one entry per measure index; .length is the authoritative measure count
   layoutMode: LayoutMode
   measuresPerRow: number
   lineBreaks: number[]
@@ -71,9 +72,15 @@ export interface KeyChange {
   tonicMode: TonicMode
 }
 
+// A bar's note content for one part. Position in Part.measures IS the measure index —
+// there is no `index` field to fall out of sync with it.
 export interface Measure {
-  index: number
   notes: Note[]
+}
+
+// Score-wide attributes of one measure index, shared by every part at that index.
+// Position in Score.measureProperties IS the measure index.
+export interface MeasureProperty {
   barlineEnd: BarlineType
   timeSignatureChange: { numerator: number; denominator: number } | null
   keyChange: KeyChange | null

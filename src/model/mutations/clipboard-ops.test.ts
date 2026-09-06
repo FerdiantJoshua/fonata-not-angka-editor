@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { DEFAULT_DISPLAY_SETTINGS } from "../constants"
+import { makeTestScore } from "../test-helpers"
 import { buildClipboardPayload, pasteAtCursor } from "./clipboard-ops"
 import type { Score, Part, Note, Annotation } from "../types"
 
@@ -25,37 +25,13 @@ function makeScore(): Score {
     color: "var(--primary)",
     visible: true,
     measures: [
-      { index: 0, notes: [makeNote("n0", 1), makeNote("n1", 2), makeNote("n2", 3), makeNote("n3", 4)], barlineEnd: "normal", timeSignatureChange: null, keyChange: null, collapsed: false, collapseGroupSize: null },
-      { index: 1, notes: [makeNote("n4", 5), makeNote("n5", 6), makeNote("n6", 7), makeNote("n7", 1)], barlineEnd: "final", timeSignatureChange: null, keyChange: null, collapsed: false, collapseGroupSize: null },
+      { notes: [makeNote("n0", 1), makeNote("n1", 2), makeNote("n2", 3), makeNote("n3", 4)] },
+      { notes: [makeNote("n4", 5), makeNote("n5", 6), makeNote("n6", 7), makeNote("n7", 1)] },
     ],
     lyricLines: [],
     hideEmptyVerses: false,
   }
-  return {
-    id: "test-score",
-    version: "1.0",
-    title: "Test",
-    subtitle: null,
-    composer: null,
-    composerLabel: null,
-    lyricist: null,
-    arranger: null,
-    footerText: null,
-    keySignature: { type: null, value: 0 },
-    tonicMode: "do",
-    timeSignature: { numerator: 4, denominator: 4 },
-    tempo: { bpm: 100, label: null },
-    parts: [part],
-    layoutMode: "onePerRow",
-    measuresPerRow: 4,
-    lineBreaks: [],
-    pageBreaks: [],
-    slurs: [],
-    annotations: [],
-    displaySettings: DEFAULT_DISPLAY_SETTINGS,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  }
+  return makeTestScore([part])
 }
 
 function annotationAt(patch: Partial<Annotation>): Annotation {

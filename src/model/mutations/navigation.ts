@@ -1,16 +1,16 @@
-import type { Score, Part } from "../types"
+import type { Score } from "../types"
 import { partById, noteAtCursor } from "../accessors/access"
 import type { CursorPosition } from "../../store/useEditorStore"
 
 // Only the group's head measure carries collapseGroupSize; interior measures just carry collapsed:true.
-export function groupHeadAndSize(part: Part, measureIndex: number): { headIndex: number; size: number } | null {
-  const m = part.measures[measureIndex]
-  if (!m?.collapsed) return null
-  if (m.collapseGroupSize !== null) return { headIndex: measureIndex, size: m.collapseGroupSize }
+export function groupHeadAndSize(score: Score, measureIndex: number): { headIndex: number; size: number } | null {
+  const mp = score.measureProperties[measureIndex]
+  if (!mp?.collapsed) return null
+  if (mp.collapseGroupSize !== null) return { headIndex: measureIndex, size: mp.collapseGroupSize }
   for (let i = measureIndex - 1; i >= 0; i--) {
-    const pm = part.measures[i]
-    if (!pm.collapsed) break
-    if (pm.collapseGroupSize !== null) return { headIndex: i, size: pm.collapseGroupSize }
+    const smp = score.measureProperties[i]
+    if (!smp.collapsed) break
+    if (smp.collapseGroupSize !== null) return { headIndex: i, size: smp.collapseGroupSize }
   }
   return null
 }
@@ -34,8 +34,8 @@ export function moveCursor(
     if (direction === "right") {
       // Already on a collapsed block: any rightward move exits past its end in one step —
       // never stops on the block's own (hidden) individual rest positions.
-      if (measure?.collapsed) {
-        const group = groupHeadAndSize(part, measureIndex)
+      if (score.measureProperties[measureIndex]?.collapsed) {
+        const group = groupHeadAndSize(score, measureIndex)
         const afterGroupIdx = group ? group.headIndex + group.size : measureIndex + 1
         return afterGroupIdx < part.measures.length ? { partId, measureIndex: afterGroupIdx, noteIndex: 0 } : cursor
       }
@@ -49,8 +49,8 @@ export function moveCursor(
       }
       return cursor  // clamp at end
     } else {
-      if (measure?.collapsed) {
-        const group = groupHeadAndSize(part, measureIndex)
+      if (score.measureProperties[measureIndex]?.collapsed) {
+        const group = groupHeadAndSize(score, measureIndex)
         const headIdx = group?.headIndex ?? measureIndex
         if (headIdx <= 0) return cursor
         const prevMeasure = part.measures[headIdx - 1]
@@ -61,7 +61,7 @@ export function moveCursor(
       }
       // Cross measure
       if (measureIndex > 0) {
-        const prevGroup = groupHeadAndSize(part, measureIndex - 1)
+        const prevGroup = groupHeadAndSize(score, measureIndex - 1)
         if (prevGroup) return { partId, measureIndex: prevGroup.headIndex, noteIndex: 0 }
         const prevMeasure = part.measures[measureIndex - 1]
         return { partId, measureIndex: measureIndex - 1, noteIndex: Math.max(0, prevMeasure.notes.length - 1) }
@@ -90,10 +90,9 @@ export function moveToNextMeasure(score: Score, cursor: CursorPosition): CursorP
   const { partId, measureIndex } = cursor
   const part = partById(score, partId)
   if (!part) return cursor
-  const curMeasure = part.measures[measureIndex]
   let nextMeasureIdx = measureIndex + 1
-  if (curMeasure?.collapsed) {
-    const group = groupHeadAndSize(part, measureIndex)
+  if (score.measureProperties[measureIndex]?.collapsed) {
+    const group = groupHeadAndSize(score, measureIndex)
     if (group) nextMeasureIdx = group.headIndex + group.size
   }
   if (nextMeasureIdx >= part.measures.length) return cursor
@@ -104,9 +103,8 @@ export function moveToPrevMeasure(score: Score, cursor: CursorPosition): CursorP
   const { partId, measureIndex } = cursor
   if (measureIndex <= 0) return cursor
   const part = partById(score, partId)
-  const prevMeasure = part?.measures[measureIndex - 1]
-  if (part && prevMeasure?.collapsed) {
-    const group = groupHeadAndSize(part, measureIndex - 1)
+  if (part && score.measureProperties[measureIndex - 1]?.collapsed) {
+    const group = groupHeadAndSize(score, measureIndex - 1)
     return { partId, measureIndex: group?.headIndex ?? measureIndex - 1, noteIndex: 0 }
   }
   return { partId, measureIndex: measureIndex - 1, noteIndex: 0 }

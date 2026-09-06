@@ -43,7 +43,7 @@ import {
   toggleTupletOnSelection,
 } from "@/src/model/mutations"
 import { setClipboard, getClipboard, readClipboardForPaste } from "@/src/model/clipboard"
-import { partById, measureAtCursor, noteAtCursor, annotationsAtSlot } from "@/src/model/accessors"
+import { partById, noteAtCursor, annotationsAtSlot } from "@/src/model/accessors"
 import { toast } from "@/hooks/use-toast"
 import type { EditorStore, CursorPosition } from "@/src/store/useEditorStore"
 import type { Score } from "@/src/model"
@@ -410,7 +410,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
 
   // A content-changing key on a collapsed block expands it first (its own undo step).
   function scoreForEdit(): Score {
-    if (cursorPosition && measureAtCursor(score, cursorPosition)?.collapsed) {
+    if (cursorPosition && score.measureProperties[cursorPosition.measureIndex]?.collapsed) {
       const result = expandMeasures(score, cursorPosition.measureIndex)
       setScore(result.score)
       return result.score

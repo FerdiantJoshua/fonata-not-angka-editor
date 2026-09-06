@@ -1,6 +1,6 @@
-import type { Score, Note, Duration, Accidental, ArticulationMark } from "../types"
+import type { Score, Note, MeasureProperty, Duration, Accidental, ArticulationMark } from "../types"
 import { DEFAULT_DIVISION, MAX_OCTAVE } from "../constants"
-import { createMeasure } from "../accessors/factory"
+import { createMeasure, createMeasureProperty } from "../accessors/factory"
 import { makeId } from "../accessors/id"
 import { noteTicks, durationTicks } from "../accessors/ticks"
 import { makeRest, makeDot, greedyFill } from "../accessors/note-factory"
@@ -375,6 +375,7 @@ function buildConsumeChain(
   cursor: CursorPosition,
   insertTicks: number,
   timeSignature: Score["timeSignature"],
+  propertiesForWrite: () => MeasureProperty[],
 ): { consumeChain: ConsumeEntry[]; availTicks: number } {
   let availTicks = 0
   const consumeChain: ConsumeEntry[] = []
@@ -385,16 +386,18 @@ function buildConsumeChain(
 
   outer: while (true) {
     if (mIdx >= firstPart.measures.length) {
-      // Auto-append a new measure to all parts
-      const prevLast = firstPart.measures.length - 1
+      // Auto-append a new measure to all parts, and one shared MeasureProperty entry
+      const mp = propertiesForWrite()
+      const prevLast = mp.length - 1
       if (prevLast >= 0) {
-        const prevBarline = firstPart.measures[prevLast].barlineEnd
-        firstPart.measures[prevLast] = { ...firstPart.measures[prevLast], barlineEnd: prevBarline === "final" ? "normal" : prevBarline }
+        const prevBarline = mp[prevLast].barlineEnd
+        mp[prevLast] = { ...mp[prevLast], barlineEnd: prevBarline === "final" ? "normal" : prevBarline }
       }
       for (let pi = 0; pi < newParts.length; pi++) {
         const part = partForWrite(pi)
-        part.measures.push(createMeasure(part.measures.length, timeSignature, "final"))
+        part.measures.push(createMeasure(timeSignature))
       }
+      mp.push(createMeasureProperty("final"))
       nIdx = 0
     }
 
@@ -562,7 +565,19 @@ export function placeSequence(
   if (partIdx < 0) return { score, newCursor: cursor }
   partForWrite(partIdx)  // the cursor part is always written
 
-  const { consumeChain, availTicks } = buildConsumeChain(newParts, partForWrite, partIdx, cursor, insertTicks, score.timeSignature)
+  // Copy-on-write: only clone measureProperties if the auto-append loop actually writes to it —
+  // an in-place write would write through to the previous score object and corrupt undo history.
+  let measureProperties = score.measureProperties
+  const propertiesForWrite = (): MeasureProperty[] => {
+    if (measureProperties === score.measureProperties) {
+      measureProperties = score.measureProperties.slice()
+    }
+    return measureProperties
+  }
+
+  const { consumeChain, availTicks } = buildConsumeChain(
+    newParts, partForWrite, partIdx, cursor, insertTicks, score.timeSignature, propertiesForWrite,
+  )
 
   if (availTicks < insertTicks) {
     return {
@@ -587,16 +602,8 @@ export function placeSequence(
   const warning = validateDotAndTupletPlacement(insertSeq, seqNoteMeasureIdx)
   if (warning) return { score, newCursor: cursor, warning }
 
-  // Only repair Measure.index where it diverges, to keep untouched measures shared.
-  for (let pi = 0; pi < newParts.length; pi++) {
-    if (newParts[pi].measures.some((m, i) => m.index !== i)) {
-      const part = partForWrite(pi)
-      part.measures = part.measures.map((m, i) => (m.index === i ? m : { ...m, index: i }))
-    }
-  }
-
   return {
-    score: { ...score, parts: newParts },
+    score: { ...score, parts: newParts, measureProperties },
     newCursor: { partId, measureIndex: newCursorMeasureIdx, noteIndex: newCursorNoteIdx },
     consumedNoteIds,
   }

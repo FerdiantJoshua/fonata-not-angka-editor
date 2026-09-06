@@ -1,4 +1,4 @@
-import type { Score, Note, Measure, LyricLine, Annotation, Slur } from "./types"
+import type { Score, Note, Measure, MeasureProperty, LyricLine, Annotation, Slur } from "./types"
 import { CURRENT_VERSION, DEFAULT_DISPLAY_SETTINGS } from "./constants"
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -43,14 +43,16 @@ function t32(pos: Pos): NonNullable<Note["tuplet"]> { return { position: pos, ra
 function t54(pos: Pos): NonNullable<Note["tuplet"]> { return { position: pos, ratio: { actual: 5, normal: 4 } } }
 function t76(pos: Pos): NonNullable<Note["tuplet"]> { return { position: pos, ratio: { actual: 7, normal: 6 } } }
 
-function measure(
-  index: number,
-  notes: Note[],
-  barlineEnd: Measure["barlineEnd"] = "normal",
-  opts: Partial<Pick<Measure, "timeSignatureChange" | "keyChange" | "collapsed" | "collapseGroupSize">> = {},
-): Measure {
+function measure(notes: Note[]): Measure {
+  return { notes }
+}
+
+function measureProperty(
+  barlineEnd: MeasureProperty["barlineEnd"] = "normal",
+  opts: Partial<Pick<MeasureProperty, "timeSignatureChange" | "keyChange" | "collapsed" | "collapseGroupSize">> = {},
+): MeasureProperty {
   return {
-    index, notes, barlineEnd,
+    barlineEnd,
     timeSignatureChange: opts.timeSignatureChange ?? null,
     keyChange: opts.keyChange ?? null,
     collapsed: opts.collapsed ?? false,
@@ -58,19 +60,55 @@ function measure(
   }
 }
 
+// Score-wide, one entry per measure index (0-30) — replaces the per-part `opts` that used
+// to be passed identically into all four parts' measure() calls.
+const demoMeasureProperties: MeasureProperty[] = [
+  measureProperty("repeatOpen"),                                                                              // M0
+  measureProperty(),                                                                                          // M1
+  measureProperty(),                                                                                          // M2
+  measureProperty("double"),                                                                                  // M3
+  measureProperty("repeatClose"),                                                                             // M4
+  measureProperty(),                                                                                          // M5
+  measureProperty("normal", { keyChange: { key: "D", tonicMode: "do" } }),                                    // M6
+  measureProperty(),                                                                                          // M7
+  measureProperty("double"),                                                                                  // M8
+  measureProperty(),                                                                                          // M9
+  measureProperty("normal", { keyChange: { key: "Db", tonicMode: "do" } }),                                   // M10
+  measureProperty(),                                                                                          // M11
+  measureProperty(),                                                                                          // M12
+  measureProperty(),                                                                                          // M13
+  measureProperty(),                                                                                          // M14
+  measureProperty(),                                                                                          // M15
+  measureProperty(),                                                                                          // M16
+  measureProperty("normal", { timeSignatureChange: { numerator: 3, denominator: 4 } }),                       // M17
+  measureProperty("normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: { key: "C", tonicMode: "do" } }), // M18
+  measureProperty(),                                                                                          // M19
+  measureProperty("double"),                                                                                  // M20
+  measureProperty(),                                                                                          // M21
+  measureProperty(),                                                                                          // M22
+  measureProperty(),                                                                                          // M23
+  measureProperty(),                                                                                          // M24
+  measureProperty(),                                                                                          // M25
+  measureProperty(),                                                                                          // M26
+  measureProperty(),                                                                                          // M27
+  measureProperty(),                                                                                          // M28
+  measureProperty(),                                                                                          // M29
+  measureProperty("final"),                                                                                   // M30
+]
+
 // ── Soprano measures ─────────────────────────────────────────────────────
 
 const sopranoMeasures: Measure[] = [
   // M0 — repeatOpen barline
-  measure(0, [
+  measure( [
     n("s0-0", 1, "quarter"),
     n("s0-1", 3, "quarter"),
     n("s0-2", 5, "quarter"),
     n("s0-3", 1, "quarter", { octave: 1 }),
-  ], "repeatOpen"),
+  ]),
 
   // M1
-  measure(1, [
+  measure( [
     n("s1-0", 5, "eighth"),
     n("s1-1", 1, "eighth", { octave: 1 }),
     n("s1-2", 3, "eighth"),
@@ -82,7 +120,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M2
-  measure(2, [
+  measure( [
     n("s2-0", 1, "eighth", { accidental: "sharp" }),
     d("s2-1", "sixteenth"),
     n("s2-2", 3, "eighth"),
@@ -95,7 +133,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M3 — double barline
-  measure(3, [
+  measure( [
     n("s3-0", 5, "eighth", { octave: 2, articulations: ["accent"] }),
     n("s3-1", 3, "eighth"),
     n("s3-2", 1, "eighth"),
@@ -103,18 +141,18 @@ const sopranoMeasures: Measure[] = [
     n("s3-4", 5, "eighth", { octave: 1, accidental: "natural" }),
     n("s3-5", 6, "eighth", { octave: -1 }),
     n("s3-6", 7, "quarter", { articulations: ["fermata"] }),
-  ], "double"),
+  ]),
 
   // M4 — repeatClose barline
-  measure(4, [
+  measure( [
     n("s4-0", 5, "quarter", { tied: true }),
     n("s4-1", 5, "quarter", { tied: true }),
     n("s4-2", 3, "quarter", { tied: true }),
     n("s4-3", 3, "quarter"),
-  ], "repeatClose"),
+  ]),
 
   // M5
-  measure(5, [
+  measure( [
     n("s5-0", 5, "quarter"),
     d("s5-1", "quarter"),
     n("s5-2", 3, "quarter"),
@@ -122,15 +160,15 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M6 — key change to D
-  measure(6, [
+  measure( [
     n("s6-0", 1, "quarter"),
     d("s6-1", "quarter"),
     d("s6-2", "quarter"),
     d("s6-3", "quarter"),
-  ], "normal", { keyChange: { key: "D", tonicMode: "do" } }),
+  ]),
 
   // M7
-  measure(7, [
+  measure( [
     r("s7-0", "quarter"),
     r("s7-1", "quarter"),
     n("s7-2", 1, "quarter"),
@@ -138,15 +176,15 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M8 — double barline
-  measure(8, [
+  measure( [
     r("s8-0", "quarter"),
     r("s8-1", "quarter"),
     r("s8-2", "quarter"),
     r("s8-3", "quarter"),
-  ], "double"),
+  ]),
 
   // M9
-  measure(9, [
+  measure( [
     n("s9-0", 1, "quarter"),
     d("s9-1", "eighth"),
     d("s9-2", "sixteenth"),
@@ -159,7 +197,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M10 — key change to Db
-  measure(10, [
+  measure( [
     n("s10-0", 1, "quarter"),
     n("s10-1", 2, "eighth"),
     d("s10-2", "sixteenth"),
@@ -169,10 +207,10 @@ const sopranoMeasures: Measure[] = [
     n("s10-6", 6, "eighth", { tuplet: t32("end") }),
     n("s10-7", 7, "eighth"),
     n("s10-8", 1, "eighth", { octave: 1 }),
-  ], "normal", { keyChange: { key: "Db", tonicMode: "do" } }),
+  ]),
 
   // M11
-  measure(11, [
+  measure( [
     n("s11-0", 1, "quarter", { tuplet: t32("start") }),
     n("s11-1", 3, "quarter", { tuplet: t32("middle") }),
     n("s11-2", 5, "quarter", { tuplet: t32("end") }),
@@ -181,7 +219,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M12
-  measure(12, [
+  measure( [
     n("s12-0", 1, "quarter"),
     n("s12-1", 2, "quarter"),
     n("s12-2", 3, "quarter"),
@@ -193,7 +231,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M13
-  measure(13, [
+  measure( [
     n("s13-0", 1, "eighth", { tuplet: t76("start") }),
     n("s13-1", 2, "eighth", { tuplet: t76("middle") }),
     n("s13-2", 3, "eighth", { tuplet: t76("middle") }),
@@ -205,21 +243,21 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M14
-  measure(14, [
+  measure( [
     n("s14-0", 1, "half", { tuplet: t32("start") }),
     n("s14-1", 3, "half", { tuplet: t32("middle") }),
     n("s14-2", 5, "half", { tuplet: t32("end") }),
   ]),
 
   // M15 — under-full on purpose (3/4 beats), triggers the invalid-measure flag
-  measure(15, [
+  measure( [
     r("nmqnkao711", "quarter"),
     r("nmqnkao712", "quarter"),
     r("nmqnkao713", "quarter"),
   ]),
 
   // M16
-  measure(16, [
+  measure( [
     r("nmqnkaoly9", "quarter"),
     r("nmqnkaolya", "quarter"),
     r("nmqnkaolyb", "quarter"),
@@ -227,22 +265,22 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M17 — time signature change to 3/4
-  measure(17, [
+  measure( [
     n("mmqnkaw911", 1, "quarter"),
     n("mmqnkawak2", 2, "quarter"),
     n("mmqnkawcn3", 3, "quarter"),
-  ], "normal", { timeSignatureChange: { numerator: 3, denominator: 4 } }),
+  ]),
 
   // M18 — key change to C; time signature change to 4/4
-  measure(18, [
+  measure( [
     r("nmqnkaqf1p", "quarter"),
     r("nmqnkaqf1q", "quarter"),
     r("nmqnkaqf1r", "quarter"),
     r("nmqnkaqf1s", "quarter"),
-  ], "normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: { key: "C", tonicMode: "do" } }),
+  ]),
 
   // M19
-  measure(19, [
+  measure( [
     r("nmqnkaqjgx", "quarter"),
     r("nmqnkaqjgy", "quarter"),
     r("nmqnkaqjgz", "quarter"),
@@ -250,15 +288,15 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M20 — double barline
-  measure(20, [
+  measure( [
     r("nmqnlj10g1d", "quarter"),
     r("nmqnlj10g1e", "quarter"),
     r("nmqnlj10g1f", "quarter"),
     r("nmqnlj10g1g", "quarter"),
-  ], "double"),
+  ]),
 
   // M21 — Bagimu Negeri section begins (appended, measures 21-30)
-  measure(21, [
+  measure( [
     r("nmqgfg9lr3l", "quarter"),
     r("nmqgfg9lr3m", "quarter"),
     r("nmqgfg9lr3n", "quarter"),
@@ -266,7 +304,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M22
-  measure(22, [
+  measure( [
     r("nmqgfi6dd75", "quarter"),
     r("nmqgfi6dd76", "quarter"),
     r("nmqgfi6dd77", "quarter"),
@@ -274,7 +312,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M23
-  measure(23, [
+  measure( [
     n("mmqgfmn5y30", 5, "quarter", { accidental: "sharp" }),
     n("mmqgfh2mi6", 1, "eighth", { octave: 1 }),
     d("mmqgfh7028", "sixteenth"),
@@ -284,7 +322,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M24
-  measure(24, [
+  measure( [
     n("mmqgfhgwjd", 5, "eighth"),
     d("mmqgfhl8ai", "sixteenth"),
     n("mmqgfho91l", 5, "sixteenth"),
@@ -296,7 +334,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M25
-  measure(25, [
+  measure( [
     n("mmqgfic9tt", 4, "quarter", { octave: 1 }),
     n("mmqgfiezzu", 5, "eighth", { octave: 1 }),
     d("mmqgfigmow", "sixteenth"),
@@ -306,7 +344,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M26
-  measure(26, [
+  measure( [
     n("mmqgfj4ft12", 1, "eighth", { octave: 1 }),
     d("mmqgfj6kw14", "sixteenth"),
     n("mmqgfj6ts16", 1, "sixteenth", { octave: 1 }),
@@ -318,7 +356,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M27
-  measure(27, [
+  measure( [
     n("mmqgfjn0f1k", 5, "quarter"),
     n("mmqgfk1vs1n", 1, "eighth", { octave: 1 }),
     d("mmqgfk4i11p", "sixteenth"),
@@ -328,7 +366,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M28
-  measure(28, [
+  measure( [
     n("mmqgfkhew1v", 5, "eighth"),
     d("mmqgfkjgk1x", "sixteenth"),
     n("mmqgfkkmi1z", 5, "sixteenth"),
@@ -340,7 +378,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M29
-  measure(29, [
+  measure( [
     n("mmqgflarg2m", 4, "quarter", { octave: 1 }),
     n("mmqgfl0a92f", 5, "eighth", { octave: 1 }),
     d("mmqgfl1ey2h", "sixteenth"),
@@ -350,7 +388,7 @@ const sopranoMeasures: Measure[] = [
   ]),
 
   // M30 — final barline
-  measure(30, [
+  measure( [
     r("mmqgfllmo2q", "sixteenth"),
     n("mmqgflmax2t", 2, "sixteenth", { octave: 1 }),
     n("mmqgflmft2v", 3, "sixteenth", { octave: 1 }),
@@ -358,22 +396,22 @@ const sopranoMeasures: Measure[] = [
     n("mmqgfloox2x", 3, "quarter", { octave: 1 }),
     n("mmqgfloyp2y", 2, "quarter", { octave: 1 }),
     n("mmqgflpc42z", 1, "quarter", { octave: 1 }),
-  ], "final"),
+  ]),
 ]
 
 // ── Alto measures ─────────────────────────────────────────────────────
 
 const altoMeasures: Measure[] = [
   // M0 — repeatOpen barline
-  measure(0, [
+  measure( [
     n("a0-0", 3, "quarter", { octave: -1 }),
     n("a0-1", 5, "quarter", { octave: -1 }),
     n("a0-2", 1, "quarter"),
     n("a0-3", 6, "quarter", { octave: -1 }),
-  ], "repeatOpen"),
+  ]),
 
   // M1
-  measure(1, [
+  measure( [
     n("a1-0", 3, "eighth"),
     n("a1-1", 5, "eighth"),
     n("a1-2", 3, "eighth", { accidental: "sharp" }),
@@ -385,7 +423,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M2
-  measure(2, [
+  measure( [
     n("a2-0", 3, "eighth"),
     d("a2-1", "sixteenth"),
     n("a2-2", 5, "eighth"),
@@ -398,7 +436,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M3 — double barline
-  measure(3, [
+  measure( [
     n("a3-0", 3, "eighth"),
     n("a3-1", 5, "eighth"),
     n("a3-2", 3, "eighth"),
@@ -406,18 +444,18 @@ const altoMeasures: Measure[] = [
     n("a3-4", 3, "eighth"),
     n("a3-5", 5, "eighth"),
     n("a3-6", 3, "quarter"),
-  ], "double"),
+  ]),
 
   // M4 — repeatClose barline
-  measure(4, [
+  measure( [
     n("a4-0", 3, "quarter"),
     n("a4-1", 5, "quarter"),
     n("a4-2", 1, "quarter"),
     n("a4-3", 3, "quarter"),
-  ], "repeatClose"),
+  ]),
 
   // M5
-  measure(5, [
+  measure( [
     n("a5-0", 3, "quarter"),
     d("a5-1", "quarter"),
     n("a5-2", 1, "quarter"),
@@ -425,15 +463,15 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M6 — key change to D
-  measure(6, [
+  measure( [
     n("a6-0", 5, "quarter"),
     d("a6-1", "quarter"),
     d("a6-2", "quarter"),
     d("a6-3", "quarter"),
-  ], "normal", { keyChange: { key: "D", tonicMode: "do" } }),
+  ]),
 
   // M7
-  measure(7, [
+  measure( [
     r("a7-0", "quarter"),
     r("a7-1", "quarter"),
     n("a7-2", 5, "quarter"),
@@ -441,15 +479,15 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M8 — double barline
-  measure(8, [
+  measure( [
     r("a8-0", "quarter"),
     r("a8-1", "quarter"),
     r("a8-2", "quarter"),
     r("a8-3", "quarter"),
-  ], "double"),
+  ]),
 
   // M9
-  measure(9, [
+  measure( [
     n("a9-0", 5, "quarter"),
     d("a9-1", "eighth"),
     d("a9-2", "sixteenth"),
@@ -462,7 +500,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M10 — key change to Db
-  measure(10, [
+  measure( [
     n("a10-0", 3, "quarter"),
     n("a10-1", 5, "eighth"),
     d("a10-2", "sixteenth"),
@@ -472,10 +510,10 @@ const altoMeasures: Measure[] = [
     n("a10-6", 5, "eighth", { tuplet: t32("end") }),
     n("a10-7", 3, "eighth"),
     n("a10-8", 1, "eighth"),
-  ], "normal", { keyChange: { key: "Db", tonicMode: "do" } }),
+  ]),
 
   // M11
-  measure(11, [
+  measure( [
     n("a11-0", 3, "quarter", { tuplet: t32("start") }),
     n("a11-1", 1, "quarter", { tuplet: t32("middle") }),
     n("a11-2", 3, "quarter", { tuplet: t32("end") }),
@@ -484,7 +522,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M12
-  measure(12, [
+  measure( [
     n("a12-0", 5, "quarter"),
     n("a12-1", 3, "quarter"),
     n("a12-2", 1, "quarter"),
@@ -496,7 +534,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M13
-  measure(13, [
+  measure( [
     n("a13-0", 3, "eighth", { tuplet: t76("start") }),
     n("a13-1", 5, "eighth", { tuplet: t76("middle") }),
     n("a13-2", 3, "eighth", { tuplet: t76("middle") }),
@@ -508,14 +546,14 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M14
-  measure(14, [
+  measure( [
     n("a14-0", 3, "half", { tuplet: t32("start") }),
     n("a14-1", 5, "half", { tuplet: t32("middle") }),
     n("a14-2", 3, "half", { tuplet: t32("end") }),
   ]),
 
   // M15
-  measure(15, [
+  measure( [
     r("nmqnkao715", "quarter"),
     r("nmqnkao716", "quarter"),
     r("nmqnkao717", "quarter"),
@@ -523,7 +561,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M16 — over-full on purpose (5/4 beats), triggers the invalid-measure flag
-  measure(16, [
+  measure( [
     r("nmqnkaolyd", "quarter"),
     r("nmqnkaolye", "quarter"),
     r("nmqnkaolyf", "quarter"),
@@ -532,22 +570,22 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M17 — time signature change to 3/4
-  measure(17, [
+  measure( [
     r("nmqnkaoz1l", "quarter"),
     r("nmqnkaoz1m", "quarter"),
     r("nmqnkaoz1n", "quarter"),
-  ], "normal", { timeSignatureChange: { numerator: 3, denominator: 4 } }),
+  ]),
 
   // M18 — key change to C; time signature change to 4/4
-  measure(18, [
+  measure( [
     r("nmqnkaqf1t", "quarter"),
     r("nmqnkaqf1u", "quarter"),
     r("nmqnkaqf1v", "quarter"),
     r("nmqnkaqf1w", "quarter"),
-  ], "normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: { key: "C", tonicMode: "do" } }),
+  ]),
 
   // M19
-  measure(19, [
+  measure( [
     r("nmqnkaqjg11", "quarter"),
     r("nmqnkaqjg12", "quarter"),
     r("nmqnkaqjg13", "quarter"),
@@ -555,15 +593,15 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M20 — double barline
-  measure(20, [
+  measure( [
     r("nmqnlj10g1h", "quarter"),
     r("nmqnlj10g1i", "quarter"),
     r("nmqnlj10g1j", "quarter"),
     r("nmqnlj10g1k", "quarter"),
-  ], "double"),
+  ]),
 
   // M21 — Bagimu Negeri section begins (appended, measures 21-30)
-  measure(21, [
+  measure( [
     r("nmqgfg9lr4h", "quarter"),
     r("nmqgfg9lr4i", "quarter"),
     r("nmqgfg9lr4j", "quarter"),
@@ -571,7 +609,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M22
-  measure(22, [
+  measure( [
     r("nmqgfi6dd79", "quarter"),
     r("nmqgfi6dd7a", "quarter"),
     r("nmqgfi6dd7b", "quarter"),
@@ -579,7 +617,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M23
-  measure(23, [
+  measure( [
     n("mmqgfmv8g31", 1, "quarter", { accidental: "flat" }),
     n("mmqgfrkma36", 5, "eighth"),
     n("mmqgfrleg38", 5, "eighth"),
@@ -588,7 +626,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M24
-  measure(24, [
+  measure( [
     r("nmqgfg9lr4p", "quarter"),
     r("nmqgfg9lr4q", "quarter"),
     r("nmqgfg9lr4r", "quarter"),
@@ -596,7 +634,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M25
-  measure(25, [
+  measure( [
     r("nmqgfg9lr4t", "quarter"),
     r("nmqgfg9lr4u", "quarter"),
     r("nmqgfg9lr4v", "quarter"),
@@ -604,7 +642,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M26
-  measure(26, [
+  measure( [
     r("nmqgfg9lr4x", "quarter"),
     r("nmqgfg9lr4y", "quarter"),
     r("nmqgfg9lr4z", "quarter"),
@@ -612,7 +650,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M27
-  measure(27, [
+  measure( [
     r("nmqgfg9lr51", "quarter"),
     r("nmqgfg9lr52", "quarter"),
     r("nmqgfg9lr53", "quarter"),
@@ -620,7 +658,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M28
-  measure(28, [
+  measure( [
     r("nmqgfg9lr55", "quarter"),
     r("nmqgfg9lr56", "quarter"),
     r("nmqgfg9lr57", "quarter"),
@@ -628,7 +666,7 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M29
-  measure(29, [
+  measure( [
     r("nmqgfg9lr59", "quarter"),
     r("nmqgfg9lr5a", "quarter"),
     r("nmqgfg9lr5b", "quarter"),
@@ -636,27 +674,27 @@ const altoMeasures: Measure[] = [
   ]),
 
   // M30 — final barline
-  measure(30, [
+  measure( [
     r("nmqgfkt6m7p", "quarter"),
     r("nmqgfkt6m7q", "quarter"),
     r("nmqgfkt6m7r", "quarter"),
     r("nmqgfkt6m7s", "quarter"),
-  ], "final"),
+  ]),
 ]
 
 // ── Tenor measures ─────────────────────────────────────────────────────
 
 const tenorMeasures: Measure[] = [
   // M0 — repeatOpen barline
-  measure(0, [
+  measure( [
     r("t0-r0", "quarter"),
     r("t0-r1", "quarter"),
     r("t0-r2", "quarter"),
     r("t0-r3", "quarter"),
-  ], "repeatOpen"),
+  ]),
 
   // M1
-  measure(1, [
+  measure( [
     r("t1-r0", "quarter"),
     r("t1-r1", "quarter"),
     r("t1-r2", "quarter"),
@@ -664,7 +702,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M2
-  measure(2, [
+  measure( [
     r("t2-r0", "quarter"),
     r("t2-r1", "quarter"),
     r("t2-r2", "quarter"),
@@ -672,23 +710,23 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M3 — double barline
-  measure(3, [
+  measure( [
     r("t3-r0", "quarter"),
     r("t3-r1", "quarter"),
     r("t3-r2", "quarter"),
     r("t3-r3", "quarter"),
-  ], "double"),
+  ]),
 
   // M4 — repeatClose barline
-  measure(4, [
+  measure( [
     r("t4-r0", "quarter"),
     r("t4-r1", "quarter"),
     r("t4-r2", "quarter"),
     r("t4-r3", "quarter"),
-  ], "repeatClose"),
+  ]),
 
   // M5
-  measure(5, [
+  measure( [
     r("t5-r0", "quarter"),
     r("t5-r1", "quarter"),
     r("t5-r2", "quarter"),
@@ -696,15 +734,15 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M6 — key change to D
-  measure(6, [
+  measure( [
     r("t6-r0", "quarter"),
     r("t6-r1", "quarter"),
     r("t6-r2", "quarter"),
     r("t6-r3", "quarter"),
-  ], "normal", { keyChange: { key: "D", tonicMode: "do" } }),
+  ]),
 
   // M7
-  measure(7, [
+  measure( [
     r("t7-r0", "quarter"),
     r("t7-r1", "quarter"),
     r("t7-r2", "quarter"),
@@ -712,15 +750,15 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M8 — double barline
-  measure(8, [
+  measure( [
     r("t8-r0", "quarter"),
     r("t8-r1", "quarter"),
     r("t8-r2", "quarter"),
     r("t8-r3", "quarter"),
-  ], "double"),
+  ]),
 
   // M9
-  measure(9, [
+  measure( [
     r("t9-r0", "quarter"),
     r("t9-r1", "quarter"),
     r("t9-r2", "quarter"),
@@ -728,15 +766,15 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M10 — key change to Db
-  measure(10, [
+  measure( [
     r("t10-r0", "quarter"),
     r("t10-r1", "quarter"),
     r("t10-r2", "quarter"),
     r("t10-r3", "quarter"),
-  ], "normal", { keyChange: { key: "Db", tonicMode: "do" } }),
+  ]),
 
   // M11
-  measure(11, [
+  measure( [
     r("t11-r0", "quarter"),
     r("t11-r1", "quarter"),
     r("t11-r2", "quarter"),
@@ -744,7 +782,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M12
-  measure(12, [
+  measure( [
     r("t12-r0", "quarter"),
     r("t12-r1", "quarter"),
     r("t12-r2", "quarter"),
@@ -752,7 +790,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M13
-  measure(13, [
+  measure( [
     r("t13-r0", "quarter"),
     r("t13-r1", "quarter"),
     r("t13-r2", "quarter"),
@@ -760,7 +798,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M14
-  measure(14, [
+  measure( [
     r("t14-r0", "quarter"),
     r("t14-r1", "quarter"),
     r("t14-r2", "quarter"),
@@ -768,7 +806,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M15
-  measure(15, [
+  measure( [
     r("t15-r0", "quarter"),
     r("t15-r1", "quarter"),
     r("t15-r2", "quarter"),
@@ -776,7 +814,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M16
-  measure(16, [
+  measure( [
     r("t16-r0", "quarter"),
     r("t16-r1", "quarter"),
     r("t16-r2", "quarter"),
@@ -784,22 +822,22 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M17 — time signature change to 3/4
-  measure(17, [
+  measure( [
     r("t17-r0", "quarter"),
     r("t17-r1", "quarter"),
     r("t17-r2", "quarter"),
-  ], "normal", { timeSignatureChange: { numerator: 3, denominator: 4 } }),
+  ]),
 
   // M18 — key change to C; time signature change to 4/4
-  measure(18, [
+  measure( [
     r("t18-r0", "quarter"),
     r("t18-r1", "quarter"),
     r("t18-r2", "quarter"),
     r("t18-r3", "quarter"),
-  ], "normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: { key: "C", tonicMode: "do" } }),
+  ]),
 
   // M19
-  measure(19, [
+  measure( [
     r("t19-r0", "quarter"),
     r("t19-r1", "quarter"),
     r("t19-r2", "quarter"),
@@ -807,15 +845,15 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M20 — double barline
-  measure(20, [
+  measure( [
     r("t20-r0", "quarter"),
     r("t20-r1", "quarter"),
     r("t20-r2", "quarter"),
     r("t20-r3", "quarter"),
-  ], "double"),
+  ]),
 
   // M21 — Bagimu Negeri section begins (appended, measures 21-30)
-  measure(21, [
+  measure( [
     r("nmqgfg9lr5d", "quarter"),
     r("nmqgfg9lr5e", "quarter"),
     r("nmqgfg9lr5f", "quarter"),
@@ -823,7 +861,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M22
-  measure(22, [
+  measure( [
     r("nmqgfi6dd7d", "quarter"),
     r("nmqgfi6dd7e", "quarter"),
     r("nmqgfi6dd7f", "quarter"),
@@ -831,7 +869,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M23
-  measure(23, [
+  measure( [
     r("nmqgfg9lr5h", "quarter"),
     r("nmqgfg9lr5i", "quarter"),
     r("nmqgfg9lr5j", "quarter"),
@@ -839,7 +877,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M24
-  measure(24, [
+  measure( [
     r("nmqgfg9lr5l", "quarter"),
     r("nmqgfg9lr5m", "quarter"),
     r("nmqgfg9lr5n", "quarter"),
@@ -847,7 +885,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M25
-  measure(25, [
+  measure( [
     r("nmqgfg9lr5p", "quarter"),
     r("nmqgfg9lr5q", "quarter"),
     r("nmqgfg9lr5r", "quarter"),
@@ -855,7 +893,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M26
-  measure(26, [
+  measure( [
     r("nmqgfg9lr5t", "quarter"),
     r("nmqgfg9lr5u", "quarter"),
     r("nmqgfg9lr5v", "quarter"),
@@ -863,7 +901,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M27
-  measure(27, [
+  measure( [
     r("nmqgfg9lr5x", "quarter"),
     r("nmqgfg9lr5y", "quarter"),
     r("nmqgfg9lr5z", "quarter"),
@@ -871,7 +909,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M28
-  measure(28, [
+  measure( [
     r("nmqgfg9lr61", "quarter"),
     r("nmqgfg9lr62", "quarter"),
     r("nmqgfg9lr63", "quarter"),
@@ -879,7 +917,7 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M29
-  measure(29, [
+  measure( [
     r("nmqgfg9lr65", "quarter"),
     r("nmqgfg9lr66", "quarter"),
     r("nmqgfg9lr67", "quarter"),
@@ -887,27 +925,27 @@ const tenorMeasures: Measure[] = [
   ]),
 
   // M30 — final barline
-  measure(30, [
+  measure( [
     r("nmqgfkt6m7t", "quarter"),
     r("nmqgfkt6m7u", "quarter"),
     r("nmqgfkt6m7v", "quarter"),
     r("nmqgfkt6m7w", "quarter"),
-  ], "final"),
+  ]),
 ]
 
 // ── Bass measures ─────────────────────────────────────────────────────
 
 const bassMeasures: Measure[] = [
   // M0 — repeatOpen barline
-  measure(0, [
+  measure( [
     r("b0-r0", "quarter"),
     r("b0-r1", "quarter"),
     r("b0-r2", "quarter"),
     r("b0-r3", "quarter"),
-  ], "repeatOpen"),
+  ]),
 
   // M1
-  measure(1, [
+  measure( [
     r("b1-r0", "quarter"),
     r("b1-r1", "quarter"),
     r("b1-r2", "quarter"),
@@ -915,7 +953,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M2
-  measure(2, [
+  measure( [
     r("b2-r0", "quarter"),
     r("b2-r1", "quarter"),
     r("b2-r2", "quarter"),
@@ -923,23 +961,23 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M3 — double barline
-  measure(3, [
+  measure( [
     r("b3-r0", "quarter"),
     r("b3-r1", "quarter"),
     r("b3-r2", "quarter"),
     r("b3-r3", "quarter"),
-  ], "double"),
+  ]),
 
   // M4 — repeatClose barline
-  measure(4, [
+  measure( [
     r("b4-r0", "quarter"),
     r("b4-r1", "quarter"),
     r("b4-r2", "quarter"),
     r("b4-r3", "quarter"),
-  ], "repeatClose"),
+  ]),
 
   // M5
-  measure(5, [
+  measure( [
     r("b5-r0", "quarter"),
     r("b5-r1", "quarter"),
     r("b5-r2", "quarter"),
@@ -947,15 +985,15 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M6 — key change to D
-  measure(6, [
+  measure( [
     r("b6-r0", "quarter"),
     r("b6-r1", "quarter"),
     r("b6-r2", "quarter"),
     r("b6-r3", "quarter"),
-  ], "normal", { keyChange: { key: "D", tonicMode: "do" } }),
+  ]),
 
   // M7
-  measure(7, [
+  measure( [
     r("b7-r0", "quarter"),
     r("b7-r1", "quarter"),
     r("b7-r2", "quarter"),
@@ -963,15 +1001,15 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M8 — double barline
-  measure(8, [
+  measure( [
     r("b8-r0", "quarter"),
     r("b8-r1", "quarter"),
     r("b8-r2", "quarter"),
     r("b8-r3", "quarter"),
-  ], "double"),
+  ]),
 
   // M9
-  measure(9, [
+  measure( [
     r("b9-r0", "quarter"),
     r("b9-r1", "quarter"),
     r("b9-r2", "quarter"),
@@ -979,15 +1017,15 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M10 — key change to Db
-  measure(10, [
+  measure( [
     r("b10-r0", "quarter"),
     r("b10-r1", "quarter"),
     r("b10-r2", "quarter"),
     r("b10-r3", "quarter"),
-  ], "normal", { keyChange: { key: "Db", tonicMode: "do" } }),
+  ]),
 
   // M11
-  measure(11, [
+  measure( [
     r("b11-r0", "quarter"),
     r("b11-r1", "quarter"),
     r("b11-r2", "quarter"),
@@ -995,7 +1033,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M12
-  measure(12, [
+  measure( [
     r("b12-r0", "quarter"),
     r("b12-r1", "quarter"),
     r("b12-r2", "quarter"),
@@ -1003,7 +1041,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M13
-  measure(13, [
+  measure( [
     r("b13-r0", "quarter"),
     r("b13-r1", "quarter"),
     r("b13-r2", "quarter"),
@@ -1011,7 +1049,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M14
-  measure(14, [
+  measure( [
     r("b14-r0", "quarter"),
     r("b14-r1", "quarter"),
     r("b14-r2", "quarter"),
@@ -1019,7 +1057,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M15
-  measure(15, [
+  measure( [
     r("b15-r0", "quarter"),
     r("b15-r1", "quarter"),
     r("b15-r2", "quarter"),
@@ -1027,7 +1065,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M16
-  measure(16, [
+  measure( [
     r("b16-r0", "quarter"),
     r("b16-r1", "quarter"),
     r("b16-r2", "quarter"),
@@ -1035,22 +1073,22 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M17 — time signature change to 3/4
-  measure(17, [
+  measure( [
     r("b17-r0", "quarter"),
     r("b17-r1", "quarter"),
     r("b17-r2", "quarter"),
-  ], "normal", { timeSignatureChange: { numerator: 3, denominator: 4 } }),
+  ]),
 
   // M18 — key change to C; time signature change to 4/4
-  measure(18, [
+  measure( [
     r("b18-r0", "quarter"),
     r("b18-r1", "quarter"),
     r("b18-r2", "quarter"),
     r("b18-r3", "quarter"),
-  ], "normal", { timeSignatureChange: { numerator: 4, denominator: 4 }, keyChange: { key: "C", tonicMode: "do" } }),
+  ]),
 
   // M19
-  measure(19, [
+  measure( [
     r("b19-r0", "quarter"),
     r("b19-r1", "quarter"),
     r("b19-r2", "quarter"),
@@ -1058,15 +1096,15 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M20 — double barline
-  measure(20, [
+  measure( [
     r("b20-r0", "quarter"),
     r("b20-r1", "quarter"),
     r("b20-r2", "quarter"),
     r("b20-r3", "quarter"),
-  ], "double"),
+  ]),
 
   // M21 — Bagimu Negeri section begins (appended, measures 21-30)
-  measure(21, [
+  measure( [
     r("nmqgfg9lr69", "quarter"),
     r("nmqgfg9lr6a", "quarter"),
     r("nmqgfg9lr6b", "quarter"),
@@ -1074,7 +1112,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M22
-  measure(22, [
+  measure( [
     r("nmqgfi6dd7h", "quarter"),
     r("nmqgfi6dd7i", "quarter"),
     r("nmqgfi6dd7j", "quarter"),
@@ -1082,7 +1120,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M23
-  measure(23, [
+  measure( [
     r("nmqgfg9lr6d", "quarter"),
     r("nmqgfg9lr6e", "quarter"),
     r("nmqgfg9lr6f", "quarter"),
@@ -1090,7 +1128,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M24
-  measure(24, [
+  measure( [
     r("nmqgfg9lr6h", "quarter"),
     r("nmqgfg9lr6i", "quarter"),
     r("nmqgfg9lr6j", "quarter"),
@@ -1098,7 +1136,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M25
-  measure(25, [
+  measure( [
     r("nmqgfg9lr6l", "quarter"),
     r("nmqgfg9lr6m", "quarter"),
     r("nmqgfg9lr6n", "quarter"),
@@ -1106,7 +1144,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M26
-  measure(26, [
+  measure( [
     r("nmqgfg9lr6p", "quarter"),
     r("nmqgfg9lr6q", "quarter"),
     r("nmqgfg9lr6r", "quarter"),
@@ -1114,7 +1152,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M27
-  measure(27, [
+  measure( [
     r("nmqgfg9lr6t", "quarter"),
     r("nmqgfg9lr6u", "quarter"),
     r("nmqgfg9lr6v", "quarter"),
@@ -1122,7 +1160,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M28
-  measure(28, [
+  measure( [
     r("nmqgfg9lr6x", "quarter"),
     r("nmqgfg9lr6y", "quarter"),
     r("nmqgfg9lr6z", "quarter"),
@@ -1130,7 +1168,7 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M29
-  measure(29, [
+  measure( [
     r("nmqgfg9lr71", "quarter"),
     r("nmqgfg9lr72", "quarter"),
     r("nmqgfg9lr73", "quarter"),
@@ -1138,12 +1176,12 @@ const bassMeasures: Measure[] = [
   ]),
 
   // M30 — final barline
-  measure(30, [
+  measure( [
     r("nmqgfkt6m7x", "quarter"),
     r("nmqgfkt6m7y", "quarter"),
     r("nmqgfkt6m7z", "quarter"),
     r("nmqgfkt6m80", "quarter"),
-  ], "final"),
+  ]),
 ]
 
 // ── Lyric lines ────────────────────────────────────────────────────────────
@@ -1426,6 +1464,7 @@ export const DEMO_SCORE: Score = {
       hideEmptyVerses: false,
     },
   ],
+  measureProperties: demoMeasureProperties,
   layoutMode: "onePerRow",
   measuresPerRow: 4,
   lineBreaks: [4, 21, 25],

@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.29  
+**Version:** 0.30  
 **Status:** Draft — under review  
-**Last updated:** 2026-09-05
+**Last updated:** 2026-09-06
 
 ---
 
@@ -138,8 +138,8 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
 | Final barline | Thin + thick bar at the very end. |
 | Repeat open | `\|:` at start of repeated section. |
 | Repeat close | `:\|` at end. |
-| Time signature | Fraction (e.g. `4/4`, `3/4`, `6/8`) at score start; repeated inline when a time change occurs (e.g. a single `5/4` measure within a `4/4` score, as in the Bagimu Negeri reference). Mid-score changes are set via a dialog (`Ctrl+Shift+K` at a measure — see §3.11) that writes `Measure.timeSignatureChange`, mirroring the key-change dialog. The layout engine's beat-boundary and overline-grouping math honors the *effective* time signature at each measure (the meter in force after walking every `timeSignatureChange` up to that point), not just the score-level default — so a mid-score meter change regroups overlines correctly. Existing note content that no longer sums to the new meter is flagged (orange border, §3.14) but stays fully editable; the app never auto-reflows or re-bars it. |
-| Key / tonal center | `<mode> = <tonic>` style in the score header, e.g. `Do = C` (major) or `La = A` (natural minor). The header's mode prefix reflects `Score.tonicMode`. Inline key changes written as `(Do=E)`, `(La=C#)`, etc. above the measure — each inline change carries **its own** tonic mode (`Measure.keyChange: { key, tonicMode } | null`), independent of `Score.tonicMode` and of any other key change in the score (select-mode-editing-and-layout-fixes, spec v24): a "La = A" change at bar 20 labels that bar `(La=A)` without relabeling the header or any other key change's own label. `effectiveTonicMode(score, measureIndex)` (§4.3) resolves the mode in effect at a given measure by walking key changes forward from measure 0, falling back to `Score.tonicMode` before the first change — this is what seeds the key-change dialog's tonic-mode selector. See §4.3 `TonicMode`/`KeyChange`. |
+| Time signature | Fraction (e.g. `4/4`, `3/4`, `6/8`) at score start; repeated inline when a time change occurs (e.g. a single `5/4` measure within a `4/4` score, as in the Bagimu Negeri reference). Mid-score changes are set via a dialog (`Ctrl+Shift+K` at a measure — see §3.11) that writes `Score.measureProperties[i].timeSignatureChange` (v30 — was `Measure.timeSignatureChange`), mirroring the key-change dialog. The layout engine's beat-boundary and overline-grouping math honors the *effective* time signature at each measure (the meter in force after walking every `timeSignatureChange` up to that point), not just the score-level default — so a mid-score meter change regroups overlines correctly. Existing note content that no longer sums to the new meter is flagged (orange border, §3.14) but stays fully editable; the app never auto-reflows or re-bars it. |
+| Key / tonal center | `<mode> = <tonic>` style in the score header, e.g. `Do = C` (major) or `La = A` (natural minor). The header's mode prefix reflects `Score.tonicMode`. Inline key changes written as `(Do=E)`, `(La=C#)`, etc. above the measure — each inline change carries **its own** tonic mode (`Score.measureProperties[i].keyChange: { key, tonicMode } | null`, v30 — was `Measure.keyChange`), independent of `Score.tonicMode` and of any other key change in the score (select-mode-editing-and-layout-fixes, spec v24): a "La = A" change at bar 20 labels that bar `(La=A)` without relabeling the header or any other key change's own label. `effectiveTonicMode(score, measureIndex)` (§4.3) resolves the mode in effect at a given measure by walking key changes forward from measure 0, falling back to `Score.tonicMode` before the first change — this is what seeds the key-change dialog's tonic-mode selector. See §4.3 `TonicMode`/`KeyChange`. |
 | Modulation cue | `[1=7]` style annotation (seen in Rayuan Pulau Kelapa) indicating a transposition relationship for performers. Stored as a text annotation — no structural effect on pitch data. |
 | Tempo marking | Text above the first measure, e.g. `Tenderly (♩= c. 88)` or `Driving (♩= ca.138)`. |
 | Bar number | Displayed in a small **bordered box** at the left of each system row, showing the first measure number in that row. Matches reference style (boxed `1`, `5`, `9`, etc.). |
@@ -420,7 +420,7 @@ The clipboard holds a self-contained payload — not bare pitches — so a copie
 #### Select all, duplicate measure (M7)
 
 - **`Ctrl+A`** selects every note in the cursor's part (all measures, the cursor's voice), keeping the single-part contiguous-selection model used elsewhere (§3.7) — it does not introduce cross-part selection.
-- **`Ctrl+D`** duplicates the cursor's entire measure column (every part) and inserts it immediately after. The duplicate carries fresh note IDs, `barlineEnd`, lyric syllables, slurs fully inside the measure, and annotations anchored in it — everything, that is, except `Measure.keyChange` and `timeSignatureChange`, which are point events and would corrupt the event stream if copied. Every later measure index, `Score.lineBreaks` entry, and annotation measure anchor shifts by one to make room.
+- **`Ctrl+D`** duplicates the cursor's entire measure column (every part) and inserts it immediately after. The duplicate's `measureProperties` entry (v30) carries `barlineEnd` forward and resets `keyChange`/`timeSignatureChange`/`collapsed`/`collapseGroupSize` to their defaults — the first two are point events and would corrupt the event stream if copied. Fresh note IDs, lyric syllables, slurs fully inside the measure, and annotations anchored in it are copied as before. Every later `Score.measureProperties` entry, `Score.lineBreaks` entry, and annotation measure anchor shifts by one to make room.
 
 ### 3.9 Toolbar — Visual State
 
@@ -511,8 +511,8 @@ Annotations float above the voice row, anchored to a specific note slot. M5 ship
 - **Selecting & deleting:** navigating onto a slot that has an annotation selects it (tracked in `editorState.selectedAnnotationId`); `Delete` / `Backspace` removes the selected annotation. **M7.5-fix:** after a delete, the editor re-selects whatever annotation remains at that same slot/band (the new top-of-stack member, if any) instead of clearing the selection — deleting a co-located stack repeatedly no longer requires a cursor round-trip between each delete.
 - **Selecting a co-located (stacked) annotation (M7.5-fix):** when multiple annotations share the same slot/band, they render stacked vertically (closest-to-the-notes first). Mouse click selects whichever glyph was clicked directly (§5.2). Keyboard: `Alt+↑` / `Alt+↓` cycles the selection through the stack at the current slot, with wrap-around at either end; plain `↑` / `↓` (no `Alt`) keeps its existing meaning of band navigation and never changes which stack member is selected.
 - **Annotation click hit target (M7.5-fix):** each annotation glyph's clickable area is a bounding rectangle sized to the rendered text (not just its painted ink) — matching the precedent already used for lyric syllables. This avoids near-miss clicks (e.g. landing between the thin strokes of an italic glyph) falling through to the note underneath.
-- **Key change:** `Ctrl+K` at a measure opens a dialog to set an inline key change. The dialog offers a combined key + `tonicMode` selector, seeded from `effectiveTonicMode(score, measureIndex)` (v24, §4.3) rather than `Score.tonicMode` — so opening the dialog at a measure that already has an earlier key change in effect starts from that change's mode, not the header's. It writes `Measure.keyChange: { key, tonicMode }` (v24 shape, §4.3) — **not** an annotation, and never writes `Score.tonicMode`. The inline label is `<mode>=<tonic>` where `<mode>` reflects that key change's **own** `tonicMode` (e.g. `Do=E`, `La=C#`), rendered by the existing key-change label pass. `Ctrl+K` is captured via `preventDefault()` to override the browser default; the binding is provisional and may be rebound after testing.
-- **Time signature change (M7.5-fix):** `Ctrl+Shift+K` at a measure opens a dialog to set a mid-score time signature change, mirroring the key-change dialog above — a numerator (2–12) and denominator (2/4/8) selector, writing `Measure.timeSignatureChange` across every part (mirrored, like `Measure.keyChange`) — **not** an annotation. `Ctrl+Shift+K` is checked alongside `Ctrl+K` / `Ctrl+Alt+K` (distinguished by the `shiftKey`/`altKey` modifiers) and is likewise captured via `preventDefault()`; also provisional (the preferred `Ctrl+T` is unconditionally browser-reserved for opening a new tab). See §2.4 for the rendered label and the effective-time-signature layout behavior.
+- **Key change:** `Ctrl+K` at a measure opens a dialog to set an inline key change. The dialog offers a combined key + `tonicMode` selector, seeded from `effectiveTonicMode(score, measureIndex)` (v24, §4.3) rather than `Score.tonicMode` — so opening the dialog at a measure that already has an earlier key change in effect starts from that change's mode, not the header's. It writes `Score.measureProperties[measureIndex].keyChange: { key, tonicMode }` (v24 shape, moved off `Measure` in v30 — §4.3) — **not** an annotation, and never writes `Score.tonicMode` or any `Part`. The inline label is `<mode>=<tonic>` where `<mode>` reflects that key change's **own** `tonicMode` (e.g. `Do=E`, `La=C#`), rendered by the existing key-change label pass. `Ctrl+K` is captured via `preventDefault()` to override the browser default; the binding is provisional and may be rebound after testing.
+- **Time signature change (M7.5-fix):** `Ctrl+Shift+K` at a measure opens a dialog to set a mid-score time signature change, mirroring the key-change dialog above — a numerator (2–12) and denominator (2/4/8) selector, writing `Score.measureProperties[measureIndex].timeSignatureChange` (v30 — was mirrored across every part's `Measure.timeSignatureChange`) — **not** an annotation, and touches no `Part`. `Ctrl+Shift+K` is checked alongside `Ctrl+K` / `Ctrl+Alt+K` (distinguished by the `shiftKey`/`altKey` modifiers) and is likewise captured via `preventDefault()`; also provisional (the preferred `Ctrl+T` is unconditionally browser-reserved for opening a new tab). See §2.4 for the rendered label and the effective-time-signature layout behavior.
 
 ### 3.12 Bar Numbers
 
@@ -561,6 +561,7 @@ Global setting in Score Settings panel. Can also be overridden per-row by using 
 - Visual: a thick horizontal bar spanning the collapsed measures in every visible part's band, with the measure count above the top part's band; normal barlines remain at both edges of the block.
 - The cursor treats a collapsed block as a single navigation stop; any content-changing key pressed while on the block first expands it (its own undo step), then applies the edit normally.
 - MusicXML export: individual rest measures are written normally (or using `<measure-rest/>`).
+- **v30:** `collapsed` and `collapseGroupSize` moved from `Measure` (duplicated per part) to `Score.measureProperties` (§4.3) — one value per measure index, shared by every part. Collapsing writes a single `measureProperties` entry per measure and touches no `Part`; per-part collapse was never actually reachable (Mode A's aligned barlines make it geometrically impossible) and the data model no longer permits it to be expressed at all.
 
 ### 3.16 Audio Playback (v2)
 
@@ -629,9 +630,9 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"1.2"` (adds `Score.pageBreaks`, §3.20/§4.3 — additive, no migration registered for this step; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers`).
-- The app defines a single constant `CURRENT_VERSION = "1.2"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
-- Scores that predate the current `Measure.keyChange` object shape still load: a legacy bare-string `keyChange` is normalised to `{ key, tonicMode }` (using the score's tonic mode) by an unconditional legacy pre-pass that runs ahead of the version gate — it is not a registered migration, since no file was ever stamped with a version that shape belonged to.
+- Initial version: `"1.0"`. Current version: `"2.0"` (v30 — the first MAJOR bump; see below. `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
+- The app defines a single constant `CURRENT_VERSION = "2.0"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
+- **The 1.4 → 2.0 migration (v30)** is the first registered MAJOR-bump step, moving `Measure.barlineEnd` / `.timeSignatureChange` / `.keyChange` / `.collapsed` / `.collapseGroupSize` and `.index` off every part's measures and into `Score.measureProperties` (§4.3). It also folds in the legacy bare-string `keyChange` normalization (previously a separate unconditional pre-pass) since this is the last point the pre-2.0 shape is in hand. Two conflicts a defective build's file could contain are handled without refusing the file: parts disagreeing on one of the five values resolve to `parts[0]`'s value, reported to the user as a soft-failure issue; parts with differing measure counts are padded — never truncated — up to the longest part's count with rest-filled measures.
 
 #### Migration module interface
 
@@ -640,17 +641,22 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 interface Migration {
   from: string;                          // source version, e.g. "1.0"
   to: string;                            // target version, e.g. "2.0"
-  migrate: (raw: unknown) => Score;      // transforms old shape to the new Score type
+  migrate: (raw: unknown) => { result: unknown; issues: string[] };
+  // transforms old shape to the new Score type; `issues` (v30) carries soft-failure
+  // messages the migration itself produced (e.g. parts disagreeing on a value), merged
+  // into the same issues channel schema validation reports through
 }
 
 // On file load (pseudo-code):
 // 1. Parse JSON → raw object, read raw.version
-// 2. Find the ordered chain: from raw.version → ... → CURRENT_VERSION
-// 3. Apply each Migration.migrate() in sequence
-// 4. Return fully-typed Score
+// 2. Find the chain: every registered step whose `from` shares raw.version's MAJOR number,
+//    walked until CURRENT_VERSION is reached — one step's `from` covers every MINOR of that MAJOR
+// 3. Apply each Migration.migrate() in sequence, collecting `issues`
+// 4. Validate the result against the score schema; combine migration issues + validation issues
+// 5. Return fully-typed Score (soft failure if either step produced issues)
 ```
 
-> Migrations are registered in a single array sorted by `from` version. If no path exists, the app shows an error ("file was created with a newer version of the editor").
+> Migrations are registered in a single array. A step's `from` is matched by MAJOR version, not by exact string — a MAJOR bump's shape change applies uniformly to every MINOR revision of the prior MAJOR, since they share the pre-bump shape. If no path exists, the app shows an error ("file was created with a newer version of the editor").
 
 ### 3.19 MusicXML Import / Export
 
@@ -765,6 +771,7 @@ interface Score {
   timeSignature: { numerator: number; denominator: number };
   tempo: { bpm: number; label: string | null };
   parts: Part[];                     // ordered, 1–5 (formerly "voices" — renamed to align with MusicXML)
+  measureProperties: MeasureProperty[]; // one entry per measure index, score-wide (v30) — see MeasureProperty below
   layoutMode: "onePerRow";           // v1 only; "twoPerRow" reserved for v2
   measuresPerRow: number;            // default auto-layout target (default: 4)
   lineBreaks: number[];              // sorted measure indices where a forced line break occurs before that measure
@@ -853,9 +860,15 @@ interface KeyChange {
   tonicMode: TonicMode;
 }
 
+// A bar's note content for one part. Position in Part.measures IS the measure index —
+// there is no `index` field to fall out of sync with it (v30 — see below).
 interface Measure {
-  index: number;                     // 0-based
   notes: Note[];
+}
+
+// Score-wide attributes of one measure index, shared by every part at that index (v30).
+// Position in Score.measureProperties IS the measure index.
+interface MeasureProperty {
   barlineEnd: "normal" | "double" | "final" | "repeatOpen" | "repeatClose";
   timeSignatureChange: { numerator: number; denominator: number } | null;
   keyChange: KeyChange | null;       // v24: was `string | null` — see KeyChange above
@@ -864,9 +877,11 @@ interface Measure {
 }
 ```
 
-**Setting/reading a key change (v24):** `setMeasureKeyChange(score, measureIndex, change: KeyChange | null)` writes or clears `Measure.keyChange` across every part (measures are mirrored across parts, §2.6) and never touches `Score.tonicMode`. `effectiveTonicMode(score, measureIndex): TonicMode` resolves the mode in effect at a measure — a single forward walk of `keyChange` marks from measure 0, falling back to `Score.tonicMode` before the first change — used to seed the key-change dialog's tonic-mode selector and by the key-change label renderer (§4.5) to format each label with its own change's mode rather than the score header's mode.
+**Score-wide, not per-part (v30).** `barlineEnd`, `timeSignatureChange`, `keyChange`, `collapsed`, and `collapseGroupSize` used to live on `Measure`, duplicated identically across every part — a bar's meter or barline can never legitimately differ between Soprano and Bass, so the duplication was pure consistency-maintenance tax with no expressive purpose. They now live once per measure index in `Score.measureProperties`, whose `.length` is the authoritative measure count for the score. `Measure.index` is also gone: a measure's index is its position in `Part.measures`, so there is nothing left to fall out of sync and repair. Full rationale: `openspec/explore/2026-09-05-measure-properties-extraction.md`.
 
-**Legacy persisted data:** scores saved before v24 stored `Measure.keyChange` as a bare key-name string. A tolerant read at localStorage hydration normalizes a legacy string `s` to `{ key: s, tonicMode: Score.tonicMode }` — the only tonic-mode information available for that data — one-shot, so every mutation and renderer downstream of hydration can assume the current object shape.
+**Setting/reading a key change (v24, updated v30):** `setMeasureKeyChange(score, measureIndex, change: KeyChange | null)` writes or clears `Score.measureProperties[measureIndex].keyChange` and touches no `Part` and never `Score.tonicMode`. `effectiveTonicMode(score, measureIndex): TonicMode` resolves the mode in effect at a measure — a single forward walk of `keyChange` marks in `Score.measureProperties` from measure 0, falling back to `Score.tonicMode` before the first change — used to seed the key-change dialog's tonic-mode selector and by the key-change label renderer (§4.5) to format each label with its own change's mode rather than the score header's mode.
+
+**Legacy persisted data:** scores saved before v24 stored the key change as a bare key-name string. Scores saved before v30 (format version ≤ 1.4) stored these five attributes per-part on `Measure`. Both cases are normalized during the 1.4 → 2.0 format migration (§3.18) — the legacy string is turned into `{ key, tonicMode: Score.tonicMode }` at the same step that lifts the five attributes into `Score.measureProperties`, since that migration is the last point the pre-2.0 shape is in hand.
 
 #### Note
 
@@ -937,7 +952,7 @@ interface Annotation {
 }
 ```
 
-> **Key changes are not annotations.** `"keyChange"` is intentionally **not** an `AnnotationType` value. A key change is a measure-boundary event (mid-measure pitch shifts are written as accidentals, not key changes), so it is stored on `Measure.keyChange` and rendered by the dedicated key-change label pass. The annotation renderer never handles key changes.
+> **Key changes are not annotations.** `"keyChange"` is intentionally **not** an `AnnotationType` value. A key change is a measure-boundary event (mid-measure pitch shifts are written as accidentals, not key changes), so it is stored on `Score.measureProperties[i].keyChange` (v30) and rendered by the dedicated key-change label pass. The annotation renderer never handles key changes.
 >
 > **`endNoteId` is general to every annotation type**, not hairpin-specific — keeps a future span-shaped direction (a dashed `rit.`/`accel.` line) expressible without another model change. `null` is the point-annotation default. Both endpoints of a span must reference notes in the same part and `endNoteId` must not precede `noteId` — except for a hairpin, where the two may be equal (single-note hairpin).
 
@@ -1128,7 +1143,7 @@ The part's note baseline is then `partTops[partId] + maxAbove[partId]`, and the 
 
 **Per-part lyric bands (M4):** Below each part's note content (its `maxBelow` extent), the layout reserves a lyric band of `part.lyricLines.length` verse lines and advances the next part's top by that height, so each part's verses render directly beneath its own notes and push subsequent parts down. `RowLayout.partLyricTops[partId]` gives the absolute SVG y baseline of that part's verse 0; verse *v* renders at `partLyricTops[partId] + v × LYRIC_LINE_H`. A part with no `lyricLines` reserves no lyric height. Derived geometry (`rowContentBottom`, barline spans) includes the per-part lyric bands. This replaces the M1 simplification of a single row-bottom lyric block. (Horizontal handling is unchanged: TickSlot widths already incorporate syllable widths, see the Lyric Width section.)
 
-**Conditional key/meter-change label band (select-mode-editing-and-layout-fixes, spec v24):** rows containing a `Measure.keyChange` or `Measure.timeSignatureChange` in any of their measures reserve a `labelBandH` between the bar-number box and the first part's note content — the same conditional-reservation pattern already used for the system annotation band. `labelBandH` is folded into the first part's `minAboveForBox` floor computation (the same one that already guarantees clearance below the bar-number box and the system annotation band), pushing that guaranteed floor down further so a key-change/meter-change label always has room to render without colliding with tall overline stacks or tuplet brackets in that row. Rows without either kind of change get `labelBandH = 0` — pixel-identical to a build without this band. One shared band serves both label kinds, since they already render side-by-side on one baseline (`renderKeyChangeLabels`, §4.5 Pass 6) — a row carrying both a key change and a meter change on the same measure still only reserves one band's worth of height. `renderKeyChangeLabels` itself keeps its existing anchor expression (relative to `RowLayout.barNumberBoxBottom`) unchanged — the band guarantees clearance from *above* (by pushing note content further down), rather than the label being repositioned to chase available space.
+**Conditional key/meter-change label band (select-mode-editing-and-layout-fixes, spec v24):** rows containing a `keyChange` or `timeSignatureChange` on any of their measures' `Score.measureProperties` entries (v30 — was `Measure.keyChange`/`.timeSignatureChange`) reserve a `labelBandH` between the bar-number box and the first part's note content — the same conditional-reservation pattern already used for the system annotation band. `labelBandH` is folded into the first part's `minAboveForBox` floor computation (the same one that already guarantees clearance below the bar-number box and the system annotation band), pushing that guaranteed floor down further so a key-change/meter-change label always has room to render without colliding with tall overline stacks or tuplet brackets in that row. Rows without either kind of change get `labelBandH = 0` — pixel-identical to a build without this band. One shared band serves both label kinds, since they already render side-by-side on one baseline (`renderKeyChangeLabels`, §4.5 Pass 6) — a row carrying both a key change and a meter change on the same measure still only reserves one band's worth of height. `renderKeyChangeLabels` itself keeps its existing anchor expression (relative to `RowLayout.barNumberBoxBottom`) unchanged — the band guarantees clearance from *above* (by pushing note content further down), rather than the label being repositioned to chase available space.
 
 **Dynamic measure division (MusicXML `<divisions>` concept):**
 - The division value = number of ticks per quarter note for a given measure.
@@ -1263,7 +1278,7 @@ Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]`
 
 **Pass 6 — Header renderer**
 
-Renders title, subtitle, lyricist, composer+composerLabel, arranger, key+time+tempo line, part labels, inline key change and meter change labels. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.) — the score header always formats with `Score.tonicMode`, while `renderKeyChangeLabels` formats each inline key-change label with **that change's own** `tonicMode` (v24, `Measure.keyChange.tonicMode` — see §4.3), so one key change's tonic mode never leaks into the header or into any other key change's own label.
+Renders title, subtitle, lyricist, composer+composerLabel, arranger, key+time+tempo line, part labels, inline key change and meter change labels. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.) — the score header always formats with `Score.tonicMode`, while `renderKeyChangeLabels` formats each inline key-change label with **that change's own** `tonicMode` (v24, `Score.measureProperties[i].keyChange.tonicMode` — moved off `Measure` in v30, see §4.3), so one key change's tonic mode never leaks into the header or into any other key change's own label.
 
 **Page furniture (print-pagination, v27).** The full title block (`renderHeader`) draws on page 0 only. Pages after the first instead draw a **running head** — a short one-line heading distinct from the full title block. `renderFooter` takes a page index rather than `canvasHeight` and draws the footer text plus a page number at the bottom of every page's own band, not only the last page's. `renderKeyChangeLabels` and `renderPartLabels` bucket their output by the page each row belongs to.
 
@@ -1285,7 +1300,7 @@ The layout engine reserves lyric space **per part** — each part's verse lines 
 
 `renderAnnotations(plan, score, editorState)` draws every `Annotation` whose `type` is `dynamic`, `text`, `modulationCue`, or `tempoChange`. Each annotation is anchored horizontally at the x of its anchor note (resolved via `measureIndex` + `noteId`; `noteId: null` anchors at the measure's first slot) and vertically within its band — `partId: null` annotations render in the full-width system band at the row top, `partId`-bearing annotations in that part's per-part band. Band y-coordinates are read from `RowLayout` (`systemAnnotationTop`, `partAnnotationTops`), not re-derived. Dynamics render bold-italic serif; `text`/`modulationCue` render italic per `Annotation.italic`; `tempoChange` is prefixed with `♩=`. While in `annotation` mode, the pass also draws the selection highlight for `selectedAnnotationId` and the transient annotation cursor (a full-width guide labeled `ALL` for the system band; a localized caret labeled with the part name for a part band). The cursor reserves no layout space.
 
-Key-change labels remain a **separate** pass driven by `Measure.keyChange`; the annotation renderer never handles key changes.
+Key-change labels remain a **separate** pass driven by `Score.measureProperties[i].keyChange` (v30); the annotation renderer never handles key changes.
 
 These future passes (M6+) will be inserted after Pass 10 as needed.
 
@@ -1386,7 +1401,7 @@ Pressing `?` opens a modal overlay with all shortcuts organized by category.
 | Plugin / extension system | Over-engineering for v1. |
 | Guitar tabs / other notation | Out of scope. |
 | MusicXML export of hairpin `<wedge>`, `<segno>`/`<coda>`/`<words>`, and slur `placement` | Not implemented; model and renderer support all three — serializer-only gap. |
-| Barline **type** editing (repeat open/close, double, final) via UI | `Measure.barlineEnd` is modelled and rendered but has no write path. Lands in the measure properties panel (§2.8) once `Measure.barlineStart`/repeat-open placement gets a dedicated redesign. |
+| Barline **type** editing (repeat open/close, double, final) via UI | `Score.measureProperties[i].barlineEnd` (v30 — was `Measure.barlineEnd`) is modelled and rendered but has no write path. Lands in the measure properties panel (§2.8) once `Measure.barlineStart`/repeat-open placement gets a dedicated redesign. |
 | `.` while one or more notes are selected auto-creates a new note adjacent to each selection with **half the selected note's duration** (a "shortcut to dot a note") | v2 keyboard convenience. In v1, `.` always inserts a `type: "dot"` Note with the currently-active duration at the cursor — see §3.4. The selection-aware behavior is reserved and must not conflict with the v1 keystroke. |
 
 ---
@@ -1456,4 +1471,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.29 —*
+*— End of Specification v0.30 —*

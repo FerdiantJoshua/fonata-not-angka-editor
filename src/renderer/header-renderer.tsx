@@ -311,20 +311,20 @@ export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.Rea
   for (const row of flattenRows(plan)) {
     const pageElements = elements[row.pageIndex]
     for (const measure of row.measures) {
-      const scoreMeasure = score.parts[0]?.measures[measure.measureIndex]
-      if (!scoreMeasure) continue
+      const measureProperty = score.measureProperties[measure.measureIndex]
+      if (!measureProperty) continue
 
       let keyLabelText: string | null = null
-      if (scoreMeasure.keyChange) {
+      if (measureProperty.keyChange) {
         try {
-          const ks = nameToKeySignature(scoreMeasure.keyChange.key)
-          keyLabelText = `(${formatKeyLabel(ks, scoreMeasure.keyChange.tonicMode)})`
+          const ks = nameToKeySignature(measureProperty.keyChange.key)
+          keyLabelText = `(${formatKeyLabel(ks, measureProperty.keyChange.tonicMode)})`
         } catch {
-          keyLabelText = `(${scoreMeasure.keyChange.key})`
+          keyLabelText = `(${measureProperty.keyChange.key})`
         }
       }
-      const meterLabelText = scoreMeasure.timeSignatureChange
-        ? `${scoreMeasure.timeSignatureChange.numerator}/${scoreMeasure.timeSignatureChange.denominator}`
+      const meterLabelText = measureProperty.timeSignatureChange
+        ? `${measureProperty.timeSignatureChange.numerator}/${measureProperty.timeSignatureChange.denominator}`
         : null
       if (!keyLabelText && !meterLabelText) continue
 

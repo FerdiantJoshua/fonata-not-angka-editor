@@ -30,17 +30,14 @@ export function annotationsAtSlot(
   )
 }
 
-// The tonic mode in effect at a measure: walks Measure.keyChange marks (score.parts[0],
-// the score-wide SSOT copy) from measure 0 up to and including measureIndex, falling back
-// to Score.tonicMode when no key change has occurred yet. Seeds the key-change dialog and
-// the key-change label's own tonic mode (localized per change, not Score-wide — see
-// setMeasureKeyChange).
+// The tonic mode in effect at a measure: walks MeasureProperty.keyChange marks from
+// measure 0 up to and including measureIndex, falling back to Score.tonicMode when no
+// key change has occurred yet. Seeds the key-change dialog and the key-change label's
+// own tonic mode (localized per change, not Score-wide — see setMeasureKeyChange).
 export function effectiveTonicMode(score: Score, measureIndex: number): TonicMode {
-  const source = score.parts[0]
-  if (!source) return score.tonicMode
   let tonicMode = score.tonicMode
-  for (let i = 0; i <= measureIndex && i < source.measures.length; i++) {
-    const change = source.measures[i].keyChange
+  for (let i = 0; i <= measureIndex && i < score.measureProperties.length; i++) {
+    const change = score.measureProperties[i].keyChange
     if (change) tonicMode = change.tonicMode
   }
   return tonicMode
@@ -49,16 +46,18 @@ export function effectiveTonicMode(score: Score, measureIndex: number): TonicMod
 export type TimeSignature = Score["timeSignature"]
 
 // The time signature in effect at every measure index (one entry per measure of
-// score.parts[0], the score-wide SSOT copy of Measure.timeSignatureChange marks — see
-// Part.measures' doc comment). Single forward walk: a change applies from its own measure
+// score.measureProperties). Single forward walk: a change applies from its own measure
 // onward until superseded. Shared by computeInvalidMeasures, addPart, and the layout
 // engine's beat-boundary math (M1 known limitation #9).
 export function effectiveTimeSignatures(score: Score): TimeSignature[] {
-  const source = score.parts[0]
-  if (!source) return []
   let timeSignature = score.timeSignature
-  return source.measures.map((m) => {
-    if (m.timeSignatureChange) timeSignature = m.timeSignatureChange
+  return score.measureProperties.map((mp) => {
+    if (mp.timeSignatureChange) timeSignature = mp.timeSignatureChange
     return timeSignature
   })
+}
+
+// score.measureProperties.length is the authoritative measure count for the score.
+export function measureCount(score: Score): number {
+  return score.measureProperties.length
 }

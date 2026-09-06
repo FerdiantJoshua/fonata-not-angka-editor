@@ -1,16 +1,107 @@
-// Version gate + migration registry (spec §3.18). Registry ships empty — 1.0→1.1
-// is additive, no migration step needed — but the gate/resolver is built now,
-// ahead of the first MAJOR bump that will need it (decision 3).
-import { CURRENT_VERSION, type Score } from "@/src/model"
+// Version gate + migration registry (spec §3.18).
+import { CURRENT_VERSION, type Score, type MeasureProperty } from "@/src/model"
+import { createMeasure, effectiveTimeSignatures } from "@/src/model/accessors"
 
 export interface Migration {
   from: string // source version, e.g. "1.0"
   to: string // target version, e.g. "2.0"
-  migrate: (raw: unknown) => Score // transforms old shape to the new Score type
+  migrate: (raw: unknown) => { result: unknown; issues: string[] } // transforms old shape to the new Score type
 }
 
-// Ordered by `from` version. Empty until the first MAJOR bump registers a step.
-export const migrations: Migration[] = []
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+// 1.4 measures carried these five attributes duplicated across every part, plus `index`.
+interface LegacyMeasure {
+  index?: number
+  notes?: unknown[]
+  barlineEnd?: unknown
+  timeSignatureChange?: unknown
+  keyChange?: unknown
+  collapsed?: unknown
+  collapseGroupSize?: unknown
+}
+
+const ATTRIBUTE_FIELDS = ["barlineEnd", "timeSignatureChange", "keyChange", "collapsed", "collapseGroupSize"] as const
+
+// Lifts each measure's five score-wide attributes into Score.measureProperties (D1/D2), folds
+// legacy bare-string keyChange normalization in at the last point the pre-2.0 shape is in hand
+// (D5), resolves disagreeing parts to parts[0] with the divergence reported (D6), and pads
+// ragged part measure counts up to the longest before stripping the five fields off every part.
+function migrate_1_4_to_2_0(raw: unknown): { result: unknown; issues: string[] } {
+  if (!isRecord(raw) || !Array.isArray(raw.parts)) return { result: raw, issues: [] }
+
+  const issues: string[] = []
+  const tonicMode = raw.tonicMode
+  const parts = raw.parts as Array<Record<string, unknown>>
+  const partMeasureLists = parts.map((p) => (Array.isArray(p.measures) ? (p.measures as LegacyMeasure[]) : []))
+  const maxCount = Math.max(0, ...partMeasureLists.map((ms) => ms.length))
+
+  const measureProperties: MeasureProperty[] = []
+  for (let i = 0; i < maxCount; i++) {
+    // parts[0] wins on disagreement (D6); if parts[0] itself lacks this index, fall back to
+    // the first part that has one so nothing padded-away is silently defaulted.
+    const measuresAtIndex = partMeasureLists.map((ms) => ms[i]).filter((m): m is LegacyMeasure => m !== undefined)
+    const source = partMeasureLists[0]?.[i] ?? measuresAtIndex[0]
+    if (!source) {
+      measureProperties.push({
+        barlineEnd: "normal",
+        timeSignatureChange: null,
+        keyChange: null,
+        collapsed: false,
+        collapseGroupSize: null,
+      })
+      continue
+    }
+
+    for (const field of ATTRIBUTE_FIELDS) {
+      for (const other of measuresAtIndex) {
+        if (other === source) continue
+        if (JSON.stringify(other[field]) !== JSON.stringify(source[field])) {
+          issues.push(
+            `measureProperties[${i}].${field}: parts disagree on this value; using parts[0]'s value`,
+          )
+        }
+      }
+    }
+
+    const rawKeyChange = source.keyChange
+    const keyChange =
+      typeof rawKeyChange === "string" ? { key: rawKeyChange, tonicMode } : (rawKeyChange ?? null)
+
+    measureProperties.push({
+      barlineEnd: (source.barlineEnd as MeasureProperty["barlineEnd"]) ?? "normal",
+      timeSignatureChange: (source.timeSignatureChange as MeasureProperty["timeSignatureChange"]) ?? null,
+      keyChange: keyChange as MeasureProperty["keyChange"],
+      collapsed: Boolean(source.collapsed),
+      collapseGroupSize: (source.collapseGroupSize as number | null) ?? null,
+    })
+  }
+
+  const partialScore = { ...raw, measureProperties } as unknown as Score
+  const tsPerMeasure = effectiveTimeSignatures(partialScore)
+
+  const newParts = parts.map((p, pi) => {
+    const measures = partMeasureLists[pi]
+    const strippedMeasures = measures.map((m) => ({ notes: m.notes ?? [] }))
+    // Pad ragged parts up to maxCount with rest-filled measures — content is never truncated.
+    for (let i = strippedMeasures.length; i < maxCount; i++) {
+      strippedMeasures.push(createMeasure(tsPerMeasure[i] ?? (raw.timeSignature as Score["timeSignature"])))
+    }
+    return { ...p, measures: strippedMeasures }
+  })
+
+  return {
+    result: { ...raw, parts: newParts, measureProperties, version: "2.0" },
+    issues,
+  }
+}
+
+// Ordered by `from` version.
+export const migrations: Migration[] = [
+  { from: "1.4", to: "2.0", migrate: migrate_1_4_to_2_0 },
+]
 
 function parseVersion(version: string): { major: number; minor: number } {
   const [major, minor] = version.split(".").map((part) => Number.parseInt(part, 10))
@@ -38,7 +129,10 @@ export function resolveMigrationChain(fromVersion: string): MigrationResolution 
   const chain: Migration[] = []
   let cursor = fromVersion
   while (cursor !== CURRENT_VERSION) {
-    const step = migrations.find((m) => m.from === cursor)
+    // Matched by MAJOR version, not exact string: a MAJOR bump's shape change applies
+    // uniformly to every MINOR revision of the prior major (they share the old shape).
+    const cursorMajor = parseVersion(cursor).major
+    const step = migrations.find((m) => parseVersion(m.from).major === cursorMajor)
     if (!step) return { ok: false, reason: "no-path" }
     chain.push(step)
     cursor = step.to
@@ -46,14 +140,17 @@ export function resolveMigrationChain(fromVersion: string): MigrationResolution 
   return { ok: true, chain }
 }
 
-export function applyMigrationChain(raw: unknown, chain: Migration[]): unknown {
-  return chain.reduce((value, step) => step.migrate(value), raw)
+export function applyMigrationChain(raw: unknown, chain: Migration[]): { result: unknown; issues: string[] } {
+  let result = raw
+  const issues: string[] = []
+  for (const step of chain) {
+    const out = step.migrate(result)
+    result = out.result
+    issues.push(...out.issues)
+  }
+  return { result, issues }
 }
 
-// Older scores stored Measure.keyChange as a bare string. Normalizes it to
-// { key, tonicMode: score.tonicMode } so mutations/renderers only ever see the
-// object shape. Not a registered Migration — no file ever carried a version this
-// shape belongs to (decision 3) — so it runs unconditionally, ahead of the gate.
 // Part.hideEmptyVerses is new in v1.3 (schema default: null). A score saved before this
 // field existed reads back as null; normalize it to true so pre-existing scores keep the
 // already-shipped hide-empty-verse rendering instead of silently reverting to "show all"
@@ -65,25 +162,6 @@ export function normalizeHideEmptyVerses(score: Score): Score {
     if (p.hideEmptyVerses !== null) return p
     changed = true
     return { ...p, hideEmptyVerses: true }
-  })
-  return changed ? { ...score, parts } : score
-}
-
-export function normalizeKeyChange(score: Score): Score {
-  let changed = false
-  const parts = score.parts.map((p) => {
-    let partChanged = false
-    const measures = p.measures.map((m) => {
-      const kc = m.keyChange as unknown
-      if (typeof kc === "string") {
-        partChanged = true
-        return { ...m, keyChange: { key: kc, tonicMode: score.tonicMode } }
-      }
-      return m
-    })
-    if (!partChanged) return p
-    changed = true
-    return { ...p, measures }
   })
   return changed ? { ...score, parts } : score
 }

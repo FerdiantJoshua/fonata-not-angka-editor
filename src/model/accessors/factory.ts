@@ -1,4 +1,4 @@
-import type { Measure, Note, Duration, BarlineType } from "../types"
+import type { Measure, MeasureProperty, Note, Duration, BarlineType } from "../types"
 import { makeRest } from "./note-factory"
 
 function denominatorToDuration(denominator: number): { duration: Duration; multiplier: number } {
@@ -12,19 +12,17 @@ function denominatorToDuration(denominator: number): { duration: Duration; multi
   }
 }
 
-export function createMeasure(
-  index: number,
-  timeSignature: { numerator: number; denominator: number },
-  barlineEnd: BarlineType = "normal",
-): Measure {
+export function createMeasure(timeSignature: { numerator: number; denominator: number }): Measure {
   const { duration, multiplier } = denominatorToDuration(timeSignature.denominator)
   const count = timeSignature.numerator * multiplier
 
   const notes: Note[] = Array.from({ length: count }, () => makeRest(duration))
 
+  return { notes }
+}
+
+export function createMeasureProperty(barlineEnd: BarlineType = "normal"): MeasureProperty {
   return {
-    index,
-    notes,
     barlineEnd,
     timeSignatureChange: null,
     keyChange: null,

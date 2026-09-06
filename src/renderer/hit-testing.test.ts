@@ -1,52 +1,7 @@
 import { describe, it, expect } from "vitest"
-import { createMeasure } from "@/src/model/accessors/factory"
-import { DEFAULT_DISPLAY_SETTINGS } from "@/src/model/constants"
-import type { Score, Part } from "@/src/model/types"
+import { makeTestPart as makePart, makeTestScore as makeScore } from "@/src/model/test-helpers"
 import { computeLayout } from "./layout"
 import { hitTest, parseDataHit, slurHitValue, annotationHitValue, lyricHitValue, lineBreakHitValue, barlineHitValue } from "./hit-testing"
-
-function makePart(id: string, name: string, measureCount: number): Part {
-  return {
-    id,
-    name,
-    color: "var(--primary)",
-    visible: true,
-    measures: Array.from({ length: measureCount }, (_, i) =>
-      createMeasure(i, { numerator: 4, denominator: 4 }, i === measureCount - 1 ? "final" : "normal"),
-    ),
-    lyricLines: [],
-    hideEmptyVerses: false,
-  }
-}
-
-function makeScore(parts: Part[], patch: Partial<Score> = {}): Score {
-  return {
-    id: "test-score",
-    version: "1.0",
-    title: "Test",
-    subtitle: null,
-    composer: null,
-    composerLabel: null,
-    lyricist: null,
-    arranger: null,
-    footerText: null,
-    keySignature: { type: null, value: 0 },
-    tonicMode: "do",
-    timeSignature: { numerator: 4, denominator: 4 },
-    tempo: { bpm: 100, label: null },
-    parts,
-    layoutMode: "onePerRow",
-    measuresPerRow: 4,
-    lineBreaks: [],
-    pageBreaks: [],
-    slurs: [],
-    annotations: [],
-    displaySettings: DEFAULT_DISPLAY_SETTINGS,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    ...patch,
-  }
-}
 
 describe("hitTest", () => {
   it("resolves a note slot hit", () => {
@@ -91,18 +46,9 @@ describe("hitTest", () => {
 
   it("resolves a collapsed block hit", () => {
     const part = makePart("s", "Soprano", 4)
-    let score = makeScore([part])
-    score = {
-      ...score,
-      parts: [{
-        ...part,
-        measures: part.measures.map((m, i) =>
-          i === 0 ? { ...m, collapsed: true, collapseGroupSize: 2 }
-          : i === 1 ? { ...m, collapsed: true, collapseGroupSize: null }
-          : m
-        ),
-      }],
-    }
+    const score = makeScore([part])
+    score.measureProperties[0] = { ...score.measureProperties[0], collapsed: true, collapseGroupSize: 2 }
+    score.measureProperties[1] = { ...score.measureProperties[1], collapsed: true, collapseGroupSize: null }
     const plan = computeLayout(score, 794)
     const row = plan.pages[0].rows[0]
     const block = row.measures.find((m) => m.isCollapsedBlock)!

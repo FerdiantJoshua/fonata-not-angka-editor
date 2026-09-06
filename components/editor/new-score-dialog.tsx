@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { MAX_MEASURES_PER_ROW, MAX_TEMPO } from "@/src/model/constants"
+import type { NewScoreSettings } from "@/src/model/mutations"
 
 interface NewScoreDialogProps {
   open: boolean
@@ -27,21 +28,7 @@ interface NewScoreDialogProps {
   onCreateScore: (settings: NewScoreSettings) => void
 }
 
-export interface NewScoreSettings {
-  title: string
-  subtitle: string
-  composer: string
-  key: string
-  composerLabel: string
-  lyricist: string
-  arranger: string
-  footerText: string
-  tonicMode: string
-  timeSignature: string
-  tempoBpm: number
-  voiceCount: number
-  measuresPerRow: number
-}
+export type { NewScoreSettings }
 
 const keys = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 const timeSignatures = ["2/4", "3/4", "4/4", "6/8"]

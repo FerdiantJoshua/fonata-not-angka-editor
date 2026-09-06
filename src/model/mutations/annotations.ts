@@ -168,10 +168,9 @@ export function setMeasureKeyChange(
   return {
     score: {
       ...score,
-      parts: score.parts.map((p) => ({
-        ...p,
-        measures: p.measures.map((m, i) => (i === measureIndex ? { ...m, keyChange: change } : m)),
-      })),
+      measureProperties: score.measureProperties.map((mp, i) =>
+        i === measureIndex ? { ...mp, keyChange: change } : mp
+      ),
     },
   }
 }
@@ -185,10 +184,9 @@ export function setMeasureTimeSignatureChange(
   return {
     score: {
       ...score,
-      parts: score.parts.map((p) => ({
-        ...p,
-        measures: p.measures.map((m, i) => (i === measureIndex ? { ...m, timeSignatureChange: ts } : m)),
-      })),
+      measureProperties: score.measureProperties.map((mp, i) =>
+        i === measureIndex ? { ...mp, timeSignatureChange: ts } : mp
+      ),
     },
   }
 }

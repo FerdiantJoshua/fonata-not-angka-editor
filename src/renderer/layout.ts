@@ -1,5 +1,5 @@
-import type { Score, Note, Part, Annotation, LyricLine } from "@/src/model"
-import { computeNoteTicks, effectiveTimeSignatures } from "@/src/model/accessors"
+import type { Score, Note, Part, MeasureProperty, Annotation, LyricLine } from "@/src/model"
+import { computeNoteTicks, effectiveTimeSignatures, measureCount } from "@/src/model/accessors"
 import {
   DEFAULT_DIVISION,
   BASE_NOTE_WIDTH,
@@ -326,6 +326,7 @@ function noteBelowBaselineH(note: Note, fontSize: number): number {
 
 function buildPrelimMeasures(
   visibleParts: Part[],
+  measureProperties: MeasureProperty[],
   numMeasures: number,
   displaySettings: Score["displaySettings"],
   measureText: MeasureTextFn,
@@ -341,11 +342,11 @@ function buildPrelimMeasures(
   const result: PrelimMeasure[] = []
 
   for (let mi = 0; mi < numMeasures; mi++) {
-    // collapseMeasures sets collapsed/collapseGroupSize uniformly, so any visible part reflects the group state.
-    const headMeasure = visibleParts[0]?.measures[mi]
-    if (headMeasure?.collapsed) {
-      if (headMeasure.collapseGroupSize !== null) {
-        const count = headMeasure.collapseGroupSize
+    // collapseMeasures sets collapsed/collapseGroupSize once per measure index — independent of part visibility/order.
+    const headMeasureProperty = measureProperties[mi]
+    if (headMeasureProperty?.collapsed) {
+      if (headMeasureProperty.collapseGroupSize !== null) {
+        const count = headMeasureProperty.collapseGroupSize
         result.push({
           measureIndex: mi,
           width: COLLAPSED_BLOCK_WIDTH,
@@ -666,12 +667,10 @@ function computeAnnotationBandMetrics(
 // serves both label kinds since they render side-by-side on one baseline.
 
 function groupHasChangeLabel(score: Score, group: RowGroup): boolean {
-  const source = score.parts[0]
-  if (!source) return false
   for (const pm of group.measures) {
     if (pm.isCollapsedBlock) continue
-    const m = source.measures[pm.measureIndex]
-    if (m?.keyChange || m?.timeSignatureChange) return true
+    const mp = score.measureProperties[pm.measureIndex]
+    if (mp?.keyChange || mp?.timeSignatureChange) return true
   }
   return false
 }
@@ -917,7 +916,7 @@ export function computeLayout(
   const { displaySettings } = score
   const visibleParts = score.parts.filter((p) => p.visible)
   const partOrder = visibleParts.map((p) => p.id)
-  const numMeasures = score.parts[0]?.measures.length ?? 0
+  const numMeasures = measureCount(score)
 
   // Margins are stored in mm; converted to px once here, then read from plan.marginsPx everywhere else.
   const marginsPx = {
@@ -936,7 +935,7 @@ export function computeLayout(
   const labelColWidth = displaySettings.voiceLabelWidth + (displaySettings.showBarNumbers ? BAR_NUMBER_BOX_WIDTH : 0)
   const maxRowWidth = canvasWidth - marginsPx.left - marginsPx.right - labelColWidth
 
-  const prelimMeasures = buildPrelimMeasures(visibleParts, numMeasures, displaySettings, measureText)
+  const prelimMeasures = buildPrelimMeasures(visibleParts, score.measureProperties, numMeasures, displaySettings, measureText)
   const invalidMeasures = computeInvalidMeasures(score, visibleParts, prelimMeasures)
   const rowGroups = packMeasuresIntoRows(prelimMeasures, score.lineBreaks, score.pageBreaks, score.measuresPerRow, maxRowWidth)
 

@@ -2,7 +2,7 @@ import type { Score, Part } from "../types"
 import { PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "../constants"
 import { createMeasure } from "../accessors/factory"
 import { makeId } from "../accessors/id"
-import { effectiveTimeSignatures } from "../accessors/access"
+import { effectiveTimeSignatures, measureCount } from "../accessors/access"
 import type { CursorPosition, EditorState } from "../../store/useEditorStore"
 import { clamp } from "@/lib/utils"
 
@@ -18,27 +18,18 @@ function nextPartName(existingNames: string[]): string {
   return `V${n}`
 }
 
-// Mirrors score.parts[0]'s structural attributes per measure, filled against the meter actually in effect there.
+// Fresh rest-filled measures matching the score's measure count. No structural attribute is
+// copied — barline, key/meter change, and collapse state live once in Score.measureProperties
+// and apply to every part automatically, including this new one.
 export function addPart(score: Score): { score: Score; newPartId: string } {
-  const source = score.parts[0]
   const id = makeId()
   const name = nextPartName(score.parts.map((p) => p.name))
   const color = PART_COLOR_MAP[name] ?? PART_COLOR_FALLBACK
 
   const tsPerMeasure = effectiveTimeSignatures(score)
-  const measures = source
-    ? source.measures.map((m) => {
-        const timeSignature = tsPerMeasure[m.index] ?? score.timeSignature
-        const fresh = createMeasure(m.index, timeSignature, m.barlineEnd)
-        return {
-          ...fresh,
-          timeSignatureChange: m.timeSignatureChange,
-          keyChange: m.keyChange,
-          collapsed: m.collapsed,
-          collapseGroupSize: m.collapseGroupSize,
-        }
-      })
-    : []
+  const measures = Array.from({ length: measureCount(score) }, (_, i) =>
+    createMeasure(tsPerMeasure[i] ?? score.timeSignature)
+  )
 
   const newPart: Part = {
     id,

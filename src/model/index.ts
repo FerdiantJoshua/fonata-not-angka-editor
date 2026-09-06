@@ -14,6 +14,7 @@ export type {
   Score,
   Part,
   Measure,
+  MeasureProperty,
   KeyChange,
   Note,
   Slur,

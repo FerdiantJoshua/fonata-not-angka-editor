@@ -1,9 +1,8 @@
 import { describe, it, expect } from "vitest"
-import { createMeasure } from "../accessors/factory"
 import { makeId } from "../accessors/id"
 import { makeRest } from "../accessors/note-factory"
 import { noteTicks } from "../accessors/ticks"
-import { DEFAULT_DISPLAY_SETTINGS } from "../constants"
+import { makeTestScore } from "../test-helpers"
 import { toggleTupletOnSelection } from "./tuplets"
 import type { Score, Part, Note, Duration } from "../types"
 
@@ -22,45 +21,20 @@ function makeNote(degree: Note["degree"], duration: Duration = "quarter"): Note 
   }
 }
 
-function makePartWithNotes(id: string, name: string, notes: Note[], timeSignature = { numerator: 4, denominator: 4 }): Part {
-  const measure = createMeasure(0, timeSignature, "final")
+function makePartWithNotes(id: string, name: string, notes: Note[]): Part {
   return {
     id,
     name,
     color: "var(--primary)",
     visible: true,
-    measures: [{ ...measure, notes }],
+    measures: [{ notes }],
     lyricLines: [],
     hideEmptyVerses: false,
   }
 }
 
 function makeScore(parts: Part[], timeSignature = { numerator: 4, denominator: 4 }): Score {
-  return {
-    id: "test-score",
-    version: "1.0",
-    title: "Test",
-    subtitle: null,
-    composer: null,
-    composerLabel: null,
-    lyricist: null,
-    arranger: null,
-    footerText: null,
-    keySignature: { type: null, value: 0 },
-    tonicMode: "do",
-    timeSignature,
-    tempo: { bpm: 100, label: null },
-    parts,
-    layoutMode: "onePerRow",
-    measuresPerRow: 4,
-    lineBreaks: [],
-    pageBreaks: [],
-    slurs: [],
-    annotations: [],
-    displaySettings: DEFAULT_DISPLAY_SETTINGS,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  }
+  return makeTestScore(parts, { timeSignature })
 }
 
 function totalTicks(notes: Note[]): number {
@@ -104,9 +78,9 @@ describe("toggleTupletOnSelection — apply", () => {
   })
 
   it("selecting rests is allowed — an all-rest bar can be tupled", () => {
-    const measure = createMeasure(0, { numerator: 4, denominator: 4 }, "final")
-    const score = makeScore([{ id: "s", name: "S", color: "var(--primary)", visible: true, measures: [measure], lyricLines: [], hideEmptyVerses: false }])
-    const restId = measure.notes[0].id
+    const part = makePartWithNotes("s", "S", [makeRest("quarter"), makeRest("quarter"), makeRest("quarter"), makeRest("quarter")])
+    const score = makeScore([part])
+    const restId = part.measures[0].notes[0].id
     const result = toggleTupletOnSelection(score, [restId], "s", 3)
     expect(result.rejected).toBeUndefined()
     const tuplet = result.score.parts[0].measures[0].notes.slice(0, 3)
@@ -148,7 +122,7 @@ describe("toggleTupletOnSelection — apply", () => {
 
   it("rejects a selection whose derived member duration isn't representable", () => {
     const notes = [makeNote(1), makeNote(2), makeNote(3), makeNote(4), makeNote(5)]
-    const score = makeScore([makePartWithNotes("s", "S", notes, { numerator: 5, denominator: 4 })])
+    const score = makeScore([makePartWithNotes("s", "S", notes)], { numerator: 5, denominator: 4 })
     // 3 quarters / normal=4 = 90 ticks, not a representable duration.
     const result = toggleTupletOnSelection(score, [notes[0].id, notes[1].id, notes[2].id], "s", 5)
     expect(result.rejected).toBe("invalid-member-duration")

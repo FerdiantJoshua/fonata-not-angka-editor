@@ -1,52 +1,13 @@
 import { describe, it, expect, vi } from "vitest"
 import { dispatchKeyDown, handleGlobalKey, type KeyContext } from "./useKeyboardHandler"
-import { createMeasure } from "@/src/model/accessors"
-import { DEFAULT_DISPLAY_SETTINGS } from "@/src/model"
+import { makeTestPart as makePart, makeTestScore } from "@/src/model/test-helpers"
 import type { Score, Part } from "@/src/model"
 import type { EditorState } from "@/src/store/useEditorStore"
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
-function makePart(id: string, name: string, measureCount = 2): Part {
-  return {
-    id,
-    name,
-    color: "var(--primary)",
-    visible: true,
-    measures: Array.from({ length: measureCount }, (_, i) =>
-      createMeasure(i, { numerator: 4, denominator: 4 }, i === measureCount - 1 ? "final" : "normal"),
-    ),
-    lyricLines: [],
-    hideEmptyVerses: false,
-  }
-}
-
-function makeScore(parts: Part[] = [makePart("p1", "S")]): Score {
-  return {
-    id: "test-score",
-    version: "1.0",
-    title: "Test",
-    subtitle: null,
-    composer: null,
-    composerLabel: null,
-    lyricist: null,
-    arranger: null,
-    footerText: null,
-    keySignature: { type: null, value: 0 },
-    tonicMode: "do",
-    timeSignature: { numerator: 4, denominator: 4 },
-    tempo: { bpm: 100, label: null },
-    parts,
-    layoutMode: "onePerRow",
-    measuresPerRow: 4,
-    lineBreaks: [],
-    pageBreaks: [],
-    slurs: [],
-    annotations: [],
-    displaySettings: DEFAULT_DISPLAY_SETTINGS,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  }
+function makeScore(parts: Part[] = [makePart("p1", "S", 2)]): Score {
+  return makeTestScore(parts)
 }
 
 function makeEditorState(patch: Partial<EditorState> = {}): EditorState {
@@ -741,10 +702,8 @@ describe("tuplet toggle (Alt+digit)", () => {
 describe("Ctrl+Shift+M", () => {
   it("expands when the cursor is on a collapsed block", () => {
     const score = makeScore([makePart("p1", "S", 4)])
-    for (const part of score.parts) {
-      part.measures[1] = { ...part.measures[1], collapsed: true, collapseGroupSize: 2 }
-      part.measures[2] = { ...part.measures[2], collapsed: true, collapseGroupSize: null }
-    }
+    score.measureProperties[1] = { ...score.measureProperties[1], collapsed: true, collapseGroupSize: 2 }
+    score.measureProperties[2] = { ...score.measureProperties[2], collapsed: true, collapseGroupSize: null }
     const ctx = makeContext({
       e: makeKey("M", { ctrlKey: true, shiftKey: true }),
       score,
@@ -755,8 +714,8 @@ describe("Ctrl+Shift+M", () => {
     dispatchKeyDown(ctx)
     expect(ctx.setScore).toHaveBeenCalledOnce()
     const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
-    expect(newScore.parts[0].measures[1].collapsed).toBe(false)
-    expect(newScore.parts[0].measures[2].collapsed).toBe(false)
+    expect(newScore.measureProperties[1].collapsed).toBe(false)
+    expect(newScore.measureProperties[2].collapsed).toBe(false)
   })
 
   it("collapses the selection's rest-only measure column", () => {
@@ -777,9 +736,9 @@ describe("Ctrl+Shift+M", () => {
     dispatchKeyDown(ctx)
     expect(ctx.setScore).toHaveBeenCalledOnce()
     const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
-    expect(newScore.parts[0].measures[1].collapsed).toBe(true)
-    expect(newScore.parts[0].measures[1].collapseGroupSize).toBe(2)
-    expect(newScore.parts[0].measures[2].collapsed).toBe(true)
+    expect(newScore.measureProperties[1].collapsed).toBe(true)
+    expect(newScore.measureProperties[1].collapseGroupSize).toBe(2)
+    expect(newScore.measureProperties[2].collapsed).toBe(true)
     expect(ctx.setEditorState).toHaveBeenCalledWith({ selection: null, selectionAnchor: null })
   })
 })

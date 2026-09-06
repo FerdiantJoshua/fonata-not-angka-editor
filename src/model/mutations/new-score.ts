@@ -1,0 +1,77 @@
+import type { Score, Part } from "../types"
+import { CURRENT_VERSION, DEFAULT_DISPLAY_SETTINGS, PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "../constants"
+import { nameToKeySignature } from "../key-mapping"
+import { createMeasure, createMeasureProperty } from "../accessors/factory"
+import { makeId } from "../accessors/id"
+
+export interface NewScoreSettings {
+  title: string
+  subtitle: string
+  composer: string
+  key: string
+  composerLabel: string
+  lyricist: string
+  arranger: string
+  footerText: string
+  tonicMode: string
+  timeSignature: string
+  tempoBpm: number
+  voiceCount: number
+  measuresPerRow: number
+}
+
+const NEW_SCORE_MEASURE_COUNT = 8
+
+// Builds the replacement Score for the New Score dialog. `...previousScore` is spread first
+// so every field below is an explicit override — any Score field not named here is a
+// structural trap (see decision-history.md): it would be silently inherited from the score
+// being replaced. `layoutMode` is the only field deliberately left to inherit, since it is a
+// single-value literal type today with nothing else it could become.
+export function createNewScore(previousScore: Score, settings: NewScoreSettings): { score: Score; parts: Part[] } {
+  const [numerator, denominator] = settings.timeSignature.split("/").map(Number)
+  const timeSignature = { numerator, denominator }
+  const parts: Part[] = Array.from({ length: settings.voiceCount }, (_, i) => {
+    const name = PART_NAME_DEFAULTS[i] ?? `V${i + 1}`
+    return {
+      id: makeId(),
+      name,
+      color: PART_COLOR_MAP[name] ?? PART_COLOR_FALLBACK,
+      visible: true,
+      measures: Array.from({ length: NEW_SCORE_MEASURE_COUNT }, () => createMeasure(timeSignature)),
+      lyricLines: [],
+      hideEmptyVerses: false,
+    }
+  })
+  const measureProperties = Array.from({ length: NEW_SCORE_MEASURE_COUNT }, (_, i) =>
+    createMeasureProperty(i === NEW_SCORE_MEASURE_COUNT - 1 ? "final" : "normal")
+  )
+
+  const score: Score = {
+    ...previousScore,
+    id: makeId(),
+    version: CURRENT_VERSION,
+    title: settings.title,
+    subtitle: settings.subtitle,
+    composer: settings.composer,
+    composerLabel: "",
+    lyricist: settings.lyricist,
+    arranger: settings.arranger,
+    footerText: settings.footerText,
+    keySignature: nameToKeySignature(settings.key),
+    tonicMode: "do",
+    timeSignature,
+    tempo: { ...previousScore.tempo, bpm: settings.tempoBpm },
+    parts,
+    measureProperties,
+    measuresPerRow: settings.measuresPerRow,
+    lineBreaks: [],
+    pageBreaks: [],
+    slurs: [],
+    annotations: [],
+    displaySettings: DEFAULT_DISPLAY_SETTINGS,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }
+
+  return { score, parts }
+}

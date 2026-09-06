@@ -40,8 +40,10 @@ const noteSchema = z.object({
 })
 
 const measureSchema = z.object({
-  index: z.number(),
   notes: z.array(noteSchema),
+})
+
+const measurePropertySchema = z.object({
   barlineEnd: barlineTypeSchema,
   timeSignatureChange: z.object({ numerator: z.number(), denominator: z.number() }).nullable(),
   keyChange: keyChangeSchema.nullable(),
@@ -124,6 +126,7 @@ export const scoreSchema = z.object({
   timeSignature: z.object({ numerator: z.number(), denominator: z.number() }),
   tempo: z.object({ bpm: z.number(), label: z.string().nullable() }),
   parts: z.array(partSchema),
+  measureProperties: z.array(measurePropertySchema),
   layoutMode: z.literal("onePerRow"),
   measuresPerRow: z.number(),
   lineBreaks: z.array(z.number()),
@@ -134,6 +137,19 @@ export const scoreSchema = z.object({
   displaySettings: displaySettingsSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
+}).superRefine((score, ctx) => {
+  // The length invariant can't be expressed by shape alone (D4) — enforced here so a
+  // malformed file fails on load with a field-level message instead of a rendering fault.
+  for (const part of score.parts) {
+    if (part.measures.length !== score.measureProperties.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["measureProperties"],
+        message: `measureProperties has ${score.measureProperties.length} entries but part "${part.id}" has ${part.measures.length} measures`,
+      })
+      return
+    }
+  }
 })
 
 // Drift guard: fails to type-check if scoreSchema stops matching Score. Won't catch

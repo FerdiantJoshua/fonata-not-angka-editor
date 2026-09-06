@@ -117,7 +117,7 @@ export function renderCursor(
   const cursorNlEntry = nlMap.get(note.id)
   if (!cursorNlEntry) {
     // A collapsed block's cursorPosition is the group's first measure/note 0, which has no NoteLayout.
-    if (measure.collapsed) {
+    if (score.measureProperties[measureIndex]?.collapsed) {
       const collapsed = renderCollapsedBlockCursor(plan, partId, measureIndex, mode)
       if (collapsed) elements[collapsed.pageIndex].push(collapsed.element)
     }

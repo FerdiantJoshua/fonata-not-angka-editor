@@ -263,14 +263,14 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
       const barlineMeasureIndex = measure.isCollapsedBlock
         ? measure.measureIndex + (measure.collapsedCount ?? 1) - 1
         : measure.measureIndex
-      const scoreMeasure = score.parts[0]?.measures[barlineMeasureIndex]
-      if (!scoreMeasure) continue
+      const measureProperty = score.measureProperties[barlineMeasureIndex]
+      if (!measureProperty) continue
 
       const x = measure.x + measure.width
       const barlineKey = `bar-m${measure.measureIndex}`
 
       pageElements.push(
-        ...drawBarline(x, y1, y2, scoreMeasure.barlineEnd, barlineKey)
+        ...drawBarline(x, y1, y2, measureProperty.barlineEnd, barlineKey)
       )
 
       // Invisible hit corridor, resolving to the measure on the barline's LEFT.

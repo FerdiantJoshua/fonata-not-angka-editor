@@ -1,9 +1,8 @@
 import { describe, it, expect } from "vitest"
-import { createMeasure } from "../accessors/factory"
 import { makeId } from "../accessors/id"
 import { noteTicks } from "../accessors/ticks"
-import { DEFAULT_DISPLAY_SETTINGS } from "../constants"
-import { insertNoteAtCursor, insertRestAtCursor, replaceInPlaceAtCursor, replaceDurationAtCursor } from "./entry"
+import { makeTestScore } from "../test-helpers"
+import { insertNoteAtCursor, insertRestAtCursor, replaceInPlaceAtCursor, replaceDurationAtCursor, placeSequence } from "./entry"
 import { makeRest } from "../accessors/note-factory"
 import type { Score, Part, Note, Duration } from "../types"
 
@@ -23,44 +22,19 @@ function makeNote(degree: Note["degree"], duration: Duration = "quarter"): Note 
 }
 
 function makePartWithNotes(id: string, name: string, notes: Note[]): Part {
-  const measure = createMeasure(0, { numerator: 4, denominator: 4 }, "final")
   return {
     id,
     name,
     color: "var(--primary)",
     visible: true,
-    measures: [{ ...measure, notes }],
+    measures: [{ notes }],
     lyricLines: [],
     hideEmptyVerses: false,
   }
 }
 
 function makeScore(parts: Part[]): Score {
-  return {
-    id: "test-score",
-    version: "1.0",
-    title: "Test",
-    subtitle: null,
-    composer: null,
-    composerLabel: null,
-    lyricist: null,
-    arranger: null,
-    footerText: null,
-    keySignature: { type: null, value: 0 },
-    tonicMode: "do",
-    timeSignature: { numerator: 4, denominator: 4 },
-    tempo: { bpm: 100, label: null },
-    parts,
-    layoutMode: "onePerRow",
-    measuresPerRow: 4,
-    lineBreaks: [],
-    pageBreaks: [],
-    slurs: [],
-    annotations: [],
-    displaySettings: DEFAULT_DISPLAY_SETTINGS,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  }
+  return makeTestScore(parts)
 }
 
 function totalTicks(notes: Note[]): number {
@@ -287,5 +261,58 @@ describe("replaceDurationAtCursor — select-mode duration re-place", () => {
 
     const sameShape = replaceDurationAtCursor(score, cursor, "quarter")
     expect(sameShape.score.parts[0].measures[0].notes[0].id).toBe(originalId)
+  })
+})
+
+describe("placeSequence — auto-append measureProperties bookkeeping", () => {
+  function makeMultiPartScore(measureCount = 1) {
+    const notes = () => Array.from({ length: 4 }, () => makeRest("quarter"))
+    return makeScore([
+      { id: "s", name: "S", color: "var(--primary)", visible: true, measures: Array.from({ length: measureCount }, notes).map((n) => ({ notes: n })), lyricLines: [], hideEmptyVerses: false },
+      { id: "a", name: "A", color: "var(--primary)", visible: true, measures: Array.from({ length: measureCount }, notes).map((n) => ({ notes: n })), lyricLines: [], hideEmptyVerses: false },
+    ])
+  }
+
+  it("pushes one MeasureProperty per appended measure, keeping the length invariant across a run spanning several measures", () => {
+    const score = makeMultiPartScore(1)
+    // 12 quarter notes = 1440 ticks: fills the existing measure (480) and needs 2 more (480 each).
+    const insertSeq: Note[] = Array.from({ length: 12 }, (_, i) => makeNote(((i % 7) + 1) as Note["degree"]))
+    const result = placeSequence(score, { partId: "s", measureIndex: 0, noteIndex: 0 }, insertSeq)
+    expect(result.warning).toBeUndefined()
+    expect(result.score.parts[0].measures).toHaveLength(3)
+    expect(result.score.parts[1].measures).toHaveLength(3)
+    expect(result.score.measureProperties).toHaveLength(3)
+  })
+
+  it("fixes the previous last measure's barline on the single shared entry, uniform across every part (not just the cursor's part)", () => {
+    const score = makeMultiPartScore(1)
+    expect(score.measureProperties[0].barlineEnd).toBe("final")
+    const insertSeq: Note[] = Array.from({ length: 8 }, (_, i) => makeNote(((i % 7) + 1) as Note["degree"]))
+    const result = placeSequence(score, { partId: "s", measureIndex: 0, noteIndex: 0 }, insertSeq)
+    expect(result.warning).toBeUndefined()
+    // The old last measure (index 0) is no longer the score's last measure, so its "final"
+    // barline must have been cleared — once, on the shared entry every part observes.
+    expect(result.score.measureProperties[0].barlineEnd).toBe("normal")
+    expect(result.score.measureProperties[1].barlineEnd).toBe("final")
+  })
+
+  it("copy-on-write: the previous score's measureProperties array is left untouched by an auto-append (undo safety)", () => {
+    const score = makeMultiPartScore(1)
+    const originalMeasureProperties = score.measureProperties
+    const originalFirstEntry = score.measureProperties[0]
+    const insertSeq: Note[] = Array.from({ length: 8 }, (_, i) => makeNote(((i % 7) + 1) as Note["degree"]))
+    placeSequence(score, { partId: "s", measureIndex: 0, noteIndex: 0 }, insertSeq)
+    // Simulates the property zundo relies on for undo: the input score object must be
+    // unchanged after the call, not written through in place.
+    expect(score.measureProperties).toBe(originalMeasureProperties)
+    expect(score.measureProperties).toHaveLength(1)
+    expect(score.measureProperties[0]).toBe(originalFirstEntry)
+    expect(score.measureProperties[0].barlineEnd).toBe("final")
+  })
+
+  it("leaves measureProperties referentially unchanged when no auto-append occurs", () => {
+    const score = makeMultiPartScore(2)
+    const result = insertNoteAtCursor(score, { partId: "s", measureIndex: 0, noteIndex: 0 }, { degree: 1, duration: "quarter", octave: 0 })
+    expect(result.score.measureProperties).toBe(score.measureProperties)
   })
 })

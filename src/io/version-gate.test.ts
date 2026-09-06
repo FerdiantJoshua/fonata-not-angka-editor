@@ -4,9 +4,9 @@
 import { describe, it, expect } from "vitest"
 import { parseNotangka } from "./notangka-file"
 import { DEFAULT_DISPLAY_SETTINGS } from "../model/constants"
-import { createMeasure } from "../model/accessors/factory"
 
-function makeBareScoreAtVersion(version: string, displaySettings: Record<string, unknown>) {
+// Pre-2.0 raw shape: measure attributes live per-part, no top-level measureProperties.
+function makeBareScoreAtVersion(version: string, displaySettings: object) {
   return {
     id: "test-score",
     version,
@@ -27,7 +27,15 @@ function makeBareScoreAtVersion(version: string, displaySettings: Record<string,
         name: "S",
         color: "var(--primary)",
         visible: true,
-        measures: [createMeasure(0, { numerator: 4, denominator: 4 }, "final")],
+        measures: [{
+          index: 0,
+          notes: [{ id: "n0", type: "rest", degree: null, octave: 0, accidental: null, duration: "quarter", voice: 1, tuplet: null, tied: false, articulations: [] }],
+          barlineEnd: "final",
+          timeSignatureChange: null,
+          keyChange: null,
+          collapsed: false,
+          collapseGroupSize: null,
+        }],
         lyricLines: [],
         hideEmptyVerses: false,
       },
@@ -45,12 +53,8 @@ function makeBareScoreAtVersion(version: string, displaySettings: Record<string,
 }
 
 describe("version gate", () => {
-  it("refuses a 2.0 fixture as a newer-version hard failure", () => {
-    // 1.0-shaped displaySettings, at a MAJOR version this build doesn't know.
-    const { pageSize, showBarNumbers, ...v1DisplaySettings } = DEFAULT_DISPLAY_SETTINGS
-    void pageSize
-    void showBarNumbers
-    const score = makeBareScoreAtVersion("2.0", v1DisplaySettings)
+  it("refuses a 2.1 fixture as a newer-version hard failure", () => {
+    const score = makeBareScoreAtVersion("2.1", DEFAULT_DISPLAY_SETTINGS)
 
     const result = parseNotangka(JSON.stringify(score))
 

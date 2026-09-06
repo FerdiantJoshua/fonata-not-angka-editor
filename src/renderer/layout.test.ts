@@ -1,53 +1,11 @@
 import { describe, it, expect } from "vitest"
-import { createMeasure } from "@/src/model/accessors/factory"
 import { DEFAULT_DISPLAY_SETTINGS, BAR_NUMBER_BOX_WIDTH, PAGE_PIXEL_SIZES } from "@/src/model/constants"
 import { DEMO_SCORE } from "@/src/model/demo-score"
-import type { Score, Part, LyricLine } from "@/src/model/types"
+import { makeTestPart as makePart, makeTestScore as makeScore } from "@/src/model/test-helpers"
+import { collapseMeasures } from "@/src/model/mutations"
+import type { Score, LyricLine } from "@/src/model/types"
 import { computeLayout, flattenRows, packSpanLevels, ANNOTATION_BAND_BOTTOM_GAP } from "./layout"
 import type { Annotation } from "@/src/model/types"
-
-function makePart(id: string, name: string, measureCount: number): Part {
-  return {
-    id,
-    name,
-    color: "var(--primary)",
-    visible: true,
-    measures: Array.from({ length: measureCount }, (_, i) =>
-      createMeasure(i, { numerator: 4, denominator: 4 }, i === measureCount - 1 ? "final" : "normal"),
-    ),
-    lyricLines: [],
-    hideEmptyVerses: false,
-  }
-}
-
-function makeScore(parts: Part[], patch: Partial<Score> = {}): Score {
-  return {
-    id: "test-score",
-    version: "1.0",
-    title: "Test",
-    subtitle: null,
-    composer: null,
-    composerLabel: null,
-    lyricist: null,
-    arranger: null,
-    footerText: null,
-    keySignature: { type: null, value: 0 },
-    tonicMode: "do",
-    timeSignature: { numerator: 4, denominator: 4 },
-    tempo: { bpm: 100, label: null },
-    parts,
-    layoutMode: "onePerRow",
-    measuresPerRow: 4,
-    lineBreaks: [],
-    pageBreaks: [],
-    slurs: [],
-    annotations: [],
-    displaySettings: DEFAULT_DISPLAY_SETTINGS,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    ...patch,
-  }
-}
 
 describe("packSpanLevels — interval-overlap packing", () => {
   it("lands disjoint spans in one bar all on level 0", () => {
@@ -296,5 +254,29 @@ describe("computeLayout — page-aware row placement", () => {
     expect(rows[0].height).toBeGreaterThan(
       PAGE_PIXEL_SIZES.A4.height - plan.marginsPx.top - plan.marginsPx.bottom,
     )
+  })
+})
+
+describe("computeLayout — collapsed blocks render independent of part 0's visibility", () => {
+  it("still renders a collapsed block when score.parts[0] is hidden", () => {
+    const partA = makePart("a", "A", 6)
+    const partB = makePart("b", "B", 6)
+    let score = makeScore([partA, partB])
+    score = collapseMeasures(score, 2, 3).score
+    expect(score.measureProperties[2].collapsed).toBe(true)
+
+    const visiblePlan = computeLayout(score, 794)
+    const hiddenScore = { ...score, parts: [{ ...partA, visible: false }, partB] }
+    const hiddenPlan = computeLayout(hiddenScore, 794)
+
+    const findBlock = (plan: typeof visiblePlan) =>
+      plan.pages[0].rows.flatMap((r) => r.measures).find((m) => m.isCollapsedBlock)
+
+    const visibleBlock = findBlock(visiblePlan)
+    const hiddenBlock = findBlock(hiddenPlan)
+    expect(visibleBlock).toBeDefined()
+    expect(hiddenBlock).toBeDefined()
+    expect(hiddenBlock?.collapsedCount).toBe(visibleBlock?.collapsedCount)
+    expect(hiddenBlock?.measureIndex).toBe(visibleBlock?.measureIndex)
   })
 })

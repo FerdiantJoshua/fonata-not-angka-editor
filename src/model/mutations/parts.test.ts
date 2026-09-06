@@ -1,50 +1,6 @@
 import { describe, it, expect } from "vitest"
-import { createMeasure } from "../accessors/factory"
-import { DEFAULT_DISPLAY_SETTINGS } from "../constants"
-import { reorderParts } from "./parts"
-import type { Score, Part } from "../types"
-
-function makePart(id: string, name: string, measureCount = 1): Part {
-  return {
-    id,
-    name,
-    color: "var(--primary)",
-    visible: true,
-    measures: Array.from({ length: measureCount }, (_, i) =>
-      createMeasure(i, { numerator: 4, denominator: 4 }, i === measureCount - 1 ? "final" : "normal"),
-    ),
-    lyricLines: [],
-    hideEmptyVerses: false,
-  }
-}
-
-function makeScore(parts: Part[]): Score {
-  return {
-    id: "test-score",
-    version: "1.0",
-    title: "Test",
-    subtitle: null,
-    composer: null,
-    composerLabel: null,
-    lyricist: null,
-    arranger: null,
-    footerText: null,
-    keySignature: { type: null, value: 0 },
-    tonicMode: "do",
-    timeSignature: { numerator: 4, denominator: 4 },
-    tempo: { bpm: 100, label: null },
-    parts,
-    layoutMode: "onePerRow",
-    measuresPerRow: 4,
-    lineBreaks: [],
-    pageBreaks: [],
-    slurs: [],
-    annotations: [],
-    displaySettings: DEFAULT_DISPLAY_SETTINGS,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  }
-}
+import { makeTestPart as makePart, makeTestScore as makeScore } from "../test-helpers"
+import { addPart, reorderParts } from "./parts"
 
 describe("reorderParts", () => {
   it("moves a part to a new index", () => {
@@ -70,5 +26,27 @@ describe("reorderParts", () => {
     const score = makeScore([makePart("s", "S")])
     const result = reorderParts(score, "missing", 0)
     expect(result.score).toBe(score)
+  })
+})
+
+describe("addPart", () => {
+  it("copies no measure attributes — measureProperties is referentially unchanged", () => {
+    const score = makeScore([makePart("s", "S", 4)])
+    score.measureProperties[1] = { ...score.measureProperties[1], keyChange: { key: "Db", tonicMode: "do" } }
+    score.measureProperties[2] = { ...score.measureProperties[2], collapsed: true, collapseGroupSize: 1 }
+    const before = score.measureProperties
+    const result = addPart(score)
+    expect(result.score.measureProperties).toBe(before)
+    expect(result.score.measureProperties.length).toBe(result.score.parts[result.score.parts.length - 1].measures.length)
+  })
+
+  it("gives the new part fresh rest-filled measures matching the existing measure count", () => {
+    const score = makeScore([makePart("s", "S", 3)])
+    const result = addPart(score)
+    const newPart = result.score.parts[result.score.parts.length - 1]
+    expect(newPart.measures).toHaveLength(3)
+    for (const measure of newPart.measures) {
+      expect(measure.notes.every((n) => n.type === "rest")).toBe(true)
+    }
   })
 })

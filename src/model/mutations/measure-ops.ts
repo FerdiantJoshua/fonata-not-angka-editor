@@ -1,8 +1,8 @@
-import type { Score, Measure, Slur, Annotation } from "../types"
-import { createMeasure } from "../accessors/factory"
+import type { Score, Measure, MeasureProperty, Slur, Annotation } from "../types"
+import { createMeasure, createMeasureProperty } from "../accessors/factory"
 import { makeId } from "../accessors/id"
 import { remapNoteIds } from "../accessors/note-factory"
-import { partById, measureAtCursor } from "../accessors/access"
+import { partById, measureAtCursor, measureCount } from "../accessors/access"
 import { groupHeadAndSize } from "./navigation"
 import type { MutationResult } from "./entry"
 import type { CursorPosition, EditorState } from "../../store/useEditorStore"
@@ -26,30 +26,37 @@ function shiftMeasureIndicesForInsert(
 export function insertMeasureAfterCursor(score: Score, cursor: CursorPosition): MutationResult {
   const { partId, measureIndex } = cursor
   const insertAt = measureIndex + 1
-  const totalAfter = (score.parts[0]?.measures.length ?? 0)
+  const totalAfter = measureCount(score)
+  const barlineEnd = insertAt >= totalAfter ? "final" : "normal"
 
   const newParts = score.parts.map((p) => {
     const newMeasures = [...p.measures]
-    const barlineEnd = insertAt >= totalAfter ? "final" : "normal"
-    const newM = createMeasure(insertAt, score.timeSignature, barlineEnd)
-
-    // Fix barline of the measure before insert point
-    if (insertAt > 0 && insertAt <= newMeasures.length) {
-      const prev = newMeasures[insertAt - 1]
-      if (prev.barlineEnd === "final") {
-        newMeasures[insertAt - 1] = { ...prev, barlineEnd: "normal" }
-      }
-    }
-
+    const newM = createMeasure(score.timeSignature)
     newMeasures.splice(insertAt, 0, newM)
-    // Re-index
-    return { ...p, measures: newMeasures.map((m, i) => ({ ...m, index: i })) }
+    return { ...p, measures: newMeasures }
   })
+
+  const newMeasureProperties = [...score.measureProperties]
+  // Fix barline of the measure before insert point
+  if (insertAt > 0 && insertAt <= newMeasureProperties.length) {
+    const prev = newMeasureProperties[insertAt - 1]
+    if (prev.barlineEnd === "final") {
+      newMeasureProperties[insertAt - 1] = { ...prev, barlineEnd: "normal" }
+    }
+  }
+  newMeasureProperties.splice(insertAt, 0, createMeasureProperty(barlineEnd))
 
   const shifted = shiftMeasureIndicesForInsert(score, insertAt)
   const newCursor: CursorPosition = { partId, measureIndex: insertAt, noteIndex: 0 }
   return {
-    score: { ...score, parts: newParts, lineBreaks: shifted.lineBreaks, pageBreaks: shifted.pageBreaks, annotations: shifted.annotations },
+    score: {
+      ...score,
+      parts: newParts,
+      measureProperties: newMeasureProperties,
+      lineBreaks: shifted.lineBreaks,
+      pageBreaks: shifted.pageBreaks,
+      annotations: shifted.annotations,
+    },
     newCursor,
   }
 }
@@ -98,8 +105,13 @@ function shiftAnnotationsForDelete(score: Score, deletedIndex: number, deletedId
       const newNoteId = survivors[0]
       const newEndNoteId = survivors[survivors.length - 1]
       const newMeasureIndex =
-        ownerPart.measures.find((m) => m.notes.some((n) => n.id === newNoteId))?.index ?? a.measureIndex
-      return { ...a, noteId: newNoteId, endNoteId: newEndNoteId, measureIndex: newMeasureIndex }
+        ownerPart.measures.findIndex((m) => m.notes.some((n) => n.id === newNoteId))
+      return {
+        ...a,
+        noteId: newNoteId,
+        endNoteId: newEndNoteId,
+        measureIndex: newMeasureIndex >= 0 ? newMeasureIndex : a.measureIndex,
+      }
     })
     .filter((a): a is Annotation => a !== null)
 
@@ -108,7 +120,7 @@ function shiftAnnotationsForDelete(score: Score, deletedIndex: number, deletedId
 
 export function deleteMeasureAtCursor(score: Score, cursor: CursorPosition): MutationResult {
   const { partId, measureIndex } = cursor
-  const totalMeasures = score.parts[0]?.measures.length ?? 0
+  const totalMeasures = measureCount(score)
   if (totalMeasures <= 1) return { score, newCursor: cursor }  // can't delete last measure
 
   // Their slur/annotation/lyric references must not survive as orphans.
@@ -118,19 +130,21 @@ export function deleteMeasureAtCursor(score: Score, cursor: CursorPosition): Mut
     if (m) for (const n of m.notes) deletedNoteIds.push(n.id)
   }
 
-  const newParts = score.parts.map((p) => {
-    const newMeasures = p.measures.filter((_, i) => i !== measureIndex)
-    // Ensure last measure has final barline
-    if (newMeasures.length > 0) {
-      const last = newMeasures[newMeasures.length - 1]
-      if (last.barlineEnd !== "final") {
-        newMeasures[newMeasures.length - 1] = { ...last, barlineEnd: "final" }
-      }
-    }
-    return { ...p, measures: newMeasures.map((m, i) => ({ ...m, index: i })) }
-  })
+  const newParts = score.parts.map((p) => ({
+    ...p,
+    measures: p.measures.filter((_, i) => i !== measureIndex),
+  }))
 
-  const newMeasureCount = newParts[0]?.measures.length ?? 0
+  const newMeasureProperties = score.measureProperties.filter((_, i) => i !== measureIndex)
+  // Ensure last measure has final barline
+  if (newMeasureProperties.length > 0) {
+    const last = newMeasureProperties[newMeasureProperties.length - 1]
+    if (last.barlineEnd !== "final") {
+      newMeasureProperties[newMeasureProperties.length - 1] = { ...last, barlineEnd: "final" }
+    }
+  }
+
+  const newMeasureCount = newMeasureProperties.length
   const newMeasureIdx = Math.min(measureIndex, newMeasureCount - 1)
   const part = newParts.find((p) => p.id === partId)
   const measure = part?.measures[newMeasureIdx]
@@ -154,6 +168,7 @@ export function deleteMeasureAtCursor(score: Score, cursor: CursorPosition): Mut
         return changed ? { ...line, syllables } : line
       }),
     })),
+    measureProperties: newMeasureProperties,
     slurs: score.slurs.filter((s) => !deletedIdSet.has(s.startNoteId) && !deletedIdSet.has(s.endNoteId)),
     annotations: shiftAnnotationsForDelete(score, measureIndex, deletedIdSet),
     lineBreaks: shifted.lineBreaks,
@@ -179,7 +194,8 @@ export function measureHasNonRest(score: Score, partId: string, measureIndex: nu
 
 export function duplicateMeasure(score: Score, measureIndex: number): MutationResult {
   const insertAt = measureIndex + 1
-  const totalAfter = score.parts[0]?.measures.length ?? 0
+  const totalAfter = measureCount(score)
+  const sourceProperty = score.measureProperties[measureIndex]
 
   const idMapByPart = new Map<string, Record<string, string>>()
   const newNotesByPart = new Map<string, Score["parts"][number]["measures"][number]["notes"]>()
@@ -196,21 +212,9 @@ export function duplicateMeasure(score: Score, measureIndex: number): MutationRe
     const measure = part.measures[measureIndex]
     if (!measure) return part
 
-    const duplicated: Measure = {
-      index: insertAt,
-      notes: newNotesByPart.get(part.id) ?? [],
-      barlineEnd: insertAt >= totalAfter ? "final" : measure.barlineEnd,
-      timeSignatureChange: null,
-      keyChange: null,
-      collapsed: false,
-      collapseGroupSize: null,
-    }
+    const duplicated: Measure = { notes: newNotesByPart.get(part.id) ?? [] }
 
     const newMeasures = [...part.measures]
-    if (insertAt > 0 && insertAt <= newMeasures.length) {
-      const prev = newMeasures[insertAt - 1]
-      if (prev.barlineEnd === "final") newMeasures[insertAt - 1] = { ...prev, barlineEnd: "normal" }
-    }
     newMeasures.splice(insertAt, 0, duplicated)
 
     const idMap = idMapByPart.get(part.id) ?? {}
@@ -222,8 +226,18 @@ export function duplicateMeasure(score: Score, measureIndex: number): MutationRe
       return { ...line, syllables }
     })
 
-    return { ...part, measures: newMeasures.map((m, i) => ({ ...m, index: i })), lyricLines }
+    return { ...part, measures: newMeasures, lyricLines }
   })
+
+  const newMeasureProperties = [...score.measureProperties]
+  if (insertAt > 0 && insertAt <= newMeasureProperties.length) {
+    const prev = newMeasureProperties[insertAt - 1]
+    if (prev.barlineEnd === "final") newMeasureProperties[insertAt - 1] = { ...prev, barlineEnd: "normal" }
+  }
+  const duplicatedProperty: MeasureProperty = {
+    ...createMeasureProperty(insertAt >= totalAfter ? "final" : sourceProperty?.barlineEnd ?? "normal"),
+  }
+  newMeasureProperties.splice(insertAt, 0, duplicatedProperty)
 
   const newSlurs: Slur[] = []
   for (const slur of score.slurs) {
@@ -271,6 +285,7 @@ export function duplicateMeasure(score: Score, measureIndex: number): MutationRe
     score: {
       ...score,
       parts: newParts,
+      measureProperties: newMeasureProperties,
       lineBreaks: shifted.lineBreaks,
       pageBreaks: shifted.pageBreaks,
       annotations: [...shifted.annotations, ...newAnnotations],
@@ -297,12 +312,10 @@ export function toggleLineBreak(score: Score, measureIndex: number): { score: Sc
 // Block-aware: a collapsed multi-rest block can only break before its own start, never mid-group, so a
 // target falling inside one redirects to the group's head. Null on the part's last measure.
 export function resolveLineBreakAfterMeasureStoredIndex(score: Score, measureIndex: number): number | null {
-  const lastIndex = (score.parts[0]?.measures.length ?? 0) - 1
+  const lastIndex = measureCount(score) - 1
   if (measureIndex >= lastIndex) return null
-  const part0 = score.parts[0]
   const naiveStored = measureIndex + 1
-  if (!part0) return naiveStored
-  const group = groupHeadAndSize(part0, measureIndex) ?? groupHeadAndSize(part0, naiveStored)
+  const group = groupHeadAndSize(score, measureIndex) ?? groupHeadAndSize(score, naiveStored)
   return group ? group.headIndex : naiveStored
 }
 
@@ -348,7 +361,7 @@ export type CollapseAction =
 
 export function resolveCollapseAction(score: Score, editorState: EditorState): CollapseAction {
   const { cursorPosition, selection, selectionAnchor, activePart } = editorState
-  if (cursorPosition && measureAtCursor(score, cursorPosition)?.collapsed) {
+  if (cursorPosition && score.measureProperties[cursorPosition.measureIndex]?.collapsed) {
     return { kind: "expand", measureIndex: cursorPosition.measureIndex }
   }
   if (!selection || selection.length === 0) return { kind: "none" }
@@ -357,8 +370,8 @@ export function resolveCollapseAction(score: Score, editorState: EditorState): C
   if (!part) return { kind: "none" }
   const selectionSet = new Set(selection)
   const measureIdxs = part.measures
-    .filter((m) => m.notes.some((n) => selectionSet.has(n.id)))
-    .map((m) => m.index)
+    .map((m, i) => (m.notes.some((n) => selectionSet.has(n.id)) ? i : -1))
+    .filter((i) => i >= 0)
   if (measureIdxs.length === 0) return { kind: "none" }
   const start = Math.min(...measureIdxs)
   const end = Math.max(...measureIdxs)
@@ -373,48 +386,46 @@ export function collapseMeasures(
   if (count < 1) return { score, rejected: "invalid-range" }
   const endIndex = startIndex + count - 1
 
+  for (let i = startIndex; i <= endIndex; i++) {
+    const property = score.measureProperties[i]
+    if (!property) return { score, rejected: "invalid-range" }
+    if (property.keyChange || property.timeSignatureChange) return { score, rejected: "structural-event-in-range" }
+    if (i < endIndex && property.barlineEnd !== "normal") return { score, rejected: "structural-event-in-range" }
+  }
+
   for (const part of score.parts) {
     for (let i = startIndex; i <= endIndex; i++) {
       const measure = part.measures[i]
       if (!measure) return { score, rejected: "invalid-range" }
       const allRest = measure.notes.every((n) => n.voice !== 1 || n.type === "rest")
       if (!allRest) return { score, rejected: "not-all-rest" }
-      if (measure.keyChange || measure.timeSignatureChange) return { score, rejected: "structural-event-in-range" }
-      if (i < endIndex && measure.barlineEnd !== "normal") return { score, rejected: "structural-event-in-range" }
     }
   }
 
-  const parts = score.parts.map((part) => ({
-    ...part,
-    measures: part.measures.map((m, i) => {
-      if (i < startIndex || i > endIndex) return m
-      return { ...m, collapsed: true, collapseGroupSize: i === startIndex ? count : null }
-    }),
-  }))
+  const measureProperties = score.measureProperties.map((mp, i) => {
+    if (i < startIndex || i > endIndex) return mp
+    return { ...mp, collapsed: true, collapseGroupSize: i === startIndex ? count : null }
+  })
 
-  return { score: { ...score, parts } }
+  return { score: { ...score, measureProperties } }
 }
 
 // startIndex may point at any measure inside the group — the group's own start is located by
 // walking backward to the nearest measure carrying a non-null collapseGroupSize.
 export function expandMeasures(score: Score, startIndex: number): { score: Score } {
-  const part0 = score.parts[0]
   let groupStart = startIndex
   for (let i = startIndex; i >= 0; i--) {
-    const m = part0?.measures[i]
-    if (!m?.collapsed) break
+    const mp = score.measureProperties[i]
+    if (!mp?.collapsed) break
     groupStart = i
-    if (m.collapseGroupSize !== null) break
+    if (mp.collapseGroupSize !== null) break
   }
-  const groupSize = part0?.measures[groupStart]?.collapseGroupSize ?? 1
+  const groupSize = score.measureProperties[groupStart]?.collapseGroupSize ?? 1
   const endIndex = groupStart + groupSize - 1
 
-  const parts = score.parts.map((part) => ({
-    ...part,
-    measures: part.measures.map((m, i) =>
-      i >= groupStart && i <= endIndex ? { ...m, collapsed: false, collapseGroupSize: null } : m
-    ),
-  }))
+  const measureProperties = score.measureProperties.map((mp, i) =>
+    i >= groupStart && i <= endIndex ? { ...mp, collapsed: false, collapseGroupSize: null } : mp
+  )
 
-  return { score: { ...score, parts } }
+  return { score: { ...score, measureProperties } }
 }

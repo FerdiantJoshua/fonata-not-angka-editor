@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { DEFAULT_DISPLAY_SETTINGS } from "../constants"
+import { makeTestScore } from "../test-helpers"
 import { setSlurDirection } from "./selection"
 import type { Score, Part, Note, Slur } from "../types"
 
@@ -24,45 +24,11 @@ function makeScore(notes: Note[], slurs: Slur[]): Score {
     name: "S",
     color: "var(--primary)",
     visible: true,
-    measures: [
-      {
-        index: 0,
-        notes,
-        barlineEnd: "final",
-        timeSignatureChange: null,
-        keyChange: null,
-        collapsed: false,
-        collapseGroupSize: null,
-      },
-    ],
+    measures: [{ notes }],
     lyricLines: [],
     hideEmptyVerses: false,
   }
-  return {
-    id: "test-score",
-    version: "1.0",
-    title: "Test",
-    subtitle: null,
-    composer: null,
-    composerLabel: null,
-    lyricist: null,
-    arranger: null,
-    footerText: null,
-    keySignature: { type: null, value: 0 },
-    tonicMode: "do",
-    timeSignature: { numerator: 4, denominator: 4 },
-    tempo: { bpm: 100, label: null },
-    parts: [part],
-    layoutMode: "onePerRow",
-    measuresPerRow: 4,
-    lineBreaks: [],
-    pageBreaks: [],
-    slurs,
-    annotations: [],
-    displaySettings: DEFAULT_DISPLAY_SETTINGS,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  }
+  return makeTestScore([part], { slurs })
 }
 
 describe("setSlurDirection", () => {

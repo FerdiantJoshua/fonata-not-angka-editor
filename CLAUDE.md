@@ -36,7 +36,7 @@ src/model/                              data layer
     access.ts    partById, measureAtCursor, noteAtCursor, effectiveTonicMode, effectiveTimeSignatures, annotationsAtSlot
     ticks.ts     tick math: durationTicks, noteTicks (tuplet-aware), computeNoteTicks
     id.ts        makeId() — the only id generator
-    factory.ts   createMeasure() — pre-fills rests per §3.1
+    factory.ts   createMeasure(timeSignature) — pre-fills rests per §3.1; createMeasureProperty(barlineEnd) — one Score.measureProperties entry
     note-factory.ts   makeRest, makeDot, remapNoteIds, greedyFill
   mutations/                            all score mutations — import path @/src/model/mutations
     entry.ts        placeSequence, insert note/rest/dot, replaceInPlaceAtCursor, replaceDurationAtCursor,
@@ -49,6 +49,12 @@ src/model/                              data layer
     clipboard-ops.ts normalizeSelectionForClipboard, buildClipboardPayload, pasteAtCursor, cutSelection
     measure-ops.ts   insert/delete/duplicate measure, toggleLineBreak, collapse/expandMeasures
     tuplets.ts       toggleTupletOnSelection (apply/un-tuplet), locateTupletGroupRange
+    new-score.ts     createNewScore — pure New Score builder, extracted from App.tsx for testability
+
+src/io/                                 bytes ↔ Score pipeline, shared by file open and localStorage hydration
+  notangka-file.ts   parseNotangka, serializeNotangka — envelope/bare-score/storage-dump shapes, two-tier failure model
+  score-schema.ts    scoreSchema (zod) — validates untrusted input; length-invariant .superRefine (measureProperties.length === every part's measure count)
+  migrations.ts      resolveMigrationChain/applyMigrationChain (matched by MAJOR version) + the 1.4 → 2.0 migration (lifts Measure's five score-wide fields into Score.measureProperties)
 
 src/renderer/                           8-pass pure SVG renderer, see CLAUDE.md §Rendering below
   layout.ts             Pass 1 — computeLayout, TickSlot/NoteLayout/LayoutPlan, computeInvalidMeasures
@@ -89,7 +95,7 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `not-angka-editor-spec-v29.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `not-angka-editor-spec-v30.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 
@@ -107,6 +113,7 @@ Other docs: `not-angka-editor-spec-v29.md` (source of truth), `decision-history.
 - `Note.tuplet` = `{ position, ratio: { actual, normal } }` only — no `type` enum.
 - `Score.parts: Part[]`, not `voices`. "Voice" = `Note.voice` (1-based, polyphony within a part), not a `Part`.
 - `DEFAULT_DIVISION = 120` (2³×3×5). Tick duration = `4 × division / denominator(duration)`.
+- `Measure = { notes: Note[] }` — nothing else. `barlineEnd`, `timeSignatureChange`, `keyChange`, `collapsed`, `collapseGroupSize` live once per measure index in `Score.measureProperties: MeasureProperty[]`, not per part — `measureProperties.length` is the authoritative measure count. There is no `Measure.index`; a measure's index is its position in `Part.measures`.
 
 ## Out of Scope for v1
 
@@ -115,7 +122,7 @@ Audio playback, Mode B (2 voices/row), cloud sync, mobile/touch, MIDI import. Se
 ## Current Known Limitations
 
 - Slur arcs have no term in the row height budget: they overflow their row band by up to ~28px (~31px including the invisible hit corridor). The three constants that once documented a planned budget for this (`SLUR_BAND_HEIGHT`, `SLUR_CLEARANCE_GAP`, `ARC_STROKE_THICKNESS`) were dead code (declared, never read) and were deleted in `print-pagination`. Safe today only because a page viewport is far larger than 28px — would not be safe under row-level viewports. `direction: "below"` slurs overflow the same way, into the lyric band below.
-- `Measure.barlineEnd` (barline type) is modelled and rendered but has no write path yet — lands in the measure properties panel later.
+- `Score.measureProperties[i].barlineEnd` (barline type) is modelled and rendered but has no write path yet — lands in the measure properties panel later.
 - Segno/Coda render as literal Unicode glyphs (`𝄋`/`𝄌`), unverified against the deployed font stack; SVG-path fallback if they don't render.
 
 - No coalesce arbitrary-content-to-tuplet outside the `Alt+2`–`Alt+7` selection flow.

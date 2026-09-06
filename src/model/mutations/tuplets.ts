@@ -78,7 +78,8 @@ function locateSelectionRange(
   selection: string[],
 ): { measureIndex: number; startIdx: number; endIdx: number } | null {
   const selectionSet = new Set(selection)
-  for (const measure of part.measures) {
+  for (let measureIndex = 0; measureIndex < part.measures.length; measureIndex++) {
+    const measure = part.measures[measureIndex]
     const idxs: number[] = []
     for (let i = 0; i < measure.notes.length; i++) {
       if (selectionSet.has(measure.notes[i].id)) idxs.push(i)
@@ -88,7 +89,7 @@ function locateSelectionRange(
     const startIdx = Math.min(...idxs)
     const endIdx = Math.max(...idxs)
     if (endIdx - startIdx + 1 !== idxs.length) return null // gaps — not contiguous
-    return { measureIndex: measure.index, startIdx, endIdx }
+    return { measureIndex, startIdx, endIdx }
   }
   return null
 }

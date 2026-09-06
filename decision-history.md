@@ -6,6 +6,28 @@ Organized newest-first by change/milestone.
 
 ---
 
+## extract-measure-properties (2026-09-06)
+
+Spec bumped v29→v30. Format version bumped 1.4→2.0 — the first MAJOR bump.
+
+**What changed and why:** `barlineEnd`, `timeSignatureChange`, `keyChange`, `collapsed`, `collapseGroupSize` moved off `Measure` (duplicated per part) onto `Score.measureProperties: MeasureProperty[]` — one entry per measure index, score-wide. `Measure.index` was dropped too: a measure's index is its position in `Part.measures`, so there was never anything to keep in sync. The code already treated `parts[0]` as this data's real source — `access.ts` called it "the SSOT copy" in its own comments — so this makes that explicit instead of enforced by ten writers fanning out across every part by convention. Full exploration: `openspec/explore/2026-09-05-measure-properties-extraction.md`.
+
+**Array, not a Record keyed by measure index.** A measure index is positional and shifts on every insert/delete — a Record keyed by it needs a full rekey pass on every structural edit and permits orphaned entries past the real measure count. The array makes `.length` the authoritative measure count and turns every rekey into a `splice`.
+
+**Zod 4 landed first, as its own phase.** Zod 3's `.superRefine()` returns `ZodEffects<this>`, breaking `.extend()`/`.shape` on the result; Zod 4's returns `this`. The new length-invariant check (`measureProperties.length === every part's measure count`) needed that, so the upgrade came first, separately verified (full suite green, zero data-shape change) before touching the model.
+
+**Two behavior corrections, not regressions, found during the audit:** `layout.ts` read `visibleParts[0]` for collapse state while every other reader read `parts[0]` — inconsistent with itself, now moot since there's one source; `entry.ts`'s auto-append loop wrote the previous-last-measure barline fix onto `firstPart` only, not every part — now moot for the same reason. Both got regression tests (hide `parts[0]`, still renders; multi-part auto-append, uniform barline).
+
+**Highest risk, and how it was closed:** `entry.ts` mutates arrays in place behind a `partForWrite` copy-on-write helper for note-entry performance. An in-place write to `measureProperties` there would write through to the previous score object and corrupt zundo's undo history, with no compile-time catch. Gave `measureProperties` the same copy-on-write treatment, plus a test asserting the input score's array is untouched after an operation that appends measures.
+
+**New Score silently inheriting `measureProperties` was a live trap.** `handleCreateScore`'s `{ ...score, <overrides> }` construction meant a new field not named in the override list survives from the score being replaced. Reset it explicitly; extracted the whole builder into `mutations/new-score.ts` (`createNewScore`) so this is unit-testable without a React harness (none exists in this project's vitest config — `environment: "node"`, `.test.ts` only).
+
+**Migration conflict policies (files a defective build could have written, never files this editor writes today):** parts disagreeing on a value → `parts[0]` wins, reported through the existing soft-failure issues channel; ragged part measure counts → shorter parts padded with rest-filled measures, never truncated. The migration's `from` is matched by MAJOR version, not exact string — one registered `1.4 → 2.0` step covers every 1.x file, since they all share the pre-2.0 shape.
+
+**Fixtures:** eight of nine `sample/` files regenerated to 2.0; `Score_001.notangka` re-tagged to `1.4` (shape untouched) and kept permanently as the migration regression case in `samples.test.ts`.
+
+---
+
 ## slur-placement-hairpins-navigation-marks (2026-09-05)
 
 Spec bumped v28→v29. All 38 tasks done; `pnpm build`/`tsc --noEmit`/`pnpm test` clean (172 tests). Live browser check (chrome-devtools MCP, against `DEMO_SCORE`) confirmed: below-facing slur apex descends; tall-interior slur baseline unaffected by which notes are endpoints; both hairpin directions render closed→open / open→closed; disjoint hairpins in one bar share a level, row-split hairpin segments meet at the same mouth fraction at the row boundary; both nav-mark fixtures render bold, upright, right-aligned; barline click opens the measure panel with correct state. Segno/Coda glyphs looked correct at that point, not re-checked after later doc edits; SVG-path fallback wasn't built (not needed).

@@ -2,13 +2,18 @@ import { describe, it, expect } from "vitest"
 import { parseNotangka, serializeNotangka } from "./notangka-file"
 import { DEMO_SCORE } from "../model/demo-score"
 import { DEFAULT_DISPLAY_SETTINGS, CURRENT_VERSION } from "../model/constants"
-import { createMeasure } from "../model/accessors/factory"
+import { makeTestPart, makeTestScore } from "../model/test-helpers"
 import type { Score } from "../model"
 
 function makeScore(overrides: Partial<Score> = {}): Score {
+  return makeTestScore([makeTestPart("s", "S")], { version: CURRENT_VERSION, ...overrides })
+}
+
+// A genuine pre-2.0 raw shape: measure attributes live per-part, no top-level measureProperties.
+function makeLegacyRawScore(version: string, overrides: Record<string, unknown> = {}) {
   return {
     id: "test-score",
-    version: CURRENT_VERSION,
+    version,
     title: "Test",
     subtitle: null,
     composer: null,
@@ -26,7 +31,15 @@ function makeScore(overrides: Partial<Score> = {}): Score {
         name: "S",
         color: "var(--primary)",
         visible: true,
-        measures: [createMeasure(0, { numerator: 4, denominator: 4 }, "final")],
+        measures: [{
+          index: 0,
+          notes: [{ id: "n0", type: "rest", degree: null, octave: 0, accidental: null, duration: "quarter", voice: 1, tuplet: null, tied: false, articulations: [] }],
+          barlineEnd: "final",
+          timeSignatureChange: null,
+          keyChange: null,
+          collapsed: false,
+          collapseGroupSize: null,
+        }],
         lyricLines: [],
         hideEmptyVerses: false,
       },
@@ -108,9 +121,9 @@ describe("parseNotangka — accepted shapes", () => {
 
 describe("parseNotangka — legacy hideEmptyVerses", () => {
   it("normalizes a part with no hideEmptyVerses key (pre-v1.3 file) to true", () => {
-    const score = makeScore()
-    const { hideEmptyVerses: _omit, ...legacyPart } = score.parts[0]
-    const legacyScore = { ...score, version: "1.2", parts: [legacyPart] }
+    const raw = makeLegacyRawScore("1.2")
+    const { hideEmptyVerses: _omit, ...legacyPart } = raw.parts[0]
+    const legacyScore = { ...raw, parts: [legacyPart] }
 
     const result = parseNotangka(JSON.stringify(legacyScore))
 
@@ -123,12 +136,11 @@ describe("parseNotangka — legacy hideEmptyVerses", () => {
 
 describe("parseNotangka — legacy endNoteId (v1.4 format bump)", () => {
   it("opens a 1.3 file with no endNoteId key on its annotations, defaulting every one to null (a point annotation)", () => {
-    const score = makeScore({
+    const legacyScore = makeLegacyRawScore("1.3", {
       annotations: [
-        { id: "a1", partId: "s", measureIndex: 0, noteId: "n1", type: "dynamic", value: "mf", italic: false } as unknown as Score["annotations"][number],
+        { id: "a1", partId: "s", measureIndex: 0, noteId: "n1", type: "dynamic", value: "mf", italic: false },
       ],
     })
-    const legacyScore = { ...score, version: "1.3" }
 
     const result = parseNotangka(JSON.stringify(legacyScore))
 

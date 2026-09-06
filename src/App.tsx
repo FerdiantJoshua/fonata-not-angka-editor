@@ -5,7 +5,7 @@ import { VoicePanel } from "@/components/editor/voice-panel"
 import { PropertiesPanel } from "@/components/editor/properties-panel"
 import { ScoreCanvas, type ScoreCanvasProps } from "@/src/components/editor/ScoreCanvas"
 import { KeyboardShortcutsModal } from "@/components/editor/keyboard-shortcuts-modal"
-import { NewScoreDialog, NewScoreSettings } from "@/components/editor/new-score-dialog"
+import { NewScoreDialog } from "@/components/editor/new-score-dialog"
 import { KeyChangeDialog } from "@/components/editor/key-change-dialog"
 import { TimeSignatureDialog } from "@/components/editor/time-signature-dialog"
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu"
@@ -16,8 +16,8 @@ import {
 import { useEditorStore, useTemporalStore } from "@/src/store/useEditorStore"
 import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
 import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration } from "@/src/model"
-import { nameToKeySignature, PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK, DEFAULT_DISPLAY_SETTINGS } from "@/src/model"
-import { createMeasure, makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode } from "@/src/model/accessors"
+import { PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "@/src/model"
+import { makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode } from "@/src/model/accessors"
 import {
   toggleSlurOnSelection, setSlurDirection, removeSlurById, resolveNoteSequence, addVerse, removeVerse, moveVerse,
   upsertDynamic, createAnnotation, createHairpin, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
@@ -29,6 +29,7 @@ import {
   insertMeasureAfterCursor, deleteMeasureAtCursor, duplicateMeasure, measureHasNonRest,
   replaceInPlaceAtCursor, replaceDurationAtCursor, shiftOctaveOnNote, toggleAccidentalOnNote,
   toggleArticulationOnNote, toggleTiedOnNote,
+  createNewScore, type NewScoreSettings,
 } from "@/src/model/mutations"
 import type { HitRegion } from "@/src/renderer/hit-testing"
 import { Toaster } from "@/components/ui/toaster"
@@ -36,15 +37,6 @@ import { toast } from "@/hooks/use-toast"
 import { COLLAPSE_REJECT_MESSAGE } from "@/src/model"
 import type { CursorPosition } from "@/src/store/useEditorStore"
 import { parseNotangka, serializeNotangka, type ExportPrefs } from "@/src/io/notangka-file"
-
-function createEmptyMeasures(
-  count: number,
-  timeSignature: { numerator: number; denominator: number } = { numerator: 4, denominator: 4 },
-): ReturnType<typeof createMeasure>[] {
-  return Array.from({ length: count }, (_, i) =>
-    createMeasure(i, timeSignature, i === count - 1 ? "final" : "normal")
-  )
-}
 
 export default function NotAngkaEditor() {
   const { score, editorState, uiState, exportPrefs, setScore, setEditorState, setUiState, setExportPrefs } = useEditorStore()
@@ -228,7 +220,7 @@ export default function NotAngkaEditor() {
     if (!selectedNoteId) return
     const cursor = findCursorPositionForNote(score, selectedNoteId)
     if (!cursor) return
-    const editScore = partById(score, cursor.partId)?.measures[cursor.measureIndex]?.collapsed
+    const editScore = score.measureProperties[cursor.measureIndex]?.collapsed
       ? expandMeasures(score, cursor.measureIndex).score
       : score
 
@@ -493,8 +485,7 @@ export default function NotAngkaEditor() {
   })
 
   const handleContextCollapseExpand = () => withValidTarget((t) => {
-    const measure = partById(score, t.partId)!.measures[t.measureIndex]
-    if (measure.collapsed) {
+    if (score.measureProperties[t.measureIndex]?.collapsed) {
       setScore(expandMeasures(score, t.measureIndex).score)
       return
     }
@@ -508,8 +499,8 @@ export default function NotAngkaEditor() {
       const part = partById(score, t.partId)!
       const selectionSet = new Set(selection)
       const measureIdxs = part.measures
-        .filter((m) => m.notes.some((n) => selectionSet.has(n.id)))
-        .map((m) => m.index)
+        .map((m, i) => (m.notes.some((n) => selectionSet.has(n.id)) ? i : -1))
+        .filter((i) => i >= 0)
       if (measureIdxs.length > 0) {
         const start = Math.min(...measureIdxs)
         const end = Math.max(...measureIdxs)
@@ -542,8 +533,8 @@ export default function NotAngkaEditor() {
     setUiState({ panelMode: "measure" })
   })
 
-  const contextTargetMeasure = contextMenuTarget
-    ? partById(score, contextMenuTarget.partId)?.measures[contextMenuTarget.measureIndex]
+  const contextTargetMeasureProperty = contextMenuTarget
+    ? score.measureProperties[contextMenuTarget.measureIndex]
     : undefined
 
   const handleVoiceSelect = (id: string) => setEditorState({ activePart: id })
@@ -770,7 +761,7 @@ export default function NotAngkaEditor() {
   const keyChangeMeasureIndex = uiState.keyChangeMeasureIndex
   const currentKeyChange =
     keyChangeMeasureIndex !== null
-      ? score.parts[0]?.measures[keyChangeMeasureIndex]?.keyChange ?? null
+      ? score.measureProperties[keyChangeMeasureIndex]?.keyChange ?? null
       : null
 
   const handleKeyChangeConfirm = (keyName: string, tonicMode: TonicMode) => {
@@ -789,7 +780,7 @@ export default function NotAngkaEditor() {
   const timeSignatureMeasureIndex = uiState.timeSignatureMeasureIndex
   const currentTimeSignatureChange =
     timeSignatureMeasureIndex !== null
-      ? score.parts[0]?.measures[timeSignatureMeasureIndex]?.timeSignatureChange ?? null
+      ? score.measureProperties[timeSignatureMeasureIndex]?.timeSignatureChange ?? null
       : null
   const effectiveTimeSignatureAtDialog =
     timeSignatureMeasureIndex !== null
@@ -809,44 +800,8 @@ export default function NotAngkaEditor() {
   }
 
   const handleCreateScore = (settings: NewScoreSettings) => {
-    const measureCount = 8
-    const [numerator, denominator] = settings.timeSignature.split("/").map(Number)
-    const parts: Part[] = Array.from({ length: settings.voiceCount }, (_, i) => {
-      const name = PART_NAME_DEFAULTS[i] ?? `V${i + 1}`
-      return {
-        id: makeId(),
-        name,
-        color: PART_COLOR_MAP[name] ?? PART_COLOR_FALLBACK,
-        visible: true,
-        measures: createEmptyMeasures(measureCount, { numerator, denominator }),
-        lyricLines: [],
-        hideEmptyVerses: false,
-      }
-    })
-    setScore({
-      ...score,
-      id: Math.random().toString(36).substring(2, 11),
-      title: settings.title,
-      subtitle: settings.subtitle,
-      composer: settings.composer,
-      composerLabel: "",
-      lyricist: settings.lyricist,
-      arranger: settings.arranger,
-      footerText: settings.footerText,
-      keySignature: nameToKeySignature(settings.key),
-      tonicMode: "do",
-      timeSignature: { numerator, denominator },
-      tempo: { ...score.tempo, bpm: settings.tempoBpm },
-      parts,
-      measuresPerRow: settings.measuresPerRow,
-      lineBreaks: [],
-      pageBreaks: [],
-      slurs: [],
-      annotations: [],
-      displaySettings: DEFAULT_DISPLAY_SETTINGS,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    })
+    const { score: newScore, parts } = createNewScore(score, settings)
+    setScore(newScore)
     setEditorState({ activePart: parts[0]?.id ?? null, cursorPosition: null, selection: null, mode: "select" })
     setUiState({ newScoreDialogOpen: false, currentFilename: "" })
     setExportPrefs({})
@@ -965,7 +920,7 @@ export default function NotAngkaEditor() {
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem disabled={!contextMenuTarget} onSelect={handleContextCollapseExpand}>
-              {contextTargetMeasure?.collapsed ? "Expand multi-rest" : "Collapse to multi-rest"}
+              {contextTargetMeasureProperty?.collapsed ? "Expand multi-rest" : "Collapse to multi-rest"}
             </ContextMenuItem>
             <ContextMenuItem disabled={!contextMenuTarget} onSelect={handleContextLineBreak}>
               {contextMenuTarget &&
