@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useEditorStore, useTemporalStore } from "@/src/store/useEditorStore"
 import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
+import { useLayoutPlan } from "@/src/hooks/useLayoutPlan"
+import { buildPartShownLookup } from "@/src/renderer/layout"
 import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration, BarlineType } from "@/src/model"
 import { PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "@/src/model"
 import { makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode } from "@/src/model/accessors"
@@ -25,6 +27,7 @@ import {
   addPart, removePart, collapseMeasures, expandMeasures, resolveCollapseAction,
   toggleLineBreak, toggleLineBreakAfterMeasure, resolveLineBreakAfterMeasureStoredIndex, noteIdToCursorPosition, reorderParts, reanchorAnnotation,
   toggleHideEmptyVerses,
+  toggleHideWhenEmpty,
   togglePageBreak, togglePageBreakAfterMeasure,
   insertMeasureAfterCursor, deleteMeasureAtCursor, duplicateMeasure, measureHasNonRest,
   replaceInPlaceAtCursor, replaceDurationAtCursor, shiftOctaveOnNote, toggleAccidentalOnNote,
@@ -44,6 +47,11 @@ import { parseNotangka, serializeNotangka, type ExportPrefs } from "@/src/io/not
 export default function NotAngkaEditor() {
   const { score, editorState, uiState, exportPrefs, setScore, setEditorState, setUiState, setExportPrefs } = useEditorStore()
   const { undo, redo, canUndo, canRedo } = useTemporalStore()
+
+  // Pass 1 runs here (not in ScoreCanvas) so the canvas and keyboard navigation read the
+  // same plan — row membership for Part.hideWhenEmpty only exists after row packing.
+  const { plan, isPrinting } = useLayoutPlan(score, uiState.viewMode)
+  const isPartShownAt = useMemo(() => buildPartShownLookup(plan), [plan])
 
   // Right-click context menu region (M7.5): stashed as (partId, measureIndex) identifiers,
   // not object references, and re-validated through accessors before any item mutates.
@@ -141,7 +149,7 @@ export default function NotAngkaEditor() {
   }
 
   useKeyboardHandler({
-    score, editorState, setScore, setEditorState, setUiState, undo, redo,
+    score, editorState, setScore, setEditorState, setUiState, undo, redo, isPartShownAt,
     onSaveFile: handleSaveFile, onOpenFile: handleOpenFileRequest,
   })
 
@@ -595,6 +603,10 @@ export default function NotAngkaEditor() {
     setScore(toggleHideEmptyVerses(score, partId).score)
   }
 
+  const handleToggleHideWhenEmpty = (partId: string) => {
+    setScore(toggleHideWhenEmpty(score, partId).score)
+  }
+
   const handleVerseAdd = (partId: string) => {
     const result = addVerse(score, partId)
     setScore(result.score)
@@ -968,6 +980,7 @@ export default function NotAngkaEditor() {
           onVoiceColorChange={handleVoiceColorChange}
           onVoiceReorder={handleVoiceReorder}
           onToggleHideEmptyVerses={handleToggleHideEmptyVerses}
+          onToggleHideWhenEmpty={handleToggleHideWhenEmpty}
           onVerseAdd={handleVerseAdd}
           onVerseRemove={handleVerseRemove}
           onVerseSelect={handleVerseSelect}
@@ -980,6 +993,8 @@ export default function NotAngkaEditor() {
           <ContextMenuTrigger className="contents">
             <ScoreCanvas
               score={score}
+              plan={plan}
+              isPrinting={isPrinting}
               displaySettings={score.displaySettings}
               zoom={uiState.zoom}
               viewMode={uiState.viewMode}

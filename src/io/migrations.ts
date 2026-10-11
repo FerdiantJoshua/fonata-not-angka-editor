@@ -165,7 +165,7 @@ export function resolveMigrationChain(fromVersion: string): MigrationResolution 
 
   const chain: Migration[] = []
   let cursor = fromVersion
-  while (cursor !== CURRENT_VERSION) {
+  while (parseVersion(cursor).major !== current.major) {
     // Matched by MAJOR version, not exact string: a MAJOR bump's shape change applies
     // uniformly to every MINOR revision of the prior major (they share the old shape).
     const cursorMajor = parseVersion(cursor).major

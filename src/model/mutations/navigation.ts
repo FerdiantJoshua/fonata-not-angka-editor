@@ -1,4 +1,4 @@
-import type { Score } from "../types"
+import type { Score, PartShownLookup } from "../types"
 import { partById, noteAtCursor } from "../accessors/access"
 import type { CursorPosition } from "../../store/useEditorStore"
 
@@ -15,12 +15,73 @@ export function groupHeadAndSize(score: Score, measureIndex: number): { headInde
   return null
 }
 
+// ── Hidden-row skipping (Part.hideWhenEmpty) ─────────────────────────────────
+// Primitives below take an optional trailing `lookup` (is this part drawn here?). Omitted = all shown.
+
+// Nearest measure from fromIndex (inclusive) in travel direction where partId is shown; null if none.
+export function nextShownMeasure(
+  score: Score,
+  partId: string,
+  fromIndex: number,
+  direction: "forward" | "backward",
+  lookup: PartShownLookup,
+): number | null {
+  const measureTotal = partById(score, partId)?.measures.length ?? 0
+  let index = fromIndex
+  while (index >= 0 && index < measureTotal) {
+    const group = groupHeadAndSize(score, index)
+    const headIndex = group ? group.headIndex : index
+    if (lookup(partId, headIndex)) return headIndex
+    index = direction === "forward"
+      ? (group ? group.headIndex + group.size : index + 1)
+      : (group ? group.headIndex - 1 : index - 1)
+  }
+  return null
+}
+
+// Resolves a landing cursor against the lookup: returns it unchanged when its measure is
+// shown, else the first (forward) or last (backward) position of the nearest shown measure,
+// or null when none exists. `landing` picks the note when the measure is not a collapsed block.
+function skipHiddenMeasures(
+  score: Score,
+  position: CursorPosition,
+  direction: "forward" | "backward",
+  landing: "first" | "last",
+  lookup: PartShownLookup | undefined,
+): CursorPosition | null {
+  if (!lookup || lookup(position.partId, position.measureIndex)) return position
+  const target = nextShownMeasure(score, position.partId, position.measureIndex, direction, lookup)
+  if (target === null) return null
+  const measure = partById(score, position.partId)?.measures[target]
+  const noteIndex = landing === "last" && !score.measureProperties[target]?.collapsed
+    ? Math.max(0, (measure?.notes.length ?? 1) - 1)
+    : 0
+  return { partId: position.partId, measureIndex: target, noteIndex }
+}
+
 // ── moveCursor ───────────────────────────────────────────────────────────────
 
 export function moveCursor(
   score: Score,
   cursor: CursorPosition,
   direction: "left" | "right" | "up" | "down",
+  isPartShownAt?: PartShownLookup,
+): CursorPosition {
+  if (direction === "left" || direction === "right") {
+    const stepped = moveCursorHorizontal(score, cursor, direction)
+    if (stepped === cursor) return cursor
+    const resolved = skipHiddenMeasures(
+      score, stepped, direction === "right" ? "forward" : "backward", direction === "right" ? "first" : "last", isPartShownAt,
+    )
+    return resolved ?? cursor
+  }
+  return moveCursorVertical(score, cursor, direction, isPartShownAt)
+}
+
+function moveCursorHorizontal(
+  score: Score,
+  cursor: CursorPosition,
+  direction: "left" | "right",
 ): CursorPosition {
   const { partId, measureIndex, noteIndex } = cursor
 
@@ -70,23 +131,34 @@ export function moveCursor(
     }
   }
 
-  if (direction === "up" || direction === "down") {
-    const visibleParts = score.parts.filter((p) => p.visible)
-    const currentIdx = visibleParts.findIndex((p) => p.id === partId)
-    if (currentIdx < 0) return cursor
-    const targetIdx = direction === "up" ? currentIdx - 1 : currentIdx + 1
-    if (targetIdx < 0 || targetIdx >= visibleParts.length) return cursor
-    const targetPart = visibleParts[targetIdx]
-    const targetMeasure = targetPart.measures[measureIndex]
-    if (!targetMeasure) return cursor
-    const clampedNoteIdx = Math.min(noteIndex, targetMeasure.notes.length - 1)
-    return { partId: targetPart.id, measureIndex, noteIndex: Math.max(0, clampedNoteIdx) }
-  }
-
   return cursor
 }
 
-export function moveToNextMeasure(score: Score, cursor: CursorPosition): CursorPosition {
+function moveCursorVertical(
+  score: Score,
+  cursor: CursorPosition,
+  direction: "up" | "down",
+  isPartShownAt?: PartShownLookup,
+): CursorPosition {
+  const { partId, measureIndex, noteIndex } = cursor
+  const visibleParts = score.parts.filter((p) => p.visible)
+  const currentIdx = visibleParts.findIndex((p) => p.id === partId)
+  if (currentIdx < 0) return cursor
+  const step = direction === "up" ? -1 : 1
+  let targetIdx = currentIdx + step
+  // Skip parts hidden in this measure's row — the cursor never moves onto a part with no band.
+  while (isPartShownAt && targetIdx >= 0 && targetIdx < visibleParts.length && !isPartShownAt(visibleParts[targetIdx].id, measureIndex)) {
+    targetIdx += step
+  }
+  if (targetIdx < 0 || targetIdx >= visibleParts.length) return cursor
+  const targetPart = visibleParts[targetIdx]
+  const targetMeasure = targetPart.measures[measureIndex]
+  if (!targetMeasure) return cursor
+  const clampedNoteIdx = Math.min(noteIndex, targetMeasure.notes.length - 1)
+  return { partId: targetPart.id, measureIndex, noteIndex: Math.max(0, clampedNoteIdx) }
+}
+
+export function moveToNextMeasure(score: Score, cursor: CursorPosition, isPartShownAt?: PartShownLookup): CursorPosition {
   const { partId, measureIndex } = cursor
   const part = partById(score, partId)
   if (!part) return cursor
@@ -96,18 +168,18 @@ export function moveToNextMeasure(score: Score, cursor: CursorPosition): CursorP
     if (group) nextMeasureIdx = group.headIndex + group.size
   }
   if (nextMeasureIdx >= part.measures.length) return cursor
-  return { partId, measureIndex: nextMeasureIdx, noteIndex: 0 }
+  return skipHiddenMeasures(score, { partId, measureIndex: nextMeasureIdx, noteIndex: 0 }, "forward", "first", isPartShownAt) ?? cursor
 }
 
-export function moveToPrevMeasure(score: Score, cursor: CursorPosition): CursorPosition {
+export function moveToPrevMeasure(score: Score, cursor: CursorPosition, isPartShownAt?: PartShownLookup): CursorPosition {
   const { partId, measureIndex } = cursor
   if (measureIndex <= 0) return cursor
   const part = partById(score, partId)
   if (part && score.measureProperties[measureIndex - 1]?.collapsed) {
     const group = groupHeadAndSize(score, measureIndex - 1)
-    return { partId, measureIndex: group?.headIndex ?? measureIndex - 1, noteIndex: 0 }
+    return skipHiddenMeasures(score, { partId, measureIndex: group?.headIndex ?? measureIndex - 1, noteIndex: 0 }, "backward", "first", isPartShownAt) ?? cursor
   }
-  return { partId, measureIndex: measureIndex - 1, noteIndex: 0 }
+  return skipHiddenMeasures(score, { partId, measureIndex: measureIndex - 1, noteIndex: 0 }, "backward", "first", isPartShownAt) ?? cursor
 }
 
 // ── Note-sequence resolution ──────────────────────────────────────────────────
@@ -146,13 +218,26 @@ export function stepInSequence(
   seq: string[],
   currentId: string,
   direction: "next" | "prev",
+  isPartShownAt?: PartShownLookup,
 ): { pos: CursorPosition; newIdx: number } | null {
   const idx = seq.indexOf(currentId)
   if (idx < 0) return null
-  const newIdx = direction === "next"
+  let newIdx = direction === "next"
     ? Math.min(idx + 1, seq.length - 1)
     : Math.max(idx - 1, 0)
   if (newIdx === idx) return null
+  if (isPartShownAt) {
+    // Walk past notes whose measure is hidden in its row; stay put if nothing shown remains.
+    const measureOfNote = new Map<string, number>()
+    partById(score, partId)?.measures.forEach((measure, measureIndex) => {
+      for (const note of measure.notes) measureOfNote.set(note.id, measureIndex)
+    })
+    const stepDelta = direction === "next" ? 1 : -1
+    while (newIdx >= 0 && newIdx < seq.length && !isPartShownAt(partId, measureOfNote.get(seq[newIdx]) ?? 0)) {
+      newIdx += stepDelta
+    }
+    if (newIdx < 0 || newIdx >= seq.length) return null
+  }
   const pos = noteIdToCursorPosition(score, partId, seq[newIdx])
   if (!pos) return null
   return { pos, newIdx }
@@ -166,11 +251,12 @@ export function cursorSlotStep(
   score: Score,
   cursor: CursorPosition,
   direction: "next" | "prev",
+  isPartShownAt?: PartShownLookup,
 ): CursorPosition {
   const curNote = noteAtCursor(score, cursor)
   if (!curNote) return cursor
   const seq = resolveNoteSequence(score, cursor.partId, curNote.voice)
-  const step = stepInSequence(score, cursor.partId, seq, curNote.id, direction)
+  const step = stepInSequence(score, cursor.partId, seq, curNote.id, direction, isPartShownAt)
   return step?.pos ?? cursor
 }
 

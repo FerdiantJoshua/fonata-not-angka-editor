@@ -59,10 +59,10 @@ export interface Part {
   visible: boolean
   measures: Measure[]
   lyricLines: LyricLine[]
-  // Hide a verse in a row when it has no syllable on any note in that row. Defaults to
-  // false (show all verses) for new parts. A file read as null (pre-existing data saved
-  // before this field existed) is normalized to true on load — see normalizeHideEmptyVerses.
+  // true = hide a verse in rows where it has no syllables. New parts: false. null (old file) → true on load, see normalizeHideEmptyVerses.
   hideEmptyVerses: boolean | null
+  // true = hide this part in rows where it is empty (isPartEmptyInRange). Absent = false. v3.1.
+  hideWhenEmpty: boolean
 }
 
 // A key change's tonic mode is localized to that change (not the whole score) —
@@ -166,7 +166,12 @@ export interface ScoreDisplaySettings {
   margins: { top: number; right: number; bottom: number; left: number }   // in mm
   pageSize: PageSize        // printed page geometry, default "A4" — introduced in format v1.1
   showBarNumbers: boolean   // default true — introduced in format v1.1
+  showAllPartsOnFirstSystem: boolean   // default false — row 0 ignores hideWhenEmpty; introduced in format v3.1
 }
+
+// Is this part drawn in this measure's row? Built from the layout plan; omitted = all shown.
+// Defined here so the model never imports the renderer.
+export type PartShownLookup = (partId: string, measureIndex: number) => boolean
 
 // Stored in localStorage only — not in .notangka file
 export interface UserViewState {

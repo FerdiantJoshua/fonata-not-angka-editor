@@ -281,7 +281,7 @@ export function renderNotes(
     for (const measure of row.measures) {
       const overlineParts: PartOverlineData[] = []
 
-      for (const partId of plan.partOrder) {
+      for (const partId of row.partOrder) {
         const part = score.parts.find((p) => p.id === partId)
         if (!part) continue
         const measureObj = part.measures[measure.measureIndex]

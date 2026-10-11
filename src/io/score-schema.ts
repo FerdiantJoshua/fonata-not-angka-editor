@@ -82,6 +82,8 @@ const partSchema = z.object({
   // earlier; normalizeHideEmptyVerses then maps null → true on load (decision: preserve
   // the already-shipped hide-empty-verse rendering for pre-existing scores).
   hideEmptyVerses: z.boolean().nullable().default(null),
+  // Added in v3.1 — absent means false (today's rendering), so no migration step.
+  hideWhenEmpty: z.boolean().default(false),
 })
 
 const slurSchema = z.object({
@@ -119,6 +121,7 @@ const displaySettingsSchema = z.object({
   }),
   pageSize: pageSizeSchema.default("A4"),
   showBarNumbers: z.boolean().default(true),
+  showAllPartsOnFirstSystem: z.boolean().default(false),   // added in v3.1
 })
 
 export const scoreSchema = z.object({

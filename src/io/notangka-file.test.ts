@@ -41,7 +41,7 @@ function makeLegacyRawScore(version: string, overrides: Record<string, unknown> 
           collapseGroupSize: null,
         }],
         lyricLines: [],
-        hideEmptyVerses: false,
+        hideEmptyVerses: false, hideWhenEmpty: false,
       },
     ],
     layoutMode: "onePerRow",
@@ -159,5 +159,47 @@ describe("parseNotangka <-> serializeNotangka round-trip", () => {
     if (result.kind === "success") {
       expect(result.score).toEqual(DEMO_SCORE)
     }
+  })
+})
+
+describe("parseNotangka — part-hiding fields (v3.1)", () => {
+  function make30Json() {
+    const score = makeScore({ version: "3.0" })
+    const raw = JSON.parse(JSON.stringify(score))
+    delete raw.parts[0].hideWhenEmpty
+    delete raw.displaySettings.showAllPartsOnFirstSystem
+    return raw
+  }
+
+  it("loads a 3.0 file without the fields, both defaulting to false", () => {
+    const result = parseNotangka(JSON.stringify(make30Json()))
+    expect(result.kind).toBe("success")
+    if (result.kind === "success") {
+      expect(result.score.parts[0].hideWhenEmpty).toBe(false)
+      expect(result.score.displaySettings.showAllPartsOnFirstSystem).toBe(false)
+    }
+  })
+
+  it("preserves true values through a round trip, stamped at 3.1", () => {
+    const base = makeScore()
+    const score: Score = {
+      ...base,
+      parts: [{ ...base.parts[0], hideWhenEmpty: true }],
+      displaySettings: { ...base.displaySettings, showAllPartsOnFirstSystem: true },
+    }
+    const result = parseNotangka(serializeNotangka(score, {}))
+    expect(result.kind).toBe("success")
+    if (result.kind === "success") {
+      expect(result.score.parts[0].hideWhenEmpty).toBe(true)
+      expect(result.score.displaySettings.showAllPartsOnFirstSystem).toBe(true)
+      expect(result.score.version).toBe("3.1")
+    }
+  })
+
+  it("rejects a non-boolean hideWhenEmpty", () => {
+    const raw = make30Json()
+    raw.parts[0].hideWhenEmpty = "yes"
+    const result = parseNotangka(JSON.stringify(raw))
+    expect(result.kind).not.toBe("success")
   })
 })

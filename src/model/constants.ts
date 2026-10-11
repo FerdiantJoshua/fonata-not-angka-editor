@@ -1,6 +1,6 @@
 import type { Duration, PageSize, ScoreDisplaySettings } from "./types"
 
-export const CURRENT_VERSION = "3.0"
+export const CURRENT_VERSION = "3.1"
 
 // Page dimensions at 96dpi.
 export const PAGE_PIXEL_SIZES: Record<PageSize, { width: number; height: number }> = {
@@ -24,6 +24,7 @@ export const DEFAULT_DISPLAY_SETTINGS: ScoreDisplaySettings = {
   margins: { top: 15, right: 15, bottom: 15, left: 15 },
   pageSize: "A4",
   showBarNumbers: true,
+  showAllPartsOnFirstSystem: false,
 }
 
 // Overline count per duration. Dot notes use this same mapping, keyed by their own duration.

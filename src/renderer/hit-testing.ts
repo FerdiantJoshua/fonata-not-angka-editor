@@ -111,11 +111,11 @@ export function hitTest(x: number, y: number, plan: LayoutPlan, score: Score): H
   // Resolve the part band under y (mirrors the active-part-highlight/invalid-measure
   // band geometry: partContentTops[partId] .. next part's partTops, or rowContentBottom).
   let bandPartId: string | null = null
-  for (let i = 0; i < plan.partOrder.length; i++) {
-    const pid = plan.partOrder[i]
+  for (let i = 0; i < row.partOrder.length; i++) {
+    const pid = row.partOrder[i]
     const top = row.partContentTops[pid]
     if (top === undefined) continue
-    const nextId = plan.partOrder[i + 1]
+    const nextId = row.partOrder[i + 1]
     const bottom = nextId !== undefined ? (row.partTops[nextId] ?? row.rowContentBottom) : row.rowContentBottom
     if (y >= top && y < bottom) {
       bandPartId = pid
@@ -171,17 +171,17 @@ export function resolveAnnotationDropTarget(
   const row = flattenRows(plan).find((r) => y >= r.y && y < r.y + r.height)
   if (!row) return null
 
-  const firstPartId = plan.partOrder[0]
+  const firstPartId = row.partOrder[0]
   const firstContentTop = firstPartId !== undefined ? row.partContentTops[firstPartId] : undefined
   const isSystemBand = firstContentTop !== undefined && y < firstContentTop
 
   let bandPartId: string | null = null
   if (!isSystemBand) {
-    for (let i = 0; i < plan.partOrder.length; i++) {
-      const pid = plan.partOrder[i]
+    for (let i = 0; i < row.partOrder.length; i++) {
+      const pid = row.partOrder[i]
       const top = row.partContentTops[pid]
       if (top === undefined) continue
-      const nextId = plan.partOrder[i + 1]
+      const nextId = row.partOrder[i + 1]
       const bottom = nextId !== undefined ? (row.partTops[nextId] ?? row.rowContentBottom) : row.rowContentBottom
       if (y >= top && y < bottom) { bandPartId = pid; break }
     }

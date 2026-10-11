@@ -1,8 +1,8 @@
 # Not Angka Editor — Product Specification
 
-**Version:** 0.31  
+**Version:** 0.32  
 **Status:** Draft — under review  
-**Last updated:** 2026-09-06
+**Last updated:** 2026-10-04
 
 ---
 
@@ -179,6 +179,16 @@ A band reserves vertical space only when it actually contains an annotation in t
 Each part's verses render in a **per-part lyric band** directly beneath that part's own notes, pushing the next part down (see §4.2). When two voices sing the same text (common in SATB choral — S with A, T with B), the user simply enters the lyrics under whichever part they prefer as the carrier (e.g. only under Alto for S+A, only under Bass for T+B) and leaves the other part's verses empty. This reproduces the reference score convention without any dedicated shared-lyrics mechanism.
 
 > A dedicated `sharedLyricsWith` field was considered and removed — see `decision-history.md` (M6) for why.
+
+**Hiding empty parts per row (v32).** A part with `hideWhenEmpty: true` disappears from every row where it is empty (emptiness rule: §4.3).
+
+- Each row has its own part set.
+- Bands, labels and barlines follow that row's shown parts.
+- The first-part anchors follow them too: bar-number box, system annotation band, volta band, key/meter labels.
+- If every visible part would hide, the row keeps the first visible part.
+- `displaySettings.showAllPartsOnFirstSystem` makes row 0 show every visible part.
+- Hiding is vertical only: measure widths and row packing still use all visible parts.
+- If an edit hides the cursor's part, the cursor stays but is not drawn.
 
 #### Mode B — Two voices per row (v2)
 
@@ -549,6 +559,9 @@ Global setting in Score Settings panel. Can also be overridden per-row by using 
 
 ### 3.14 Multi-voice Editing
 
+- **Hidden parts are skipped by navigation (v32).** Navigation never lands the cursor on a part hidden in its row. It jumps to the nearest shown position, or stays put.
+  - Covers: `↑`/`↓`, `←`/`→`, `Tab`/`Shift+Tab`, `Shift+←`/`→`, annotation- and lyrics-mode stepping, auto-advance after entry.
+  - If an edit hides the cursor's own part, the cursor stays (not drawn). Input there still works.
 - The active voice row is highlighted with a colored left border in the voice's `color`. The border spans the voice's own content band — starting at the voice's annotation band (its dynamics) when present, else its note content — so for the top-most voice it does not cover the bar-number box row or the system annotation band.
 - **The active voice always follows the cursor.** Any action that moves the cursor to another voice (arrow navigation, `Tab`, note clicks, lyrics/annotation part switches, voice-panel selection) updates the active voice and moves the highlight with it.
 - `↑` / `↓` moves between voice rows in note input mode.
@@ -634,8 +647,8 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"3.0"` (v31 — the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
-- The app defines a single constant `CURRENT_VERSION = "3.0"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
+- Initial version: `"1.0"`. Current version: `"3.1"` (v32 — adds `Part.hideWhenEmpty` and `ScoreDisplaySettings.showAllPartsOnFirstSystem`; additive, no migration). `"3.0"` (v31) was the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
+- The app defines a single constant `CURRENT_VERSION = "3.1"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
 - **The 1.4 → 2.0 migration (v30)** is the first registered MAJOR-bump step, moving `Measure.barlineEnd` / `.timeSignatureChange` / `.keyChange` / `.collapsed` / `.collapseGroupSize` and `.index` off every part's measures and into `Score.measureProperties` (§4.3). It also folds in the legacy bare-string `keyChange` normalization (previously a separate unconditional pre-pass) since this is the last point the pre-2.0 shape is in hand. Two conflicts a defective build's file could contain are handled without refusing the file: parts disagreeing on one of the five values resolve to `parts[0]`'s value, reported to the user as a soft-failure issue; parts with differing measure counts are padded — never truncated — up to the longest part's count with rest-filled measures.
 - **The 2.x → 3.0 migration (v31)** is matched by MAJOR version, so it applies uniformly to any pre-3.0 file. It coerces the retired `barlineEnd` values `"repeatOpen"`/`"repeatClose"` to `"normal"`, reporting one soft-failure issue per affected measure — neither the author's intent nor the rendered position is recoverable, since the value was never settable from the UI, so coercing rather than guessing a translation is the honest move (see decision-history.md). No repeat mark is ever inferred from the coerced value. Missing `Score.voltas` defaults to `[]`.
 
@@ -813,6 +826,7 @@ interface ScoreDisplaySettings {
   };
   pageSize: "A4" | "Letter" | "A3";  // printed page geometry (default: "A4")
   showBarNumbers: boolean;           // whether bar number boxes render on screen and in print (default: true)
+  showAllPartsOnFirstSystem: boolean; // true = row 0 shows every visible part, ignoring Part.hideWhenEmpty (default: false). Format 3.1.
 }
 // pageSize and showBarNumbers were introduced in format version 1.1 (§3.18) and are
 // optional on read: a score saved at 1.0 omits them and takes the defaults above.
@@ -861,6 +875,7 @@ interface Part {
   measures: Measure[];
   lyricLines: LyricLine[];           // one per verse, default one empty line
   hideEmptyVerses: boolean | null;   // per-row: hide a verse with no syllable on any note in that row. false (default for new parts) = always show every verse. Toggled from the voice panel's three-dot menu. A file saved before this field existed reads as null, which is normalized to true on load so existing scores keep the rendering they already had.
+  hideWhenEmpty: boolean;            // true = omit this part from any row where it is empty. Default false; absent in a file = false. Toggle: voice panel three-dot menu. Empty = only rests/rest-dots in all voices, no annotation anchored in the row, no slur/span through it; a collapsed multi-rest block counts as empty. Format 3.1.
 }
 ```
 
@@ -1117,6 +1132,13 @@ The importer treats each `<note>` (or `<rest>`) according to its tuplet membersh
 | `<rest type="half"><dot/>` (3 quarters) | `[rest quarter, rest quarter, rest quarter]` |
 
 ### 4.5 Rendering Architecture
+
+**Layout location (v32).**
+
+- Pass 1 (`computeLayout`) runs in the `useLayoutPlan` hook, called by `App`. `ScoreCanvas` no longer runs it.
+- The plan and `isPrinting` reach the canvas as props.
+- The same plan feeds keyboard navigation (`isPartShownAt`).
+- Each `RowLayout` has its own `partOrder`. Passes 2, 5, 6, 7, 10 and hit-testing read `row.partOrder`.
 
 The renderer is a **pure function component** (`ScoreCanvas`): `(Score, canvasWidth, viewMode) → SVG[]` — one `<svg>` per page (print-pagination, v27; see below). Passes stay whole-score functions invoked once per render; a pass is never invoked once per page or per row, because passes that resolve an element to its row by searching the layout (slur endpoint resolution, annotation anchoring) scan every row per lookup and would become quadratic in score size if called per container. What changed is that each pass now *groups* its `ReactElement` output by the page each element belongs to, rather than returning one flat collection — element coordinates are unaffected by this grouping; every element keeps the absolute coordinates it would have in a single unpaginated rendering. It executes ten passes in order with explicit data contracts (the diagram below predates lyric/annotation passes and per-page bucketing; kept for the shape of the pipeline, not an exhaustive pass count):
 
@@ -1506,4 +1528,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.31 —*
+*— End of Specification v0.32 —*

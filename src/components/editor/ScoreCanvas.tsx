@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type { Score, ScoreDisplaySettings } from "@/src/model"
-import { PAGE_PIXEL_SIZES } from "@/src/model"
-import { computeLayout, assertTickAlignment, type ViewMode, type LayoutPlan } from "@/src/renderer/layout"
+import { assertTickAlignment, type ViewMode, type LayoutPlan } from "@/src/renderer/layout"
 import { renderNotes } from "@/src/renderer/note-renderer"
 import { renderOverlines } from "@/src/renderer/overline-renderer"
 import { renderArticulations } from "@/src/renderer/articulation-renderer"
@@ -18,6 +17,8 @@ import type { EditorState } from "@/src/store/useEditorStore"
 
 export interface ScoreCanvasProps {
   score: Score
+  plan: LayoutPlan   // computed by useLayoutPlan in App — the canvas never runs Pass 1 itself
+  isPrinting: boolean   // printing forces page view and 1:1 zoom
   displaySettings: ScoreDisplaySettings
   zoom: number
   viewMode: ViewMode
@@ -33,26 +34,6 @@ const DRAG_THRESHOLD = 4  // px — pointer movement before a pointerdown on an 
 // physical sheet (its print fragmentation has zero overflow tolerance, unlike Chrome).
 // 1px wasn't enough — bumped to 4px. Still invisible against normal margins (10mm+).
 const PRINT_HEIGHT_GUARD_PX = 4
-
-// beforeprint/afterprint, plus matchMedia("print") for browsers that only fire the media-query event.
-function usePrintDetection(): boolean {
-  const [isPrinting, setIsPrinting] = useState(false)
-  useEffect(() => {
-    const mql = window.matchMedia("print")
-    const onBefore = () => setIsPrinting(true)
-    const onAfter = () => setIsPrinting(false)
-    const onChange = (e: MediaQueryListEvent) => setIsPrinting(e.matches)
-    window.addEventListener("beforeprint", onBefore)
-    window.addEventListener("afterprint", onAfter)
-    mql.addEventListener?.("change", onChange)
-    return () => {
-      window.removeEventListener("beforeprint", onBefore)
-      window.removeEventListener("afterprint", onAfter)
-      mql.removeEventListener?.("change", onChange)
-    }
-  }, [])
-  return isPrinting
-}
 
 function pageIndexForY(plan: LayoutPlan, y: number): number {
   const page = plan.pages.find((p) => y >= p.y && y < p.y + p.height)
@@ -71,6 +52,8 @@ interface AnnotationDragState {
 
 export function ScoreCanvas({
   score,
+  plan,
+  isPrinting,
   zoom,
   viewMode,
   editorState,
@@ -91,16 +74,9 @@ export function ScoreCanvas({
 
   // Printing always paginates and renders at 1:1 — page math is in physical px (96dpi),
   // an on-screen zoom would double-count against the browser's own print scaling.
-  const isPrinting = usePrintDetection()
   const effectiveViewMode: ViewMode = isPrinting ? "page" : viewMode
   const effectiveZoom = isPrinting ? 1 : zoom
 
-  const pageWidthPx = PAGE_PIXEL_SIZES[score.displaySettings.pageSize].width
-
-  const plan = useMemo(
-    () => computeLayout(score, pageWidthPx, undefined, effectiveViewMode),
-    [score, pageWidthPx, effectiveViewMode],
-  )
 
   const { elements: noteElements, measureData } = useMemo(
     () => renderNotes(plan, score),

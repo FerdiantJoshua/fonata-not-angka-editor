@@ -534,6 +534,16 @@ function ScoreSettingsForm({
               />
             </div>
 
+            {/* Always show every part on the first system */}
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="showAllPartsOnFirstSystem" className="text-xs text-muted-foreground">Always show every part on the first system</Label>
+              <Switch
+                id="showAllPartsOnFirstSystem"
+                checked={displaySettings.showAllPartsOnFirstSystem}
+                onCheckedChange={(checked) => onDisplayChange({ showAllPartsOnFirstSystem: checked })}
+              />
+            </div>
+
             <Separator />
 
             {/* Margins */}

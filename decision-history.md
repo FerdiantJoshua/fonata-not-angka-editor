@@ -6,6 +6,27 @@ Organized newest-first by change/milestone.
 
 ---
 
+## hide-empty-part-per-row (2026-10-04)
+
+A part with `hideWhenEmpty` disappears from any row where it is empty. Sibling of "Hide empty verses per row". Spec v31→v32, file format 3.0→3.1. Exploration: `openspec/explore/2026-10-04-hide-empty-part-per-row.md`.
+
+- **`hideWhenEmpty` is a plain boolean**, not `boolean | null` like `hideEmptyVerses`.
+  - No earlier rendering to preserve, so missing = `false`.
+  - No normalize or migration step. MINOR bump only.
+- **Layout moved to `App`** (`useLayoutPlan`).
+  - Navigation must know which row a measure lands in. Only the layout plan knows (width-based packing).
+  - One plan per score change feeds canvas and keyboard. No store state, no per-keypress layout.
+  - `ScoreCanvas` now takes `plan` + `isPrinting` as props.
+- **Hiding is vertical only.** Widths and row packing use every visible part. Otherwise packing → membership → widths is circular.
+- **Cursor is kept, not cleared**, when an edit hides its part.
+  - Layout depends only on the score (screen = print). Typing, paste or undo brings the part back.
+  - The cursor just isn't drawn.
+  - Auto-advance after entry uses the pre-edit lookup. It is skipped when the cursor started on a hidden spot, so typing there doesn't jump away.
+- **Zero-part rows** fall back to the first visible part (multi-rest-only rows are empty for every part).
+- **Guardrail** for forgotten call sites: the `PartShownLookup` type + an invariant test that drives every navigation key in every mode.
+
+---
+
 ## repeat-system (2026-09-06) — shipped
 
 Spec bumped v30→v31. Format version bumped 2.0→3.0. Full working notes and the 23 binding

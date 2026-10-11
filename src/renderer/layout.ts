@@ -1,4 +1,4 @@
-import type { Score, Note, Part, MeasureProperty, Annotation, LyricLine } from "@/src/model"
+import type { Score, Note, Part, MeasureProperty, Annotation, LyricLine, PartShownLookup } from "@/src/model"
 import { computeNoteTicks, effectiveTimeSignatures, measureCount } from "@/src/model/accessors"
 import {
   DEFAULT_DIVISION,
@@ -55,6 +55,7 @@ export interface RowLayout {
   y: number              // absolute SVG y (top of row)
   height: number         // total height including all parts + lyric lines + spacing
   measures: MeasureLayout[]
+  partOrder: string[]    // partIds shown in this row, in display order — a flagged (hideWhenEmpty) part that is empty here is absent; parts absent here have no entries in the partTops/partBaselines/... records below
   partTops: Record<string, number>      // partId → absolute SVG y (top of part's allocated space)
   partContentTops: Record<string, number> // partId → visual content top; excludes bar-number box + system annotation band for the first part
   partBaselines: Record<string, number> // partId → absolute SVG y of the numeral baseline
@@ -82,7 +83,7 @@ export interface LayoutPlan {
   pages: PageLayout[]
   canvasWidth: number
   canvasHeight: number
-  partOrder: string[]   // visible partIds in display order
+  partOrder: string[]   // all visible partIds in display order (row-independent; per-row sets live on RowLayout.partOrder)
   headerHeight: number  // height reserved for the full title block (page 0 only)
   runningHeadHeight: number  // height reserved for the running head (pages 1+)
   marginsPx: { top: number; right: number; bottom: number; left: number }  // Score.displaySettings.margins converted from mm to px
@@ -715,6 +716,89 @@ function resolvePartAnnotationBandH(
   return depth === 0 ? 0 : bandH + (depth - 1) * stackStepH
 }
 
+// ── Per-row part sets (hideWhenEmpty) ───────────────────────────────────────
+
+// Empty in a row = only rests (or rest dots) in all voices, and no annotation/span/slur anchored in or crossing the row.
+function isPartEmptyInRange(
+  score: Score,
+  part: Part,
+  minMeasure: number,
+  maxMeasure: number,
+  noteOrderMap: Map<string, number>,
+): boolean {
+  for (let measureIndex = minMeasure; measureIndex <= maxMeasure; measureIndex++) {
+    const measure = part.measures[measureIndex]
+    if (!measure) continue
+    const lastNonDotType = new Map<number, Note["type"]>()
+    for (const note of measure.notes) {
+      if (note.type === "note") return false
+      if (note.type === "dot") {
+        // A dot with no earlier note in its voice in this measure is treated as content (conservative).
+        if (lastNonDotType.get(note.voice) !== "rest") return false
+      } else {
+        lastNonDotType.set(note.voice, note.type)
+      }
+    }
+  }
+
+  const rowStart = noteOrderKey(minMeasure, 0)
+  const rowEnd = noteOrderKey(maxMeasure, ORDER_MEASURE_MULT - 1)
+  const overlapsRow = (startNoteId: string | null, endNoteId: string | null): boolean => {
+    if (startNoteId === null || endNoteId === null) return false
+    const startOrder = noteOrderMap.get(startNoteId)
+    const endOrder = noteOrderMap.get(endNoteId)
+    if (startOrder === undefined || endOrder === undefined) return false
+    return !(endOrder < rowStart || startOrder > rowEnd)
+  }
+
+  for (const annotation of score.annotations) {
+    if (annotation.partId !== part.id) continue
+    if (annotation.endNoteId === null) {
+      if (annotation.measureIndex >= minMeasure && annotation.measureIndex <= maxMeasure) return false
+    } else if (overlapsRow(annotation.noteId, annotation.endNoteId)) {
+      return false
+    }
+  }
+  for (const slur of score.slurs) {
+    if (slur.partId === part.id && overlapsRow(slur.startNoteId, slur.endNoteId)) return false
+  }
+  return true
+}
+
+// The parts drawn in one row: flagged-and-empty parts dropped, row 0 optionally exempt,
+// and never empty — a row where everything would hide keeps the first visible part.
+function computeRowPartSet(
+  score: Score,
+  visibleParts: Part[],
+  rowIndex: number,
+  minMeasure: number,
+  maxMeasure: number,
+  noteOrderMap: Map<string, number>,
+): Part[] {
+  if (rowIndex === 0 && score.displaySettings.showAllPartsOnFirstSystem) return visibleParts
+  const shown = visibleParts.filter(
+    (part) => !part.hideWhenEmpty || !isPartEmptyInRange(score, part, minMeasure, maxMeasure, noteOrderMap)
+  )
+  return shown.length > 0 ? shown : visibleParts.slice(0, 1)
+}
+
+// Row membership as a (partId, measureIndex) lookup for navigation. Covers every measure
+// inside a collapsed block. A measure outside every row (past the end) reads as shown.
+export function buildPartShownLookup(plan: LayoutPlan): PartShownLookup {
+  const shownByMeasure = new Map<number, Set<string>>()
+  for (const row of flattenRows(plan)) {
+    const shown = new Set(row.partOrder)
+    for (const measure of row.measures) {
+      const span = measure.isCollapsedBlock ? (measure.collapsedCount ?? 1) : 1
+      for (let offset = 0; offset < span; offset++) shownByMeasure.set(measure.measureIndex + offset, shown)
+    }
+  }
+  return (partId, measureIndex) => {
+    const shown = shownByMeasure.get(measureIndex)
+    return shown ? shown.has(partId) : true
+  }
+}
+
 // ── Phase 3b: per-part height budgets ───────────────────────────────────────
 
 function computePartHeightBudgets(
@@ -1012,11 +1096,15 @@ export function computeLayout(
     )
     const labelBandH = computeLabelBandH(score, group, displaySettings.fontSize)
     const voltaBandH = computeVoltaBandH(score, group)
-    const heights = computePartHeightBudgets(group, visibleParts, partOrder, annMetrics, labelBandH, voltaBandH, displaySettings)
+    // Hiding is vertical only: packing and widths above used every visible part; from here on
+    // this row's own part set drives positions and the first-part anchors.
+    const rowParts = computeRowPartSet(score, visibleParts, ri, rowMinMeasure, rowMaxMeasure, noteOrderMap)
+    const rowPartOrder = rowParts.map((p) => p.id)
+    const heights = computePartHeightBudgets(group, rowParts, rowPartOrder, annMetrics, labelBandH, voltaBandH, displaySettings)
 
     // computeRowPositions is additive in rowY, so a y=0 trial call gives the row's true
     // height before we know where it'll land.
-    const trialPositions = computeRowPositions(group, visibleParts, partOrder, heights, annMetrics, voltaBandH, labelBandH, displaySettings, 0)
+    const trialPositions = computeRowPositions(group, rowParts, rowPartOrder, heights, annMetrics, voltaBandH, labelBandH, displaySettings, 0)
     const thisRowH = trialPositions.rowContentBottom + LYRIC_BOTTOM_PAD
 
     if (viewMode !== "pageless") {
@@ -1030,13 +1118,13 @@ export function computeLayout(
       }
     }
 
-    const positions = computeRowPositions(group, visibleParts, partOrder, heights, annMetrics, voltaBandH, labelBandH, displaySettings, rowY)
+    const positions = computeRowPositions(group, rowParts, rowPartOrder, heights, annMetrics, voltaBandH, labelBandH, displaySettings, rowY)
     const { rowContentBottom, partBaselines } = positions
 
     const measureLayouts: MeasureLayout[] = []
     let measureX = contentX
     for (const pm of group.measures) {
-      measureLayouts.push(buildMeasureLayout(pm, visibleParts, partBaselines, measureX, displaySettings))
+      measureLayouts.push(buildMeasureLayout(pm, rowParts, partBaselines, measureX, displaySettings))
       measureX += pm.width
     }
 
@@ -1046,6 +1134,7 @@ export function computeLayout(
       y: rowY,
       height: thisRowH,
       measures: measureLayouts,
+      partOrder: rowPartOrder,
       partTops: positions.partTops,
       partContentTops: positions.partContentTops,
       partBaselines: positions.partBaselines,

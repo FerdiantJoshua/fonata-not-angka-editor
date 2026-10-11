@@ -38,7 +38,7 @@ function makeLegacyRawScore(partsMeasures: ReturnType<typeof makeLegacy1_4Measur
       visible: true,
       measures,
       lyricLines: [],
-      hideEmptyVerses: false,
+      hideEmptyVerses: false, hideWhenEmpty: false,
     })),
     layoutMode: "onePerRow",
     measuresPerRow: 4,
@@ -58,12 +58,12 @@ function makeLegacyRawScore(partsMeasures: ReturnType<typeof makeLegacy1_4Measur
 
 describe("resolveMigrationChain", () => {
   it("refuses a version newer than CURRENT_VERSION", () => {
-    const result = resolveMigrationChain("3.1")
+    const result = resolveMigrationChain("3.2")
     expect(result).toEqual({ ok: false, reason: "newer-version" })
   })
 
   it("resolves the current version to an empty chain", () => {
-    const result = resolveMigrationChain("3.0")
+    const result = resolveMigrationChain("3.1")
     expect(result).toEqual({ ok: true, chain: [] })
   })
 
@@ -185,7 +185,7 @@ describe("normalizeHideEmptyVerses", () => {
   it("normalises a null hideEmptyVerses (pre-existing data) to true", () => {
     const score = makeTestScore([{
       id: "s", name: "S", color: "var(--primary)", visible: true,
-      measures: [{ notes: [] }], lyricLines: [], hideEmptyVerses: null,
+      measures: [{ notes: [] }], lyricLines: [], hideEmptyVerses: null, hideWhenEmpty: false,
     }])
     const normalized = normalizeHideEmptyVerses(score)
     expect(normalized.parts[0].hideEmptyVerses).toBe(true)
@@ -194,7 +194,7 @@ describe("normalizeHideEmptyVerses", () => {
   it("leaves an explicit false untouched", () => {
     const score = makeTestScore([{
       id: "s", name: "S", color: "var(--primary)", visible: true,
-      measures: [{ notes: [] }], lyricLines: [], hideEmptyVerses: false,
+      measures: [{ notes: [] }], lyricLines: [], hideEmptyVerses: false, hideWhenEmpty: false,
     }])
     expect(normalizeHideEmptyVerses(score)).toBe(score)
   })

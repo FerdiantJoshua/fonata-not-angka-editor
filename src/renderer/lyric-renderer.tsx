@@ -93,11 +93,9 @@ export function renderLyrics(
       if (reservedValues.length > 0) {
         return Math.max(...reservedValues) + LYRIC_LINE_H
       }
-      const visibleParts = score.parts.filter((p) => p.visible)
-      const partIdx = visibleParts.findIndex((p) => p.id === part.id)
-      const nextPart = visibleParts[partIdx + 1]
-      const contentBottom = nextPart
-        ? (entry.row.partTops[nextPart.id] ?? entry.row.rowContentBottom)
+      const nextPartId = entry.row.partOrder[entry.row.partOrder.indexOf(part.id) + 1]
+      const contentBottom = nextPartId !== undefined
+        ? (entry.row.partTops[nextPartId] ?? entry.row.rowContentBottom)
         : entry.row.rowContentBottom
       return contentBottom + LYRIC_FIRST_BASELINE_GAP + verse * LYRIC_LINE_H
     }

@@ -38,7 +38,7 @@ export function addPart(score: Score): { score: Score; newPartId: string } {
     visible: true,
     measures,
     lyricLines: [],
-    hideEmptyVerses: false,
+    hideEmptyVerses: false, hideWhenEmpty: false,
   }
 
   return { score: { ...score, parts: [...score.parts, newPart] }, newPartId: id }
@@ -113,6 +113,17 @@ export function toggleHideEmptyVerses(score: Score, partId: string): { score: Sc
   if (!part) return { score }
   const nextParts = score.parts.map((p) =>
     p.id === partId ? { ...p, hideEmptyVerses: !p.hideEmptyVerses } : p
+  )
+  return { score: { ...score, parts: nextParts } }
+}
+
+// Toggles Part.hideWhenEmpty. No guard: the flag may be set on the sole visible part
+// (the layout's zero-part fallback keeps every row printable).
+export function toggleHideWhenEmpty(score: Score, partId: string): { score: Score } {
+  const part = score.parts.find((p) => p.id === partId)
+  if (!part) return { score }
+  const nextParts = score.parts.map((p) =>
+    p.id === partId ? { ...p, hideWhenEmpty: !p.hideWhenEmpty } : p
   )
   return { score: { ...score, parts: nextParts } }
 }

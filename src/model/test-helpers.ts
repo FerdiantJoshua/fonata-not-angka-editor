@@ -18,7 +18,7 @@ export function makeTestPart(
     visible: true,
     measures: Array.from({ length: measureCount }, () => createMeasure(timeSignature)),
     lyricLines: [],
-    hideEmptyVerses: false,
+    hideEmptyVerses: false, hideWhenEmpty: false,
   }
 }
 

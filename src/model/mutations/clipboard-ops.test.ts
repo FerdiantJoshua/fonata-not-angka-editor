@@ -29,7 +29,7 @@ function makeScore(): Score {
       { notes: [makeNote("n4", 5), makeNote("n5", 6), makeNote("n6", 7), makeNote("n7", 1)] },
     ],
     lyricLines: [],
-    hideEmptyVerses: false,
+    hideEmptyVerses: false, hideWhenEmpty: false,
   }
   return makeTestScore([part])
 }

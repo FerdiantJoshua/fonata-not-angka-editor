@@ -26,7 +26,7 @@ function makeScore(notes: Note[], slurs: Slur[]): Score {
     visible: true,
     measures: [{ notes }],
     lyricLines: [],
-    hideEmptyVerses: false,
+    hideEmptyVerses: false, hideWhenEmpty: false,
   }
   return makeTestScore([part], { slurs })
 }

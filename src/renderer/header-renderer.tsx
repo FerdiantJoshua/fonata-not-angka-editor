@@ -33,7 +33,7 @@ export function renderPartLabels(plan: LayoutPlan, score: Score): React.ReactEle
   const labelCenterX = plan.marginsPx.left + ds.voiceLabelWidth / 2
 
   for (const row of flattenRows(plan)) {
-    for (const partId of plan.partOrder) {
+    for (const partId of row.partOrder) {
       const part = score.parts.find((p) => p.id === partId)
       if (!part?.name) continue
 

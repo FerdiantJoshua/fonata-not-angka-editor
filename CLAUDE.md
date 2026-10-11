@@ -73,9 +73,10 @@ src/renderer/                           11-pass pure SVG renderer, see CLAUDE.md
   annotation-renderer.tsx Pass 11 — dynamics/text/modulationCue/tempoChange/hairpin (span lane, wedge)/navigation (right-aligned)
   hit-testing.ts          hitTest(), data-hit vocabulary, resolveAnnotationDropTarget
 
-src/components/editor/ScoreCanvas.tsx   composes all 11 passes; pure renderer, no score-mutating state
+src/components/editor/ScoreCanvas.tsx   composes passes 2–11 (Pass 1's plan arrives as a prop); pure renderer, no score-mutating state
 src/store/useEditorStore.ts             Zustand store: score/editorState/uiState; zundo; localStorage autosave
 src/hooks/useKeyboardHandler.ts         global keydown — module-level per-mode handlers over KeyContext
+src/hooks/useLayoutPlan.ts              runs Pass 1 (computeLayout) + print detection for App; plan/isPrinting go to ScoreCanvas as props, and buildPartShownLookup(plan) feeds navigation (isPartShownAt)
 ```
 
 ### Root-level (old, still active — do NOT move)
@@ -99,7 +100,7 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `not-angka-editor-spec-v31.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `not-angka-editor-spec-v32.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 
@@ -119,6 +120,7 @@ Other docs: `not-angka-editor-spec-v31.md` (source of truth), `decision-history.
 - `DEFAULT_DIVISION = 120` (2³×3×5). Tick duration = `4 × division / denominator(duration)`.
 - `Measure = { notes: Note[] }` — nothing else. `barlineEnd`, `timeSignatureChange`, `keyChange`, `collapsed`, `collapseGroupSize`, `repeatStart`, `repeatEnd`, `repetitionCount` live once per measure index in `Score.measureProperties: MeasureProperty[]`, not per part — `measureProperties.length` is the authoritative measure count. There is no `Measure.index`; a measure's index is its position in `Part.measures`.
 - `BarlineType = "normal" | "double" | "final" | "heavy" | "double-heavy"` — no `repeatOpen`/`repeatClose` (v31). A repeat mark is `repeatStart`/`repeatEnd` (booleans, not a barline value): `repeatStart` opens at that measure's **left** edge, `repeatEnd` closes at its **right** edge. `repeatEnd` supersedes `barlineEnd` at render time without discarding the stored value.
+- `Part.hideWhenEmpty: boolean` — plain boolean (absent = false). A flagged part is omitted from any row where it is empty (rests/rest-dots only, no annotation/slur/span in or through the row). Layout is per row: `RowLayout.partOrder` is that row's part set; `LayoutPlan.partOrder` is all visible parts. Hiding is vertical only (widths/row packing use every visible part). `ScoreDisplaySettings.showAllPartsOnFirstSystem` exempts row 0.
 - `Score.voltas: Volta[]` — 1st/2nd-ending brackets as score-level spans (`{ id, startIndex, endIndex, text }`), same pattern as `slurs`/`annotations`, never per-measure flags. Ranges never overlap.
 
 ## Out of Scope for v1

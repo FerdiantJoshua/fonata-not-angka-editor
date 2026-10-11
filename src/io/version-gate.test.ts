@@ -37,7 +37,7 @@ function makeBareScoreAtVersion(version: string, displaySettings: object) {
           collapseGroupSize: null,
         }],
         lyricLines: [],
-        hideEmptyVerses: false,
+        hideEmptyVerses: false, hideWhenEmpty: false,
       },
     ],
     layoutMode: "onePerRow",
@@ -53,8 +53,8 @@ function makeBareScoreAtVersion(version: string, displaySettings: object) {
 }
 
 describe("version gate", () => {
-  it("refuses a 3.1 fixture as a newer-version hard failure", () => {
-    const score = makeBareScoreAtVersion("3.1", DEFAULT_DISPLAY_SETTINGS)
+  it("refuses a 3.2 fixture as a newer-version hard failure", () => {
+    const score = makeBareScoreAtVersion("3.2", DEFAULT_DISPLAY_SETTINGS)
 
     const result = parseNotangka(JSON.stringify(score))
 

@@ -53,7 +53,7 @@ describe("round-trip: serialize -> parse deep equality", () => {
       visible: true,
       measures: [createMeasure(timeSignature), createMeasure(timeSignature)],
       lyricLines: [],
-      hideEmptyVerses: false,
+      hideEmptyVerses: false, hideWhenEmpty: false,
     }
     const score: Score = makeTestScore([part], {
       id: "collapsed-fixture",
@@ -75,7 +75,7 @@ describe("round-trip: serialize -> parse deep equality", () => {
       visible: true,
       measures: Array.from({ length: 8 }, () => createMeasure(timeSignature)),
       lyricLines: [],
-      hideEmptyVerses: false,
+      hideEmptyVerses: false, hideWhenEmpty: false,
     }
     const score: Score = makeTestScore([part], {
       id: "repeat-volta-fixture",

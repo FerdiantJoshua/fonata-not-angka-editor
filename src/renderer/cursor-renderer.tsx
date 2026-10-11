@@ -31,14 +31,13 @@ function renderActivePartHighlight(plan: LayoutPlan, score: Score, activePart: s
   const part = score.parts.find((p) => p.id === activePart)
   if (!part || !part.visible) return elements
 
-  const partIndex = plan.partOrder.indexOf(activePart)
-  if (partIndex < 0) return elements
-  const nextPartId = plan.partOrder[partIndex + 1]
   const x = plan.marginsPx.left
 
   for (const row of flattenRows(plan)) {
+    // A part hidden in this row has no partContentTops entry — no bar is drawn there.
     const top = row.partContentTops[activePart]
     if (top === undefined) continue
+    const nextPartId = row.partOrder[row.partOrder.indexOf(activePart) + 1]
     const bottom = nextPartId !== undefined ? row.partTops[nextPartId] : row.rowContentBottom
     elements[row.pageIndex].push(
       <rect
@@ -68,8 +67,7 @@ function renderCollapsedBlockCursor(
     if (!block) continue
     const top = row.partContentTops[partId]
     if (top === undefined) continue
-    const partIndex = plan.partOrder.indexOf(partId)
-    const nextPartId = plan.partOrder[partIndex + 1]
+    const nextPartId = row.partOrder[row.partOrder.indexOf(partId) + 1]
     const bottom = nextPartId !== undefined ? row.partTops[nextPartId] : row.rowContentBottom
     return {
       pageIndex: row.pageIndex,
@@ -115,15 +113,14 @@ export function renderCursor(
   // Find the NoteLayout for the cursor note
   const nlMap = buildNoteLayoutMap(plan)
   const cursorNlEntry = nlMap.get(note.id)
-  if (!cursorNlEntry) {
-    // A collapsed block's cursorPosition is the group's first measure/note 0, which has no NoteLayout.
-    if (score.measureProperties[measureIndex]?.collapsed) {
-      const collapsed = renderCollapsedBlockCursor(plan, partId, measureIndex, mode)
-      if (collapsed) elements[collapsed.pageIndex].push(collapsed.element)
-    }
+  // No NoteLayout for the cursor note means either a collapsed block (cursorPosition is the
+  // group's first measure/note 0) or a part hidden in its row (hideWhenEmpty) — in the latter
+  // case the cursor is simply not drawn, but selection highlights elsewhere still are.
+  if (!cursorNlEntry && score.measureProperties[measureIndex]?.collapsed) {
+    const collapsed = renderCollapsedBlockCursor(plan, partId, measureIndex, mode)
+    if (collapsed) elements[collapsed.pageIndex].push(collapsed.element)
     return elements
   }
-  const { noteLayout: cursorNl, pageIndex: cursorPageIndex } = cursorNlEntry
 
   // Render selection highlight rects under the cursor
   if (selection !== null && selection.length > 0) {
@@ -148,6 +145,9 @@ export function renderCursor(
       )
     }
   }
+
+  if (!cursorNlEntry) return elements
+  const { noteLayout: cursorNl, pageIndex: cursorPageIndex } = cursorNlEntry
 
   // Render the cursor rect on top (distinct from selection)
   const x = cursorNl.slotX

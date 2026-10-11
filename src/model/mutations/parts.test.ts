@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { makeTestPart as makePart, makeTestScore as makeScore } from "../test-helpers"
-import { addPart, reorderParts } from "./parts"
+import { addPart, reorderParts, toggleHideWhenEmpty } from "./parts"
 
 describe("reorderParts", () => {
   it("moves a part to a new index", () => {
@@ -48,5 +48,26 @@ describe("addPart", () => {
     for (const measure of newPart.measures) {
       expect(measure.notes.every((n) => n.type === "rest")).toBe(true)
     }
+  })
+})
+
+describe("toggleHideWhenEmpty", () => {
+  it("flips only the target part and returns a new score", () => {
+    const score = makeScore([makePart("s", "S"), makePart("a", "A")])
+    const result = toggleHideWhenEmpty(score, "a")
+    expect(result.score).not.toBe(score)
+    expect(result.score.parts[0]).toBe(score.parts[0])
+    expect(result.score.parts[1].hideWhenEmpty).toBe(true)
+    expect(toggleHideWhenEmpty(result.score, "a").score.parts[1].hideWhenEmpty).toBe(false)
+  })
+
+  it("no-ops for an unknown part id", () => {
+    const score = makeScore([makePart("s", "S")])
+    expect(toggleHideWhenEmpty(score, "missing").score).toBe(score)
+  })
+
+  it("addPart defaults the flag to false", () => {
+    const result = addPart(makeScore([makePart("s", "S", 4)]))
+    expect(result.score.parts[result.score.parts.length - 1].hideWhenEmpty).toBe(false)
   })
 })

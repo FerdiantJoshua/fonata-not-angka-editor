@@ -29,7 +29,7 @@ function makePartWithNotes(id: string, name: string, notes: Note[]): Part {
     visible: true,
     measures: [{ notes }],
     lyricLines: [],
-    hideEmptyVerses: false,
+    hideEmptyVerses: false, hideWhenEmpty: false,
   }
 }
 
@@ -268,8 +268,8 @@ describe("placeSequence — auto-append measureProperties bookkeeping", () => {
   function makeMultiPartScore(measureCount = 1) {
     const notes = () => Array.from({ length: 4 }, () => makeRest("quarter"))
     return makeScore([
-      { id: "s", name: "S", color: "var(--primary)", visible: true, measures: Array.from({ length: measureCount }, notes).map((n) => ({ notes: n })), lyricLines: [], hideEmptyVerses: false },
-      { id: "a", name: "A", color: "var(--primary)", visible: true, measures: Array.from({ length: measureCount }, notes).map((n) => ({ notes: n })), lyricLines: [], hideEmptyVerses: false },
+      { id: "s", name: "S", color: "var(--primary)", visible: true, measures: Array.from({ length: measureCount }, notes).map((n) => ({ notes: n })), lyricLines: [], hideEmptyVerses: false, hideWhenEmpty: false },
+      { id: "a", name: "A", color: "var(--primary)", visible: true, measures: Array.from({ length: measureCount }, notes).map((n) => ({ notes: n })), lyricLines: [], hideEmptyVerses: false, hideWhenEmpty: false },
     ])
   }
 

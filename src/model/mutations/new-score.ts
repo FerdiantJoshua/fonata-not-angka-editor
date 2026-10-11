@@ -39,7 +39,7 @@ export function createNewScore(previousScore: Score, settings: NewScoreSettings)
       visible: true,
       measures: Array.from({ length: NEW_SCORE_MEASURE_COUNT }, () => createMeasure(timeSignature)),
       lyricLines: [],
-      hideEmptyVerses: false,
+      hideEmptyVerses: false, hideWhenEmpty: false,
     }
   })
   const measureProperties = Array.from({ length: NEW_SCORE_MEASURE_COUNT }, (_, i) =>

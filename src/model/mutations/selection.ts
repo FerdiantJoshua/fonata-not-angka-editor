@@ -1,4 +1,4 @@
-import type { Score, Note, Slur } from "../types"
+import type { Score, Note, Slur, PartShownLookup } from "../types"
 import { makeId } from "../accessors/id"
 import { partById } from "../accessors/access"
 import { resolveNoteSequence, stepInSequence } from "./navigation"
@@ -12,6 +12,7 @@ export function extendSelection(
   score: Score,
   editorState: EditorState,
   direction: "left" | "right",
+  isPartShownAt?: PartShownLookup,
 ): Partial<EditorState> {
   const { cursorPosition, selectionAnchor } = editorState
   if (!cursorPosition) return {}
@@ -33,7 +34,7 @@ export function extendSelection(
   const cursorNote = anchorPart.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
   if (!cursorNote) return {}
 
-  const step = stepInSequence(score, anchor.partId, seq, cursorNote.id, direction === "right" ? "next" : "prev")
+  const step = stepInSequence(score, anchor.partId, seq, cursorNote.id, direction === "right" ? "next" : "prev", isPartShownAt)
   if (!step) return {}
 
   const fromIdx = Math.min(anchorIdx, step.newIdx)

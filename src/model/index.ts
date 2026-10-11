@@ -13,6 +13,7 @@ export type {
   KeySignature,
   Score,
   Part,
+  PartShownLookup,
   Measure,
   MeasureProperty,
   KeyChange,

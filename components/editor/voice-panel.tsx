@@ -36,6 +36,7 @@ interface VoicePanelProps {
   onVoiceColorChange: (id: string, color: string) => void
   onVoiceReorder: (partId: string, toIndex: number) => void
   onToggleHideEmptyVerses: (partId: string) => void
+  onToggleHideWhenEmpty: (partId: string) => void
   onVerseAdd: (partId: string) => void
   onVerseRemove: (partId: string, verseIndex: number) => void
   onVerseSelect: (partId: string, verseIndex: number) => void
@@ -86,6 +87,7 @@ export function VoicePanel({
   onVoiceColorChange,
   onVoiceReorder,
   onToggleHideEmptyVerses,
+  onToggleHideWhenEmpty,
   onVerseAdd,
   onVerseRemove,
   onVerseSelect,
@@ -269,7 +271,7 @@ export function VoicePanel({
                     <MoreHorizontal className="h-3.5 w-3.5" />
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-40">
+                <DropdownMenuContent align="end" className="w-52">
                   <DropdownMenuItem onClick={() => handleStartEdit(part)}>
                     <Settings2 className="mr-2 h-4 w-4" />
                     Rename
@@ -280,6 +282,13 @@ export function VoicePanel({
                     onCheckedChange={() => onToggleHideEmptyVerses(part.id)}
                   >
                     Hide empty verses per row
+                  </DropdownMenuCheckboxItem>
+                  {/* Always enabled — no availability guard, same as the eye icon. */}
+                  <DropdownMenuCheckboxItem
+                    checked={part.hideWhenEmpty}
+                    onCheckedChange={() => onToggleHideWhenEmpty(part.id)}
+                  >
+                    Hide part when empty in row
                   </DropdownMenuCheckboxItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import type { Duration, ClipboardPayload } from "@/src/model"
+import type { Duration, ClipboardPayload, PartShownLookup } from "@/src/model"
 import {
   insertNoteAtCursor,
   insertRestAtCursor,
@@ -10,6 +10,7 @@ import {
   moveCursor,
   moveToNextMeasure,
   moveToPrevMeasure,
+  nextShownMeasure,
   insertMeasureAfterCursor,
   deleteMeasureAtCursor,
   measureHasNonRest,
@@ -54,8 +55,20 @@ import { COLLAPSE_REJECT_MESSAGE, TUPLET_REJECT_MESSAGE } from "@/src/model"
 type StoreSlice = Pick<EditorStore, "score" | "editorState" | "setScore" | "setEditorState" | "setUiState"> & {
   undo: () => void
   redo: () => void
+  // Row membership from the layout plan; omitted (e.g. in tests) means every part is shown everywhere.
+  isPartShownAt?: PartShownLookup
   onSaveFile?: () => void
   onOpenFile?: () => void
+}
+
+// After entry/paste, skip to the next shown measure if the cursor landed on a hidden one.
+// Only when the cursor started on a shown spot (lookup is pre-edit), else typing into a just-hidden spot jumps away.
+function advancePastHiddenRows(ctx: KeyContext, newScore: Score, before: CursorPosition, after: CursorPosition): CursorPosition {
+  const lookup = ctx.isPartShownAt
+  if (!lookup || after.measureIndex === before.measureIndex) return after
+  if (!lookup(before.partId, before.measureIndex) || lookup(after.partId, after.measureIndex)) return after
+  const target = nextShownMeasure(newScore, after.partId, after.measureIndex, "forward", lookup)
+  return target === null ? before : { partId: after.partId, measureIndex: target, noteIndex: 0 }
 }
 
 // Module-level (not per-event closures) so handlers are unit-testable via a plain KeyContext.
@@ -219,7 +232,7 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
   // arrows below walk. Delegates to the mode-agnostic extendSelection.
   if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
     e.preventDefault()
-    const patch = extendSelection(score, editorState, e.key === "ArrowRight" ? "right" : "left")
+    const patch = extendSelection(score, editorState, e.key === "ArrowRight" ? "right" : "left", ctx.isPartShownAt)
     if (Object.keys(patch).length > 0) setEditorState(patch)
     return
   }
@@ -227,7 +240,7 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
   // ← / → — move to the prev/next slot within the current band.
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault()
-    const newPos = annotationCursorStep(score, cursorPosition, e.key === "ArrowRight" ? "next" : "prev")
+    const newPos = annotationCursorStep(score, cursorPosition, e.key === "ArrowRight" ? "next" : "prev", ctx.isPartShownAt)
     const newNote = noteAtCursor(score, newPos)
     const ann = findAnnotationAtSlot(score, annPartId, newPos.measureIndex, newNote?.id ?? null)
     setEditorState({ cursorPosition: newPos, selectedAnnotationId: ann?.id ?? null })
@@ -257,7 +270,16 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
     const curPartIdx = visibleParts.findIndex((p) => p.id === cursorPosition.partId)
     const curStack = band === "system" ? -1 : curPartIdx
     const delta = e.key === "ArrowUp" ? -1 : 1
-    const newStack = Math.max(-1, Math.min(curStack + delta, visibleParts.length - 1))
+    // Skip parts hidden in this measure's row (the system band, index -1, is always reachable).
+    let newStack = Math.max(-1, Math.min(curStack + delta, visibleParts.length - 1))
+    while (
+      ctx.isPartShownAt && newStack >= 0 && newStack !== curStack &&
+      !ctx.isPartShownAt(visibleParts[newStack].id, cursorPosition.measureIndex)
+    ) {
+      const next = newStack + delta
+      if (next >= visibleParts.length) { newStack = curStack; break }
+      newStack = Math.max(-1, next)
+    }
     if (newStack === curStack) return
     if (newStack === -1) {
       const curNote = visibleParts[curPartIdx]?.measures[cursorPosition.measureIndex]?.notes[cursorPosition.noteIndex]
@@ -328,7 +350,7 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
     const connector = e.key === "-" ? "hyphen" : e.key === "_" ? "extend" : "none"
     const newScore = commit(connector)
     if (newScore !== score) setScore(newScore)
-    const newPos = lyricCursorStep(newScore, cursorPosition, "next")
+    const newPos = lyricCursorStep(newScore, cursorPosition, "next", ctx.isPartShownAt)
     setEditorState({ cursorPosition: newPos, lyricDraft: draftAt(newScore, newPos, activeLyricLine) })
     return
   }
@@ -338,7 +360,7 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
     e.preventDefault()
     const newScore = commit("preserve")
     if (newScore !== score) setScore(newScore)
-    const newPos = lyricCursorStep(newScore, cursorPosition, e.key === "ArrowRight" ? "next" : "prev")
+    const newPos = lyricCursorStep(newScore, cursorPosition, e.key === "ArrowRight" ? "next" : "prev", ctx.isPartShownAt)
     setEditorState({ cursorPosition: newPos, lyricDraft: draftAt(newScore, newPos, activeLyricLine) })
     return
   }
@@ -361,7 +383,13 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
     let newScore = commit("preserve")
     const visibleParts = newScore.parts.filter((p) => p.visible)
     const curIdx = visibleParts.findIndex((p) => p.id === cursorPosition.partId)
-    const targetIdx = e.shiftKey ? curIdx - 1 : curIdx + 1
+    const partStep = e.shiftKey ? -1 : 1
+    let targetIdx = curIdx + partStep
+    // Skip parts hidden in the cursor's row, same rule as ↑/↓ in the other modes.
+    while (
+      ctx.isPartShownAt && targetIdx >= 0 && targetIdx < visibleParts.length &&
+      !ctx.isPartShownAt(visibleParts[targetIdx].id, cursorPosition.measureIndex)
+    ) targetIdx += partStep
     if (curIdx >= 0 && targetIdx >= 0 && targetIdx < visibleParts.length) {
       const targetId = visibleParts[targetIdx].id
       newScore = ensureFirstVerse(newScore, targetId).score
@@ -538,7 +566,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
         return
       }
       setScore(result.score)
-      setEditorState({ cursorPosition: result.newCursor })
+      setEditorState({ cursorPosition: advancePastHiddenRows(ctx, result.score, cursorPosition!, result.newCursor) })
     }
     const cached = getClipboard()
     if (cached) {
@@ -644,7 +672,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     e.preventDefault()
     if (cursorPosition) {
       const direction = e.key === "ArrowRight" ? "right" : "left"
-      const patch = extendSelection(score, editorState, direction)
+      const patch = extendSelection(score, editorState, direction, ctx.isPartShownAt)
       if (Object.keys(patch).length > 0) setEditorState(patch)
     }
     return
@@ -656,7 +684,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     if (cursorPosition) {
       const collapsed = collapseSelection(editorState)
       const direction = e.key === "ArrowUp" ? "up" : "down"
-      const newPos = moveCursor(score, cursorPosition, direction)
+      const newPos = moveCursor(score, cursorPosition, direction, ctx.isPartShownAt)
       setEditorState({ ...collapsed, cursorPosition: newPos, activePart: newPos.partId })
     }
     return
@@ -721,7 +749,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     e.preventDefault()
     if (cursorPosition) {
       const collapsed = collapseSelection(editorState)
-      const newPos = moveCursor(score, cursorPosition, navDirection)
+      const newPos = moveCursor(score, cursorPosition, navDirection, ctx.isPartShownAt)
       setEditorState({ ...collapsed, cursorPosition: newPos, activePart: newPos.partId })
     }
     return
@@ -731,8 +759,8 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     if (cursorPosition) {
       const collapsed = collapseSelection(editorState)
       const newPos = e.shiftKey
-        ? moveToPrevMeasure(score, cursorPosition)
-        : moveToNextMeasure(score, cursorPosition)
+        ? moveToPrevMeasure(score, cursorPosition, ctx.isPartShownAt)
+        : moveToNextMeasure(score, cursorPosition, ctx.isPartShownAt)
       setEditorState({ ...collapsed, cursorPosition: newPos, activePart: newPos.partId })
     }
     return
@@ -785,7 +813,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
       }
       const result = insertDotAtCursor(scoreForEdit(), cursorPosition, activeDuration)
       setScore(result.score)
-      setEditorState({ cursorPosition: result.newCursor })
+      setEditorState({ cursorPosition: advancePastHiddenRows(ctx, result.score, cursorPosition, result.newCursor) })
       if (result.warning) console.warn("[keyboard]", result.warning.message)
       return
     }
@@ -873,7 +901,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
       octave: activeOctaveShift,
     })
     setScore(result.score)
-    setEditorState({ ...collapsed, cursorPosition: result.newCursor })
+    setEditorState({ ...collapsed, cursorPosition: advancePastHiddenRows(ctx, result.score, cursorPosition, result.newCursor) })
     if (result.warning) console.warn("[keyboard]", result.warning.message)
     return
   }
@@ -883,7 +911,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     const collapsed = collapseSelection(editorState)
     const result = insertRestAtCursor(scoreForEdit(), cursorPosition, activeDuration)
     setScore(result.score)
-    setEditorState({ ...collapsed, cursorPosition: result.newCursor })
+    setEditorState({ ...collapsed, cursorPosition: advancePastHiddenRows(ctx, result.score, cursorPosition, result.newCursor) })
     if (result.warning) console.warn("[keyboard]", result.warning.message)
     return
   }

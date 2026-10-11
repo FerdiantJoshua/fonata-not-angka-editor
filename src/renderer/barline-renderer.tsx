@@ -104,13 +104,13 @@ function drawBarNumberBox(
 function drawInvalidMeasureBorders(plan: LayoutPlan, row: RowLayout): React.ReactElement[] {
   const elements: React.ReactElement[] = []
   for (const measure of row.measures) {
-    for (let i = 0; i < plan.partOrder.length; i++) {
-      const partId = plan.partOrder[i]
+    for (let i = 0; i < row.partOrder.length; i++) {
+      const partId = row.partOrder[i]
       const key = `${partId}:${measure.measureIndex}`
       if (!plan.invalidMeasures.has(key)) continue
       const top = row.partContentTops[partId]
       if (top === undefined) continue
-      const nextPartId = plan.partOrder[i + 1]
+      const nextPartId = row.partOrder[i + 1]
       const bottom = nextPartId !== undefined ? row.partTops[nextPartId] : row.rowContentBottom
       elements.push(
         <rect
@@ -137,7 +137,7 @@ function drawCollapsedBlock(
   const x1 = measure.x + COLLAPSED_BAR_INSET
   const x2 = measure.x + measure.width - COLLAPSED_BAR_INSET
 
-  for (const partId of plan.partOrder) {
+  for (const partId of row.partOrder) {
     const baseline = row.partBaselines[partId]
     if (baseline === undefined) continue
     const y = baseline - ds.fontSize * 0.15
