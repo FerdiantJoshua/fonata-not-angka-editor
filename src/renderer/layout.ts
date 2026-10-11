@@ -554,10 +554,18 @@ function packMeasuresIntoRows(
 
 // ── Phase 3a: annotation band metrics ───────────────────────────────────────
 
+// Navigation marks whose value renders at the measure's left edge. Every other navigation mark
+// right-aligns at the measure's right edge, over the barline.
+const LEFT_ALIGNED_NAVIGATION_VALUES = new Set(["segno", "coda"])
+
+export function isRightAlignedNavigation(a: Annotation): boolean {
+  return a.type === "navigation" && !LEFT_ALIGNED_NAVIGATION_VALUES.has(a.value)
+}
+
 // Folds into the point-annotation stacking key so a right-aligned mark (navigation) and a
 // left-aligned one at the same measure don't stack together; two right-aligned marks still do.
 export function annotationAlignment(a: Annotation): "left" | "right" {
-  return a.type === "navigation" ? "right" : "left"
+  return isRightAlignedNavigation(a) ? "right" : "left"
 }
 
 // Spans get their own lane, packed by interval overlap (not slot equality) — two spans starting

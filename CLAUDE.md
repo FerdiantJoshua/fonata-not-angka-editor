@@ -70,7 +70,7 @@ src/renderer/                           11-pass pure SVG renderer, see CLAUDE.md
   slur-renderer.tsx      Pass 8 — slur Bézier arcs, direction-aware (above/below), inward endpoint lean
   volta-renderer.tsx     Pass 9 — 1st/2nd-ending brackets from Score.voltas, split across row/page breaks
   lyric-renderer.tsx     Pass 10 — syllables, hyphens, melisma lines
-  annotation-renderer.tsx Pass 11 — dynamics/text/modulationCue/tempoChange/hairpin (span lane, wedge)/navigation (right-aligned)
+  annotation-renderer.tsx Pass 11 — dynamics/text/modulationCue/tempoChange/hairpin (span lane, wedge)/navigation (right-aligned, except segno which left-aligns at the measure's left edge)
   hit-testing.ts          hitTest(), data-hit vocabulary, resolveAnnotationDropTarget
 
 src/components/editor/ScoreCanvas.tsx   composes passes 2–11 (Pass 1's plan arrives as a prop); pure renderer, no score-mutating state

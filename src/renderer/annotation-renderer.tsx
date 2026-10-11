@@ -2,7 +2,7 @@ import type { Score, Annotation } from "@/src/model"
 import { SCORE_FONT, MEASURE_LEFT_PAD } from "@/src/model"
 import { effectiveTimeSignatures } from "@/src/model/accessors"
 import type { LayoutPlan, RowLayout, NoteLayout, MeasureLayout, SpanInterval } from "./layout"
-import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA, annotationAlignment, noteOrderKey, packSpanLevels, flattenRows } from "./layout"
+import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA, annotationAlignment, isRightAlignedNavigation, noteOrderKey, packSpanLevels, flattenRows } from "./layout"
 import { annotationHitValue } from "./hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
 
@@ -98,12 +98,14 @@ export function renderAnnotations(
   }
 
   // Anchor x + row for a point annotation. Every type left-aligns at the slot's left edge except
-  // "navigation", which right-aligns at the measure's right edge, over the barline.
+  // right-aligned navigation marks, which anchor at the measure's right edge, over the barline.
+  // Left-aligned navigation marks (segno) anchor just inside the measure's left barline.
   function resolveAnchor(a: Annotation): { x: number; row: RowLayout } | null {
     if (a.type === "navigation") {
       const mhit = measureMap.get(a.measureIndex)
       if (!mhit) return null
-      return { x: mhit.ml.x + mhit.ml.width, row: mhit.row }
+      if (isRightAlignedNavigation(a)) return { x: mhit.ml.x + mhit.ml.width, row: mhit.row }
+      return { x: mhit.ml.x + MEASURE_LEFT_PAD, row: mhit.row }
     }
     if (a.noteId) {
       const hit = noteMap.get(a.noteId)
@@ -224,13 +226,14 @@ export function renderAnnotations(
     
     const text = displayText(a)
     const isNavigation = a.type === "navigation"
+    const isRightAligned = isRightAlignedNavigation(a)
     const fontSizeMultiplier = NAVIGATION_SIGN_GLYPHS[a.value]?.fontSizeMultiplier ?? 1
     const annotationFontSize = fontSize * fontSizeMultiplier
     const bold = a.type === "dynamic" || isNavigation
     const italic = isNavigation ? false : a.type === "dynamic" ? true : a.italic
-    const textAnchor = isNavigation ? "end" : "start"
+    const textAnchor = isRightAligned ? "end" : "start"
     const w = measureText(text, annotationFontSize, bold)
-    const boxX = isNavigation ? anchor.x - w : anchor.x
+    const boxX = isRightAligned ? anchor.x - w : anchor.x
 
     if (inAnnotationMode && a.id === editorState.selectedAnnotationId) {
       pageElements.push(
