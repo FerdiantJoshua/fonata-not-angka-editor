@@ -24,3 +24,6 @@ tsconfig.tsbuildinfo
 
 # Old Sample files
 sample/before_v2
+
+# Branding generated files
+branding/*.pdf
