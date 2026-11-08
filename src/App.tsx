@@ -800,7 +800,8 @@ export default function NotAngkaEditor() {
   const handleAddTextAnnotation = (type: AnnotationType, value: string) => {
     const slot = annotationSlot()
     if (!slot) return
-    const result = createAnnotation(score, { ...slot, type, value, italic: false })
+    // Plain text annotations default to italic (cresc., rit., etc. are conventionally italic).
+    const result = createAnnotation(score, { ...slot, type, value, italic: type === "text" })
     setScore(result.score)
     setEditorState({ selectedAnnotationId: result.id })
     setUiState({ panelMode: "annotation" })
@@ -833,6 +834,11 @@ export default function NotAngkaEditor() {
   const handleAnnotationItalicToggle = () => {
     if (!selectedAnnotation) return
     setScore(updateAnnotation(score, selectedAnnotation.id, { italic: !selectedAnnotation.italic }).score)
+  }
+
+  const handleAnnotationBoldToggle = () => {
+    if (!selectedAnnotation) return
+    setScore(updateAnnotation(score, selectedAnnotation.id, { bold: !selectedAnnotation.bold }).score)
   }
 
   const handleAnnotationDelete = () => {
@@ -1080,6 +1086,7 @@ export default function NotAngkaEditor() {
           selectedAnnotation={selectedAnnotation}
           onAnnotationValueChange={handleAnnotationValueChange}
           onAnnotationItalicToggle={handleAnnotationItalicToggle}
+          onAnnotationBoldToggle={handleAnnotationBoldToggle}
           onAnnotationDelete={handleAnnotationDelete}
           isCollapsed={uiState.rightPanelCollapsed}
           onToggleCollapse={() => setUiState({ rightPanelCollapsed: !uiState.rightPanelCollapsed })}

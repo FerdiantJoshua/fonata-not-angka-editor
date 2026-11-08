@@ -23,6 +23,11 @@ const FOOTER_Y_OFFSET = 12          // px the footer sits above the canvas botto
 const PART_LABEL_FONT_SCALE = 0.7
 const RUNNING_HEAD_FONT_SCALE = 0.85    // running head title text size relative to score fontSize
 const PAGE_NUMBER_FONT_SCALE = 0.75
+const WATERMARK_FONT_SCALE = 0.6
+const WATERMARK_FILL = "#9ca3af"
+// TODO: set once the app has a public URL — the watermark appends " (<url>)" when non-empty.
+const WATERMARK_URL = ""
+const WATERMARK_TEXT = `Created with Not Angka Editor${WATERMARK_URL ? ` (${WATERMARK_URL})` : ""}`
 
 // ── renderPartLabels ─────────────────────────────────────────────────────────
 
@@ -257,6 +262,21 @@ export function renderFooter(score: Score, plan: LayoutPlan, pageIndex: number):
       </text>,
     )
   }
+
+  // Watermark — left-aligned, separate from the centered footer text and the right-aligned page number.
+  elements.push(
+    <text
+      key={`watermark-p${pageIndex}`}
+      x={plan.marginsPx.left}
+      y={footerY}
+      textAnchor="start" dominantBaseline="auto"
+      fontFamily={SCORE_FONT}
+      fontSize={fs * WATERMARK_FONT_SCALE}
+      fill={WATERMARK_FILL}
+    >
+      {WATERMARK_TEXT}
+    </text>,
+  )
 
   elements.push(
     <text

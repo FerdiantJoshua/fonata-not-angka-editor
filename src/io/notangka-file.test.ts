@@ -192,7 +192,7 @@ describe("parseNotangka — part-hiding fields (v3.1)", () => {
     if (result.kind === "success") {
       expect(result.score.parts[0].hideWhenEmpty).toBe(true)
       expect(result.score.displaySettings.showAllPartsOnFirstSystem).toBe(true)
-      expect(result.score.version).toBe("3.1")
+      expect(result.score.version).toBe("3.2")
     }
   })
 

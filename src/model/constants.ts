@@ -1,6 +1,6 @@
 import type { Duration, PageSize, ScoreDisplaySettings } from "./types"
 
-export const CURRENT_VERSION = "3.1"
+export const CURRENT_VERSION = "3.2"
 
 // Page dimensions at 96dpi.
 export const PAGE_PIXEL_SIZES: Record<PageSize, { width: number; height: number }> = {

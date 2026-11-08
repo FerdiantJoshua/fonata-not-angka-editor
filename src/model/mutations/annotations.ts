@@ -12,6 +12,7 @@ export interface CreateAnnotationOptions {
   type: AnnotationType
   value: string
   italic?: boolean
+  bold?: boolean
 }
 
 export function createAnnotation(score: Score, opts: CreateAnnotationOptions): { score: Score; id: string } {
@@ -25,6 +26,7 @@ export function createAnnotation(score: Score, opts: CreateAnnotationOptions): {
     type: opts.type,
     value: opts.value,
     italic: opts.italic ?? false,
+    bold: opts.bold ?? false,
   }
   return { score: { ...score, annotations: [...score.annotations, annotation] }, id }
 }
@@ -98,7 +100,7 @@ export function upsertDynamic(
 export function updateAnnotation(
   score: Score,
   id: string,
-  patch: { value?: string; italic?: boolean },
+  patch: { value?: string; italic?: boolean; bold?: boolean },
 ): { score: Score } {
   return {
     score: {
@@ -110,6 +112,7 @@ export function updateAnnotation(
               ...a,
               value: patch.value ?? a.value,
               italic: patch.italic ?? a.italic,
+              bold: patch.bold ?? a.bold ?? false,
             },
       ),
     },

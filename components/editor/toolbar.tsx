@@ -168,7 +168,10 @@ export function Toolbar({
           tooltip="Tie to next note"
           shortcut="-"
         >
-          ⌢
+          {/* Inline SVG, not the U+2322 glyph — Firefox's fallback fonts have no glyph for it and render nothing. */}
+          <svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+            <path d="M2 8 Q8 0 14 8" />
+          </svg>
         </ToolbarButton>
       </div>
 

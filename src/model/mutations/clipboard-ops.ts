@@ -105,6 +105,7 @@ export function buildClipboardPayload(
       type: a.type,
       value: a.value,
       italic: a.italic,
+      bold: a.bold ?? false,
       noteId: a.noteId as string,
       endNoteId: a.endNoteId,
       measureOffset: (noteMeasureIndex.get(a.noteId as string) ?? firstMeasureIndex) - firstMeasureIndex,
@@ -205,6 +206,7 @@ export function pasteAtCursor(score: Score, cursor: CursorPosition, payload: Cli
       type: seed.type,
       value: seed.value,
       italic: seed.italic,
+      bold: seed.bold,
     }).score
   }
 

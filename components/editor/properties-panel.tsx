@@ -88,6 +88,7 @@ interface PropertiesPanelProps {
   selectedAnnotation?: Annotation | null
   onAnnotationValueChange?: (value: string) => void
   onAnnotationItalicToggle?: () => void
+  onAnnotationBoldToggle?: () => void
   onAnnotationDelete?: () => void
   isCollapsed: boolean
   onToggleCollapse: () => void
@@ -130,6 +131,7 @@ export function PropertiesPanel({
   selectedAnnotation,
   onAnnotationValueChange,
   onAnnotationItalicToggle,
+  onAnnotationBoldToggle,
   onAnnotationDelete,
   isCollapsed,
   onToggleCollapse,
@@ -200,6 +202,7 @@ export function PropertiesPanel({
             annotation={selectedAnnotation ?? null}
             onValueChange={onAnnotationValueChange}
             onItalicToggle={onAnnotationItalicToggle}
+            onBoldToggle={onAnnotationBoldToggle}
             onDelete={onAnnotationDelete}
           />
         )}
@@ -617,11 +620,13 @@ function AnnotationForm({
   annotation,
   onValueChange,
   onItalicToggle,
+  onBoldToggle,
   onDelete,
 }: {
   annotation: Annotation | null
   onValueChange?: (value: string) => void
   onItalicToggle?: () => void
+  onBoldToggle?: () => void
   onDelete?: () => void
 }) {
   if (!annotation) {
@@ -725,6 +730,20 @@ function AnnotationForm({
             className={cn("toolbar-btn h-6 px-2 text-xs", annotation.italic && "active")}
           >
             {annotation.italic ? "On" : "Off"}
+          </button>
+        </div>
+      )}
+
+      {/* Bold — dynamics and navigation marks are always bold, so no control for them */}
+      {!isDynamic && annotation.type !== "navigation" && (
+        <div className="flex items-center justify-between">
+          <Label htmlFor="ann-bold" className="text-xs text-muted-foreground">Bold</Label>
+          <button
+            id="ann-bold"
+            onClick={() => onBoldToggle?.()}
+            className={cn("toolbar-btn h-6 px-2 text-xs", annotation.bold && "active")}
+          >
+            {annotation.bold ? "On" : "Off"}
           </button>
         </div>
       )}

@@ -29,9 +29,9 @@ const HAIRPIN_STROKE_WIDTH = 1
 
 // ── Cached canvas text measurement ──────────────────────────────────────────────
 const _measureCache = new Map<string, number>()
-function measureText(text: string, size: number, bold: boolean): number {
+function measureText(text: string, size: number, bold: boolean, italic = true): number {
   if (text === "") return 0
-  const key = `${size}:${bold ? "b" : "n"}:${text}`
+  const key = `${size}:${bold ? "b" : "n"}:${italic ? "i" : "u"}:${text}`
   const hit = _measureCache.get(key)
   if (hit !== undefined) return hit
   let w = text.length * size * 0.5  // fallback estimate
@@ -39,7 +39,7 @@ function measureText(text: string, size: number, bold: boolean): number {
     const canvas = document.createElement("canvas")
     const ctx = canvas.getContext("2d")
     if (ctx) {
-      ctx.font = `${bold ? "bold " : ""}italic ${size}px serif`
+      ctx.font = `${bold ? "bold " : ""}${italic ? "italic " : ""}${size}px serif`
       w = ctx.measureText(text).width
     }
   } catch {
@@ -229,10 +229,10 @@ export function renderAnnotations(
     const isRightAligned = isRightAlignedNavigation(a)
     const fontSizeMultiplier = NAVIGATION_SIGN_GLYPHS[a.value]?.fontSizeMultiplier ?? 1
     const annotationFontSize = fontSize * fontSizeMultiplier
-    const bold = a.type === "dynamic" || isNavigation
+    const bold = a.type === "dynamic" || isNavigation || (a.bold ?? false)
     const italic = isNavigation ? false : a.type === "dynamic" ? true : a.italic
     const textAnchor = isRightAligned ? "end" : "start"
-    const w = measureText(text, annotationFontSize, bold)
+    const w = measureText(text, annotationFontSize, bold, italic)
     const boxX = isRightAligned ? anchor.x - w : anchor.x
 
     if (inAnnotationMode && a.id === editorState.selectedAnnotationId) {

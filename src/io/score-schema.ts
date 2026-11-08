@@ -104,6 +104,8 @@ const annotationSchema = z.object({
   type: annotationTypeSchema,
   value: z.string(),
   italic: z.boolean(),
+  // Added in v3.2 — optional, absent = false (kept absent so older files round-trip unchanged).
+  bold: z.boolean().optional(),
 })
 
 // pageSize/showBarNumbers added in v1.1 — .default() here is the defaulting mechanism

@@ -144,6 +144,7 @@ export interface Annotation {
   type: AnnotationType
   value: string
   italic: boolean
+  bold?: boolean          // absent = false; introduced in format v3.2 (dynamic/navigation are always bold regardless)
 }
 
 export interface LyricLine {
@@ -186,6 +187,7 @@ export interface AnnotationSeed {
   type: AnnotationType
   value: string
   italic: boolean
+  bold?: boolean
   noteId: string
   endNoteId: string | null
   measureOffset: number   // relative to the run's first measure, for reference/logging only

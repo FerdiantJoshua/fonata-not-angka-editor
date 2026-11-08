@@ -125,5 +125,5 @@ export function serializeNotangka(score: Score, exportPrefs: ExportPrefs = {}): 
     exportPrefs,
     savedAt: new Date().toISOString(),
   }
-  return JSON.stringify(envelope, null, 2)
+  return JSON.stringify(envelope)  // compact — no whitespace, keeps saved files small
 }

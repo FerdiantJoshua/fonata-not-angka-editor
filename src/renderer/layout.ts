@@ -290,6 +290,7 @@ export const LYRIC_LINE_H = 14            // px — height per lyric text line (
 export const LYRIC_FIRST_BASELINE_GAP = 12 // px — gap from a part's content bottom to verse-0 baseline; also used by the transient draft overlay
 const LYRIC_BAND_BOTTOM_PAD = 4           // px — descender pad below the last verse of a part
 const LYRIC_BOTTOM_PAD = 8                // px — inter-row padding at the bottom of each row
+const LYRIC_SYLLABLE_SIDE_MARGIN = 1      // px — min clearance on each side of a syllable, so neighbours never touch
 
 export const OVERLINE_BOTTOM_GAP = 3   // px gap between note-y to the bottom-most overline
 export const OVERLINE_STROKE_WIDTH = 1
@@ -425,7 +426,7 @@ function buildPrelimMeasures(
           if (!syl?.text) continue
           const info = noteTickMap.get(note.id)
           if (!info) continue
-          const w = getSyllableWidth(syl.text)
+          const w = getSyllableWidth(syl.text) + 2 * LYRIC_SYLLABLE_SIDE_MARGIN
           const existing = lyricWidthAtTick.get(info.tickOffset) ?? 0
           lyricWidthAtTick.set(info.tickOffset, Math.max(existing, w))
         }
