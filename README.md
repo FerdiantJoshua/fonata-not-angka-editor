@@ -1,46 +1,71 @@
-# Getting Started with Create React App
+# Fonata
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+**A keyboard-first web editor for *not angka*, the Indonesian numeral music notation (1–7).**
+Type a score, see exactly what will print, and export it. No account, no install, works offline.
 
-## Available Scripts
+> Status: early development (v0.1). The v1 goal is a print-ready WYSIWYG score editor.
 
-In the project directory, you can run:
+## Why
 
-### `npm start`
+Not angka (solmisasi) is the dominant notation in Indonesian choirs, schools and folk music, yet writing it digitally is still painful: Word macros are slow, LilyPond needs code, and the existing apps are unmaintained or platform-locked. Fonata aims to be a fast, maintained, cross-platform editor where you think in numbers, never in staff positions.
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+## Features
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+- **Keyboard-first entry:** every note-entry action has a shortcut; the mouse is optional.
+- **WYSIWYG canvas:** a custom SVG renderer; what you see is what prints (Export PDF uses the browser's print).
+- **Multi-part scores:** SATB-style parts, polyphony voices within a part, optional hiding of empty parts per row.
+- **Notation coverage:** durations with overlines, dots, rests, octave dots, accidentals, tuplets, ties and slurs, articulations (accent, staccato, fermata).
+- **Structure:** key and time-signature changes, repeats with repetition counts, 1st/2nd-ending voltas, multi-measure rest collapsing, line breaks.
+- **Annotations:** dynamics, hairpins, text, tempo, modulation cues, navigation marks (segno, coda, etc.).
+- **Lyrics:** multiple verses, hyphens and melisma lines.
+- **Editing:** undo/redo, select mode, copy/cut/paste, duplicate measure.
+- **Local-first:** auto-saves to `localStorage`; save/open files on disk (`.fonata`; legacy `.notangka` and `.json` can still be opened).
 
-### `npm test`
+## Getting started
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+Requires Node.js and [pnpm](https://pnpm.io).
 
-### `npm run build`
+```bash
+pnpm install
+pnpm dev        # start the dev server
+pnpm test       # run the unit tests (Vitest)
+pnpm build      # type-check and build for production
+pnpm lint       # run ESLint
+```
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+Open the **Keyboard Shortcuts** dialog inside the app for the full key reference. Sample scores are in [`sample/`](sample).
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+## Tech stack
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+Vite 6, React 19, TypeScript (strict), Tailwind v4, Radix UI / shadcn, Zustand + zundo (state and undo), and a custom pure-SVG score renderer.
 
-### `npm run eject`
+## Project layout
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
+| Path | What lives there |
+|---|---|
+| `src/model/` | Score data model, accessors, and all mutations |
+| `src/io/` | File parsing, serialization, schema validation, format migrations |
+| `src/renderer/` | The multi-pass SVG renderer (layout, notes, beams, barlines, slurs, lyrics, annotations, hit-testing) |
+| `src/components/`, `components/` | Editor UI (canvas, toolbar, panels, dialogs) |
+| `src/store/`, `src/hooks/` | Editor state, keyboard handling, layout hook |
+| `openspec/` | Capability specs and change history |
 
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+## Documentation
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
+- [`fonata-spec-v33.md`](fonata-spec-v33.md): the product spec (source of truth)
+- [`decision-history.md`](decision-history.md): why things are the way they are
+- [`CLAUDE.md`](CLAUDE.md): current-state architecture notes for contributors
 
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
+## Roadmap
 
-## Learn More
+- **v1:** print-ready editor (in progress). MusicXML import/export is planned but not implemented yet.
+- **Later:** audio playback, two-voices-per-row layout, transposition, PWA.
+- **Out of scope for now:** accounts, cloud sync, collaboration, mobile/touch input, MIDI import.
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+## Naming note
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+The project was formerly "Not Angka Editor". Some internal names (repo folder, `package.json`, the `notangka` file-format name, localStorage keys) still use the old name.
+
+## License
+
+No license has been specified yet. All rights reserved until one is added.
