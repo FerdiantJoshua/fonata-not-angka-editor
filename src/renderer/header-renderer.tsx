@@ -27,7 +27,7 @@ const WATERMARK_FONT_SCALE = 0.6
 const WATERMARK_FILL = "#9ca3af"
 // TODO: set once the app has a public URL — the watermark appends " (<url>)" when non-empty.
 const WATERMARK_URL = ""
-const WATERMARK_TEXT = `Created with Not Angka Editor${WATERMARK_URL ? ` (${WATERMARK_URL})` : ""}`
+const WATERMARK_TEXT = `Created with Fonata${WATERMARK_URL ? ` (${WATERMARK_URL})` : ""}`
 
 // ── renderPartLabels ─────────────────────────────────────────────────────────
 

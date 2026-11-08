@@ -1432,7 +1432,7 @@ export const DEMO_SCORE: Score = {
   composerLabel: "ComposerLabel",
   lyricist: "This is lyricist",
   arranger: "This is arranger",
-  footerText: "Not Angka Editor — Demo Score",
+  footerText: "Fonata — Demo Score",
   keySignature: { type: "fourths", value: 1 },
   tonicMode: "do",
   timeSignature: { numerator: 4, denominator: 4 },

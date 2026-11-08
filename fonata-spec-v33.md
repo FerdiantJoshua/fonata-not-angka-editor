@@ -1,8 +1,8 @@
-# Not Angka Editor — Product Specification
+# Fonata — Product Specification
 
-**Version:** 0.32  
+**Version:** 0.33  
 **Status:** Draft — under review  
-**Last updated:** 2026-10-04
+**Last updated:** 2026-11-08
 
 ---
 
@@ -20,6 +20,11 @@
 ---
 
 ## 1. Overview
+
+> **Product name (v33).** The app is called **Fonata**. Every user-facing string uses that name: the browser tab title, the top-bar wordmark, the footer watermark, and the saved-file extension.
+>
+> - "Not angka" in this spec still means the notation system itself, not the product.
+> - Internal identifiers keep their old names for now: the repository/folder name, the `package.json` name, the `.notangka` format name and its envelope discriminator `format: "notangka"`, and the localStorage keys. Renaming those is a separate, deliberate step.
 
 ### 1.1 Problem Statement
 
@@ -230,6 +235,7 @@ When creating a new score, a setup panel collects:
 | Lyricist | Free text, optional — displayed on the left side of the score header, as a counterpart to the right-side arranger credit. |
 | Arranger | Free text, optional (displayed as e.g. `SATB by FERDIANT J. M.`) |
 | Footer text | Free text, optional — displayed at the bottom of the score (e.g. choir name + date). |
+| Watermark | Not editable. Every page's footer also carries a small grey `Created with Fonata` credit, left-aligned at the left margin. A link to the app will be appended as ` (<url>)` once the app has a public URL — until then the text has no link. The credit sits apart from the centered footer text and the right-aligned page number. |
 | Key | Dropdown of 13 major tonic names: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B. Stored internally as `KeySignature` (see §4.3). |
 | Tonal mode | Dropdown: Do (major), La (natural minor). Stored as `TonicMode`. Controls the prefix shown in the score header and key change labels. v1 implements Do and La; others reserved. |
 | Time signature | Dropdown: 2/4, 3/4, 4/4, 6/8, or custom |
@@ -518,7 +524,9 @@ Annotations float above the voice row, anchored to a specific note slot. M5 ship
   - `←` / `→` move to the previous / next slot within the current band (over the same ordered slot sequence used for note/lyric navigation, rests included).
   - `↑` / `↓` move between bands: the full-width **system band** (which sets `partId: null`) and each visible part's **per-part band** (which sets that part's `partId`). The cursor's current band determines the `partId` written on creation — there is no separate "span all parts" toggle.
 - **Dynamic palette:** `pp`, `p`, `mp`, `mf`, `f`, `ff`, `sfz` — clickable toolbar buttons. Selecting a value places (or replaces) a `dynamic` annotation at the cursor slot.
-- **Text annotations:** `cresc.`, `decresc.`, `a tempo`, `rit.`, `unis.`, `div.`, free text — entered in the right panel's `annotation` editor (a text field plus preset buttons) with an italic toggle bound to `Annotation.italic`. This covers `text`, `modulationCue`, and `tempoChange` types.
+- **Text annotations:** `cresc.`, `decresc.`, `a tempo`, `rit.`, `unis.`, `div.`, free text — entered in the right panel's `annotation` editor (a text field plus preset buttons) with an italic toggle bound to `Annotation.italic` and a bold toggle bound to `Annotation.bold`. This covers `text`, `modulationCue`, and `tempoChange` types.
+  - A newly created `text` annotation starts italic (`italic: true`) — `cresc.`, `rit.` and similar markings are conventionally italic. `modulationCue` and `tempoChange` start upright.
+  - Every new annotation starts not bold. Neither toggle is offered for `dynamic` or `navigation`, which force their own styling (see §4.3 Annotation).
 - **Tempo change:** a `tempoChange` annotation stores the bare tempo text in `value` (e.g. `"120"`); the renderer always prepends a `♩=` prefix (rendering `♩=120`). The prefix is presentation-only and is not stored.
 - **Modulation cue:** `[1=7]` style — entered as a free-text `modulationCue` annotation, no structural effect.
 - **Repositioning:** re-anchor to an adjacent slot via the arrow keys. **M7.5** adds mouse drag-to-reposition: dragging an existing annotation glyph (past a 4px movement threshold, otherwise the gesture is a click-select) shows a translucent ghost following the pointer; on drop it snaps horizontally to the slot under the drop x and vertically to the band under the drop y (system ↔ a part's band, changing `partId` accordingly), applied as one undo step. `Escape` or dropping on dead space cancels. Free-pixel `xOffset` positioning remains out of scope for v1 and is deferred to v2.
@@ -603,8 +611,8 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 | Mechanism | Behaviour |
 |---|---|
 | Auto-save (localStorage) | Score saved every 30s and on every significant edit. Survives browser refresh without user action. |
-| Save to file (`Ctrl+S`) | Exports `.notangka` file (JSON) to disk. |
-| Open file (`Ctrl+O`) | Loads `.notangka` or MusicXML (`.xml` / `.mxl`) from disk. |
+| Save to file (`Ctrl+S`) | Exports a `.notangka`-format file (JSON) to disk with the `.fonata` extension (v33). A file that was opened under another name keeps that name as the suggested save name. The JSON is written compact — no indentation or whitespace — to keep files small. |
+| Open file (`Ctrl+O`) | Loads `.fonata`, legacy `.notangka`, `.json`, or MusicXML (`.xml` / `.mxl`) from disk. The extension is only a file-picker filter — the contents decide whether the file loads. |
 | New score (`Ctrl+N`) | Opens setup panel. Prompts to save if unsaved changes. |
 | Recent files | Deferred (§6) — browser security still forces a file picker on re-open, so a recent-files list would be a reminder, not a shortcut. |
 
@@ -647,8 +655,8 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"3.1"` (v32 — adds `Part.hideWhenEmpty` and `ScoreDisplaySettings.showAllPartsOnFirstSystem`; additive, no migration). `"3.0"` (v31) was the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
-- The app defines a single constant `CURRENT_VERSION = "3.1"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
+- Initial version: `"1.0"`. Current version: `"3.2"` (v33 — adds the optional `Annotation.bold`; additive, no migration, and absent means `false`). `"3.1"` (v32) added `Part.hideWhenEmpty` and `ScoreDisplaySettings.showAllPartsOnFirstSystem`; additive, no migration). `"3.0"` (v31) was the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
+- The app defines a single constant `CURRENT_VERSION = "3.2"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
 - **The 1.4 → 2.0 migration (v30)** is the first registered MAJOR-bump step, moving `Measure.barlineEnd` / `.timeSignatureChange` / `.keyChange` / `.collapsed` / `.collapseGroupSize` and `.index` off every part's measures and into `Score.measureProperties` (§4.3). It also folds in the legacy bare-string `keyChange` normalization (previously a separate unconditional pre-pass) since this is the last point the pre-2.0 shape is in hand. Two conflicts a defective build's file could contain are handled without refusing the file: parts disagreeing on one of the five values resolve to `parts[0]`'s value, reported to the user as a soft-failure issue; parts with differing measure counts are padded — never truncated — up to the longest part's count with rest-filled measures.
 - **The 2.x → 3.0 migration (v31)** is matched by MAJOR version, so it applies uniformly to any pre-3.0 file. It coerces the retired `barlineEnd` values `"repeatOpen"`/`"repeatClose"` to `"normal"`, reporting one soft-failure issue per affected measure — neither the author's intent nor the rendered position is recoverable, since the value was never settable from the UI, so coercing rather than guessing a translation is the honest move (see decision-history.md). No repeat mark is ever inferred from the coerced value. Missing `Score.voltas` defaults to `[]`.
 
@@ -996,6 +1004,7 @@ interface Annotation {
   value: string;                     // e.g. "mf", "cresc.", "[1=7]", "a tempo", "120" (tempoChange, rendered "♩=120");
                                       // "cresc"/"dim" for hairpin (discriminator, not display text); template id or free text for navigation
   italic: boolean;                   // forced true for "dynamic", forced false for "navigation", regardless of stored value
+  bold?: boolean;                    // v3.2 — optional, absent = false; "dynamic" and "navigation" always render bold regardless of stored value
 }
 ```
 
@@ -1213,7 +1222,7 @@ The part's note baseline is then `partTops[partId] + maxAbove[partId]`, and the 
 A `TickSlot` is created for each unique `tickOffset` across all parts in the measure (including `type: "dot"` notes). All notes with the same `tickOffset` share the same x position. Slot width = `max(slotMinWidth, lyric_syllable_width)` across all notes at that tick from all parts, where:
 - `slotMinWidth(note)` for `type: "note"` or `"rest"` = `BASE_NOTE_WIDTH + accidental_extra` (sharp/flat add 0; natural adds `fontSize × 0.5` to accommodate the right-side glyph).
 - `slotMinWidth(note)` for `type: "dot"` = `BASE_NOTE_WIDTH` (same as a regular note, giving dot notes equal visual rhythm).
-- `lyric_syllable_width` is the widest syllable anchored to any note at this tickOffset across all lyric lines and all parts. Dot notes can carry syllables (`-`, `_`, or any text — see §3.10), so the dot's slot widens accordingly.
+- `lyric_syllable_width` is the widest syllable anchored to any note at this tickOffset across all lyric lines and all parts, plus a minimum side margin of 1px on each side (`LYRIC_SYLLABLE_SIDE_MARGIN`, v33). The margin keeps adjacent syllables from touching when the syllable, not the note, decides the slot width. Dot notes can carry syllables (`-`, `_`, or any text — see §3.10), so the dot's slot widens accordingly.
 
 Lyric syllable widths are pre-computed (cached by string) before the slot loop.
 
@@ -1356,7 +1365,7 @@ The layout engine reserves lyric space **per part** — each part's verse lines 
 
 **Pass 10 — Annotation renderer (M5)**
 
-`renderAnnotations(plan, score, editorState)` draws every `Annotation` whose `type` is `dynamic`, `text`, `modulationCue`, or `tempoChange`. Each annotation is anchored horizontally at the x of its anchor note (resolved via `measureIndex` + `noteId`; `noteId: null` anchors at the measure's first slot) and vertically within its band — `partId: null` annotations render in the full-width system band at the row top, `partId`-bearing annotations in that part's per-part band. Band y-coordinates are read from `RowLayout` (`systemAnnotationTop`, `partAnnotationTops`), not re-derived. Dynamics render bold-italic serif; `text`/`modulationCue` render italic per `Annotation.italic`; `tempoChange` is prefixed with `♩=`. While in `annotation` mode, the pass also draws the selection highlight for `selectedAnnotationId` and the transient annotation cursor (a full-width guide labeled `ALL` for the system band; a localized caret labeled with the part name for a part band). The cursor reserves no layout space.
+`renderAnnotations(plan, score, editorState)` draws every `Annotation` whose `type` is `dynamic`, `text`, `modulationCue`, or `tempoChange`. Each annotation is anchored horizontally at the x of its anchor note (resolved via `measureIndex` + `noteId`; `noteId: null` anchors at the measure's first slot) and vertically within its band — `partId: null` annotations render in the full-width system band at the row top, `partId`-bearing annotations in that part's per-part band. Band y-coordinates are read from `RowLayout` (`systemAnnotationTop`, `partAnnotationTops`), not re-derived. Dynamics render bold-italic serif; `text`/`modulationCue`/`tempoChange` render italic per `Annotation.italic` and bold per `Annotation.bold`; `tempoChange` is prefixed with `♩=`. While in `annotation` mode, the pass also draws the selection highlight for `selectedAnnotationId` and the transient annotation cursor (a full-width guide labeled `ALL` for the system band; a localized caret labeled with the part name for a part band). The cursor reserves no layout space.
 
 Key-change labels remain a **separate** pass driven by `Score.measureProperties[i].keyChange` (v30); the annotation renderer never handles key changes.
 
@@ -1528,4 +1537,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.32 —*
+*— End of Specification v0.33 —*

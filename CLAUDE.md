@@ -1,6 +1,6 @@
-# Not Angka Editor — Claude Context
+# Fonata — Claude Context
 
-Keyboard-first web editor for **not angka** (Indonesian numeral music notation, 1–7). v1 goal: print-ready WYSIWYG score editor. Audio playback is v2.
+**Fonata** (formerly Not Angka Editor) is a keyboard-first web editor for **not angka** (Indonesian numeral music notation, 1–7). User-facing text says "Fonata". Internal names (repo/folder, `package.json`, the `notangka` format name and envelope `format` value, localStorage keys) still say not-angka — don't rename them without asking. v1 goal: print-ready WYSIWYG score editor. Audio playback is v2.
 
 **Full history of why things are the way they are → [decision-history.md](decision-history.md).** This file is current-state only.
 
@@ -100,7 +100,7 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `not-angka-editor-spec-v32.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `fonata-spec-v33.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 
@@ -121,6 +121,8 @@ Other docs: `not-angka-editor-spec-v32.md` (source of truth), `decision-history.
 - `Measure = { notes: Note[] }` — nothing else. `barlineEnd`, `timeSignatureChange`, `keyChange`, `collapsed`, `collapseGroupSize`, `repeatStart`, `repeatEnd`, `repetitionCount` live once per measure index in `Score.measureProperties: MeasureProperty[]`, not per part — `measureProperties.length` is the authoritative measure count. There is no `Measure.index`; a measure's index is its position in `Part.measures`.
 - `BarlineType = "normal" | "double" | "final" | "heavy" | "double-heavy"` — no `repeatOpen`/`repeatClose` (v31). A repeat mark is `repeatStart`/`repeatEnd` (booleans, not a barline value): `repeatStart` opens at that measure's **left** edge, `repeatEnd` closes at its **right** edge. `repeatEnd` supersedes `barlineEnd` at render time without discarding the stored value.
 - `Part.hideWhenEmpty: boolean` — plain boolean (absent = false). A flagged part is omitted from any row where it is empty (rests/rest-dots only, no annotation/slur/span in or through the row). Layout is per row: `RowLayout.partOrder` is that row's part set; `LayoutPlan.partOrder` is all visible parts. Hiding is vertical only (widths/row packing use every visible part). `ScoreDisplaySettings.showAllPartsOnFirstSystem` exempts row 0.
+- `Annotation.bold?: boolean` — optional, absent = false (format v3.2). The schema keeps it absent rather than defaulting, so older files round-trip unchanged. `dynamic`/`navigation` always render bold regardless.
+- Saved files use the `.fonata` extension; Open also accepts legacy `.notangka` and `.json`. The file contents are still the `notangka` envelope.
 - `Score.voltas: Volta[]` — 1st/2nd-ending brackets as score-level spans (`{ id, startIndex, endIndex, text }`), same pattern as `slurs`/`annotations`, never per-measure flags. Ranges never overlap.
 
 ## Out of Scope for v1
@@ -150,7 +152,7 @@ Audio playback, Mode B (2 voices/row), cloud sync, mobile/touch, MIDI import. Se
 
 ## Spec Refinement Phase Workflow
 
-Triggered when the user is iterating on specs (usually under `openspec/` or the active `not-angka-editor-spec-v*.md`). Applies to every change in that turn:
+Triggered when the user is iterating on specs (usually under `openspec/` or the active `fonata-spec-v*.md`). Applies to every change in that turn:
 
 1. **Edit existing spec files by default.** Only create new OpenSpec change folders for a genuinely distinct new capability, or when a modification is too large to fit the original change (say so explicitly). Skills like `openspec-propose` are allowed to scaffold new structure — they already encode this decision.
 2. **Bump the product spec version every refinement turn**, even for small changes — it's the audit trail. `git mv` the file to `vN+1`, bump the `Version:` header, update `Last updated:`, refresh the closing footer, and fix references in `openspec/config.yaml` and this file.

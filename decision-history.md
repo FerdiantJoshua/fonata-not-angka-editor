@@ -6,6 +6,24 @@ Organized newest-first by change/milestone.
 
 ---
 
+## Fonata rename + small polish (2026-11-08)
+
+Product renamed to **Fonata**, plus five small adjustments. Spec v32→v33, file format 3.1→3.2.
+
+- **Rename covers user-facing text only.** Tab title, top-bar wordmark, watermark, demo footer text, save extension.
+  - Kept on purpose: the repo/folder name, `package.json` name, the `notangka` format name and envelope `format` value, and the localStorage keys. The user renames the repo/folder themselves later.
+  - The envelope discriminator stays `"notangka"`, so every existing file still opens with no migration.
+- **Save extension is `.fonata`; Open still accepts `.notangka`.** Old files keep working, and a file opened as `.notangka` keeps that name when re-saved.
+- **`Annotation.bold` is optional** (`bold?: boolean`), not required like `italic`.
+  - Absent = `false`. The schema leaves it absent rather than defaulting, so older files round-trip byte-for-byte equal (the round-trip tests compare deep equality).
+  - A required field would have forced `bold: false` into every annotation literal and fixture for no behavioural gain.
+- **Text annotations default italic** — only the `text` type. `modulationCue` and `tempoChange` stay upright by default.
+- **Saved files are compact JSON.** Smaller files; the user never hand-edits them.
+- **Lyric syllables get a 1px side margin** in slot width, so long adjacent syllables never touch.
+- **Tie toolbar icon is an inline SVG arc.** The old `⌢` (U+2322) glyph rendered as nothing in Firefox (no fallback font had it).
+
+---
+
 ## hide-empty-part-per-row (2026-10-04)
 
 A part with `hideWhenEmpty` disappears from any row where it is empty. Sibling of "Hide empty verses per row". Spec v31→v32, file format 3.0→3.1. Exploration: `openspec/explore/2026-10-04-hide-empty-part-per-row.md`.

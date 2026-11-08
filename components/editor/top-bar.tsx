@@ -70,7 +70,7 @@ export function TopBar({
           <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary">
             <Music className="h-4 w-4 text-primary-foreground" />
           </div>
-          <span className="text-sm font-semibold tracking-tight">Not Angka</span>
+          <span className="text-sm font-semibold tracking-tight">Fonata</span>
         </div>
 
         <div className="mx-2 h-5 w-px bg-border" />

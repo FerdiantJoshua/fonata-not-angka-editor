@@ -71,7 +71,8 @@ export default function NotAngkaEditor() {
   const suggestedFilename = () => {
     if (uiState.currentFilename) return uiState.currentFilename
     const base = (score.title || "Untitled Score").trim() || "Untitled Score"
-    return base.toLowerCase().endsWith(".notangka") ? base : `${base}.notangka`
+    // New saves use .fonata; files opened as legacy .notangka keep their name via currentFilename.
+    return base.toLowerCase().endsWith(".fonata") ? base : `${base}.fonata`
   }
 
   const handleSaveFile = () => {
@@ -1123,7 +1124,7 @@ export default function NotAngkaEditor() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".notangka,.json"
+        accept=".fonata,.notangka,.json"
         className="hidden"
         onChange={handleFileInputChange}
       />
