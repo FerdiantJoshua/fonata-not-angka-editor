@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fonata · Coming Soon</title>
+<meta name="description" content="Fonata is a keyboard-first editor for not angka scores. Type it in, print exactly what you see. Coming soon.">
+<meta property="og:title" content="Fonata · A not angka editor">
+<meta property="og:description" content="Type not angka scores with your keyboard. Print exactly what you see. Coming soon.">
+<meta property="og:url" content="https://fonata.app/">
+<meta property="og:image" content="https://fonata.app/score.png">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#f1f7f3">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231E8A5E'/%3E%3Ctext x='16' y='23' font-family='Segoe UI,Arial,sans-serif' font-size='20' font-weight='700' fill='white' text-anchor='middle'%3EF%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f1f7f3;
+    --ink: #1c1d21;
+    --muted: #56645c;
+    --line: #d6e6dc;
+    --accent: #1E8A5E;
+    --accent-soft: #d9efe2;
+    --shadow: 0 1px 2px rgba(0,0,0,0.06), 0 12px 40px rgba(0,0,0,0.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1a15;
+      --ink: #eceae6;
+      --muted: #93a399;
+      --line: #22332a;
+      --accent: #3DBF86;
+      --accent-soft: #183326;
+      --shadow: 0 12px 40px rgba(0,0,0,0.5);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    line-height: 1.5;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    align-content: center;
+    gap: 64px;
+    max-width: 1080px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 64px 24px;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 20px;
+  }
+  .wordmark {
+    font-size: clamp(3.5rem, 9vw, 5.5rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    margin: 0;
+  }
+  .wordmark .f { color: var(--accent); }
+  .subtitle {
+    font-size: clamp(1.2rem, 2.6vw, 1.5rem);
+    font-weight: 600;
+    margin: 16px 0 0;
+  }
+  .pitch {
+    font-size: 1.05rem;
+    color: var(--muted);
+    max-width: 28rem;
+    margin: 12px 0 0;
+  }
+  .tagline {
+    margin: 32px 0 0;
+    padding-left: 12px;
+    border-left: 3px solid var(--accent);
+    font-style: italic;
+    color: var(--muted);
+  }
+  .tagline b { color: var(--ink); font-style: normal; }
+  figure { margin: 0; justify-self: center; }
+  .sheet {
+    display: block;
+    width: 100%;
+    max-width: 440px;
+    height: auto;
+    border-radius: 3px;
+    background: #fff;
+    box-shadow: var(--shadow);
+    transform: rotate(1.5deg);
+  }
+  figcaption {
+    margin-top: 18px;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .showcase {
+    max-width: 1200px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 32px 24px 96px;
+    text-align: center;
+  }
+  .showcase h2 {
+    font-size: clamp(1.5rem, 3vw, 2rem);
+    letter-spacing: -0.01em;
+    margin: 0;
+  }
+  .showcase p {
+    color: var(--muted);
+    margin: 8px auto 36px;
+    max-width: 34rem;
+  }
+  .window {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+  }
+  footer {
+    padding: 20px 16px;
+    border-top: 1px solid var(--line);
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  @media (max-width: 760px) {
+    main {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 48px;
+      padding: 48px 16px;
+      text-align: center;
+    }
+    .pitch { margin-left: auto; margin-right: auto; }
+    .tagline { border-left: none; padding-left: 0; }
+    .sheet { transform: none; }
+    .showcase { padding: 16px 16px 64px; }
+    .window { border-radius: 6px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <span class="badge">Coming soon</span>
+    <h1 class="wordmark"><span class="f">F</span>onata</h1>
+    <p class="subtitle">A not angka editor for choirs</p>
+    <p class="pitch">Type your score with the keyboard. What you see on screen is exactly what comes out of the printer.</p>
+    <p class="tagline">Sonata for instruments, <b>Fonata for voices.</b></p>
+  </section>
+  <figure>
+    <img class="sheet" src="score.webp" width="1588" height="2246" alt="A printed SATB score of Great Is Thy Faithfulness in not angka, made with Fonata">
+    <figcaption>Great Is Thy Faithfulness, SATB, made with Fonata</figcaption>
+  </figure>
+</main>
+<section class="showcase">
+  <h2>A look inside the editor</h2>
+  <p>Just like MuseScore, but for not angka.</p>
+  <a href="editor.webp"><img class="window" src="editor.webp" width="2880" height="1800" loading="lazy" alt="The Fonata editor with an SATB score open, a note selected, and the note properties panel showing its duration"></a>
+</section>
+<footer>© 2026 Fonata · fonata.app</footer>
+</body>
+</html>
