@@ -8,10 +8,10 @@ import type { EditorState } from "@/src/store/useEditorStore"
 
 // ── Tunable visual constants ───────────────────────────────────────────────────
 const ANNOTATION_TEXT_FILL = "#1a1a1a"
-const SELECTION_FILL = "rgba(59, 130, 246, 0.18)"   // selected-annotation highlight
+const SELECTION_FILL = "rgba(30, 138, 94, 0.18)"   // selected-annotation highlight
 const SELECTION_PAD = 2                              // px padding around selected text
-const CURSOR_COLOR = "rgba(59, 130, 246, 0.85)"
-const CURSOR_GUIDE_FILL = "rgba(59, 130, 246, 0.10)" // subtle full-width system-band tint
+const CURSOR_COLOR = "rgba(30, 138, 94, 0.85)"
+const CURSOR_GUIDE_FILL = "rgba(30, 138, 94, 0.10)" // subtle full-width system-band tint
 const CURSOR_CARET_W = 1.5                           // px width of the part-band caret
 const CURSOR_LABEL_SCALE = 0.62                      // cursor label size relative to fontSize
 
@@ -24,7 +24,7 @@ const RENDERABLE_POINT = new Set(["dynamic", "text", "modulationCue", "tempoChan
 const HAIRPIN_LEAN_RATIO = 0.125   // fraction of fontSize approximating half a numeral glyph's width
 const HAIRPIN_MOUTH_HALF_HEIGHT = 4  // px — half the wedge's fully-open mouth height
 const HAIRPIN_STROKE_COLOR = "#1a1a1a"
-const HAIRPIN_SELECTED_COLOR = "rgba(59, 130, 246, 0.9)"
+const HAIRPIN_SELECTED_COLOR = "rgba(30, 138, 94, 0.9)"
 const HAIRPIN_STROKE_WIDTH = 1
 
 // ── Cached canvas text measurement ──────────────────────────────────────────────

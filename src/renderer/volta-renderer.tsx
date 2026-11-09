@@ -11,7 +11,7 @@ import type { EditorState } from "@/src/store/useEditorStore"
 // "Every volta bracket closes with an end hook" / "SHALL NOT vary the end hook").
 
 const VOLTA_STROKE_COLOR = "#1a1a1a"
-const VOLTA_SELECTED_COLOR = "rgba(59, 130, 246, 0.9)"
+const VOLTA_SELECTED_COLOR = "rgba(30, 138, 94, 0.9)"
 const VOLTA_STROKE_WIDTH = 1
 const VOLTA_HIT_CORRIDOR_WIDTH = 6 // px — matches the slur-arc treatment
 const VOLTA_HOOK_HEIGHT = 6 // px the end hooks drop below the bracket line

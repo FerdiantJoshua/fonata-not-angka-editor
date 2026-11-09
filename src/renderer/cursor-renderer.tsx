@@ -3,10 +3,10 @@ import type { LayoutPlan } from "./layout"
 import { flattenRows } from "./layout"
 import type { EditorState } from "@/src/store/useEditorStore"
 
-const CURSOR_INPUT_FILL    = "rgba(59, 130, 246, 0.25)"   // blue tint, input mode
-const CURSOR_INPUT_STROKE  = "rgba(59, 130, 246, 0.7)"
-const CURSOR_SELECT_STROKE = "rgba(59, 130, 246, 0.9)"
-const SELECTION_FILL       = "rgba(59, 130, 246, 0.12)"   // lighter tint for selection range
+const CURSOR_INPUT_FILL    = "rgba(30, 138, 94, 0.25)"   // emerald tint (#1E8A5E), input mode
+const CURSOR_INPUT_STROKE  = "rgba(30, 138, 94, 0.7)"
+const CURSOR_SELECT_STROKE = "rgba(30, 138, 94, 0.9)"
+const SELECTION_FILL       = "rgba(30, 138, 94, 0.12)"   // lighter tint for selection range
 const CURSOR_RADIUS = 2
 const CURSOR_DESCENDER = 6  // px below baseline to extend the cursor rect
 const ACTIVE_PART_BAR_WIDTH = 3  // px — active-part row highlight

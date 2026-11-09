@@ -14,7 +14,7 @@ import { DATA_HIT_ATTR, slurHitValue } from "./hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
 
 const SLUR_STROKE_COLOR = "#1a1a1a"
-const SLUR_SELECTED_COLOR = "rgba(59, 130, 246, 0.9)"
+const SLUR_SELECTED_COLOR = "rgba(30, 138, 94, 0.9)"
 const SLUR_STROKE_WIDTH = 0.75
 const SLUR_HIT_CORRIDOR_WIDTH = 6  // px — invisible widened stroke for a forgiving click target
 const ARC_HEIGHT_MIN = 6    // px minimum arc height

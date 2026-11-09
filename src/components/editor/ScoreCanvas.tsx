@@ -362,7 +362,7 @@ export function ScoreCanvas({
                   y={dragState.curY}
                   fontSize={score.displaySettings.fontSize * 0.85}
                   fontStyle="italic"
-                  fill="rgba(59, 130, 246, 0.9)"
+                  fill="rgba(30, 138, 94, 0.9)"
                 >
                   {dragState.text}
                 </text>
