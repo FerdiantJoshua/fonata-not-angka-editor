@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { makeTestScore } from "../test-helpers"
-import { buildClipboardPayload, pasteAtCursor } from "./clipboard-ops"
+import { buildClipboardPayload, pasteAtCursor, deleteSelection, deleteAtCursor, cutSelection } from "./clipboard-ops"
 import type { Score, Part, Note, Annotation } from "../types"
 
 function makeNote(id: string, degree: 1 | 2 | 3 | 4 | 5 | 6 | 7): Note {
@@ -81,5 +81,45 @@ describe("clipboard span-annotation handling", () => {
     const pastedSlur = result.score.slurs.find((s) => s.id !== "sl1")
     expect(pastedSlur).toBeDefined()
     expect(pastedSlur!.direction).toBe("below")
+  })
+})
+
+describe("deleteSelection / deleteAtCursor", () => {
+  function scoreWithAttachments(): Score {
+    const base = makeScore()
+    return {
+      ...base,
+      slurs: [{ id: "sl1", partId: "p1", startNoteId: "n1", endNoteId: "n2", direction: "above" }],
+      annotations: [annotationAt({ noteId: "n1" })],
+      parts: base.parts.map((p) => ({
+        ...p,
+        lyricLines: [{ verseNumber: 1, syllables: { n1: { text: "la", connector: "none" as const }, n3: { text: "do", connector: "none" as const } } }],
+      })),
+    }
+  }
+
+  it("turns a two-measure range into rests with fresh ids and cursors the first", () => {
+    const score = makeScore()
+    const result = deleteSelection(score, "p1", ["n2", "n3", "n4", "n5"])
+    const notes = result.score.parts[0].measures.flatMap((m) => m.notes)
+    expect(notes.map((n) => n.type)).toEqual(["note", "note", "rest", "rest", "rest", "rest", "note", "note"])
+    expect(notes.slice(2, 6).every((n) => !["n2", "n3", "n4", "n5"].includes(n.id))).toBe(true)
+    expect(result.newCursor).toEqual({ partId: "p1", measureIndex: 0, noteIndex: 2 })
+  })
+
+  it("removes the deleted note's lyric, slur and anchored annotation, keeping others", () => {
+    const result = deleteAtCursor(scoreWithAttachments(), { partId: "p1", measureIndex: 0, noteIndex: 1 })
+    expect(result.score.slurs).toHaveLength(0)
+    expect(result.score.annotations).toHaveLength(0)
+    const syllables = result.score.parts[0].lyricLines[0].syllables
+    expect(syllables["n1"]).toBeUndefined()
+    expect(syllables["n3"]?.text).toBe("do")
+    expect(result.newCursor).toEqual({ partId: "p1", measureIndex: 0, noteIndex: 1 })
+    expect(result.score.parts[0].measures[0].notes[1].type).toBe("rest")
+  })
+
+  it("cut still leaves the cursor on the last converted note", () => {
+    const result = cutSelection(makeScore(), "p1", ["n2", "n3", "n4"])
+    expect(result.newCursor).toEqual({ partId: "p1", measureIndex: 1, noteIndex: 0 })
   })
 })

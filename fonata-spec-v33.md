@@ -2,7 +2,7 @@
 
 **Version:** 0.33  
 **Status:** Draft — under review  
-**Last updated:** 2026-11-08
+**Last updated:** 2026-11-12
 
 ---
 
@@ -189,7 +189,7 @@ Each part's verses render in a **per-part lyric band** directly beneath that par
 
 - Each row has its own part set.
 - Bands, labels and barlines follow that row's shown parts.
-- The first-part anchors follow them too: bar-number box, system annotation band, volta band, key/meter labels.
+- The first-part anchors follow them too: bar-number box, system annotation band, volta band, key/meter labels (the bar-number box shares height with the band stack, §3.12).
 - If every visible part would hide, the row keeps the first visible part.
 - `displaySettings.showAllPartsOnFirstSystem` makes row 0 show every visible part.
 - Hiding is vertical only: measure widths and row packing still use all visible parts.
@@ -415,15 +415,18 @@ To **remove** a slur: select any note within it and press `Ctrl+Shift+S` again (
 | `Ctrl+Shift+Z` / `Ctrl+Y` | Redo |
 | `Ctrl+C` / `V` / `X` | Copy / paste / cut selected notes — **M7** |
 | `Shift+←` / `→` | Extend selection left/right |
+| `Delete` / `Backspace` | Replace the selected range (or the single note at the cursor) with rests — see "Delete" below |
 | `Ctrl+A` | Select all notes in current voice — **M7** |
 | `Ctrl+D` | Duplicate current measure — **M7** |
+| `B` | Open the measure properties panel for the cursor's measure (select / input mode; plain `B`, Caps Lock included, not `Shift+B`) — the keyboard twin of a barline click. Cursor movement or `Escape` closes it; `B` again re-targets |
 | `Ctrl+Enter` | Insert new measure after cursor |
 | `Ctrl+Backspace` | Delete current measure (confirmation if not empty) |
 | `Ctrl+Shift+Enter` | Force line break before current measure — **M7** |
 | `Ctrl+Shift+M` | Collapse the selected rest-only measure column(s) to a multi-rest block, or expand a block under the cursor — **M7** |
 | `Ctrl+Alt+L` | Enter lyrics input mode for current note — **M4** (`Ctrl+L` is browser-reserved) |
-| `Escape` | Exit note input mode → selection mode |
-| `Enter` / `I` | Enter note input mode from selection mode |
+| `Escape` | Steps back one level: a range selection → the single cursor slot; a single selection → no cursor (clears every selection and the right panel, committing any lyric draft); no cursor → select mode. Works the same in every mode |
+| `Ctrl+Alt+S` | Enter select mode (`Ctrl+Alt+K` = annotation, `Ctrl+Alt+L` = lyrics, `Ctrl+Alt+I` = input) |
+| `Enter` / `Ctrl+Alt+I` | Enter note input mode (`Ctrl+Alt+I` works from any mode; plain `I` no longer does anything) |
 | `Space` | Play / pause — v2; in v1 the key is consumed (prevents page scroll) but does nothing |
 | `?` | Show keyboard shortcut reference overlay |
 
@@ -434,8 +437,16 @@ The clipboard holds a self-contained payload — not bare pitches — so a copie
 - **What gets copied:** the note run under the current selection (or the single note at the cursor when no range selection exists), together with every slur fully inside the run, every annotation anchored to a note inside the run, and every lyric syllable attached to a note inside the run (tagged by verse). Slurs that only partially overlap the run, or annotations/syllables outside it, are left out.
 - **Auto-expansion:** before building the payload, `Ctrl+C`/`Ctrl+X` widen the effective range outward so it never splits a tuplet group and never separates a `type:"dot"` note from its head note. The on-screen selection updates to show the expanded range that was actually copied.
 - **Paste (`Ctrl+V`) overwrites forward from the cursor**, using the same greedy tick-consuming rules as ordinary note entry (§3.4.1): existing notes/rests at the target are replaced or split, measure boundaries are crossed, and new measures are auto-appended at the end of the score if the payload runs past it. Pasted durations are written exactly as copied — no re-quantization. Every pasted note gets a fresh ID, and the copied slurs/annotations/syllables are re-attached to those fresh IDs. Before attaching them, any target-side slur, annotation, or syllable that referenced a note the paste is about to overwrite is removed first. A tuplet group in the payload is placed as one atomic unit; if it cannot legally fit at the target, the paste is rejected outright (toast + console log) rather than mangling the tuplet, and the score is left unchanged.
+- **One clipboard, two kinds of content:** the internal clipboard holds either a note run (above) or a lyric run (§3.10); the latest copy of either kind replaces the earlier one. `Ctrl+V` dispatches on what is held: a note run pastes as described here; a lyric run pastes onto the active verse's syllables from the cursor and leaves notes untouched — from select/input mode as well as lyrics mode, so no mode switch is needed. Pasting a note run in lyrics mode does nothing.
 - **Cut (`Ctrl+X`)** copies exactly as above, then replaces the (expanded) selection with rests, same as `Delete`. Copy and delete happen as one undo step.
 - **Clipboard storage:** the internal clipboard is the source of truth and lives outside the undoable score state, so copy/cut/paste never create their own undo entries beyond the score mutation paste/cut itself performs. It is best-effort mirrored to the system clipboard as JSON so a paste can survive a page reload or reach another browser tab; mirror failures (permission denied, foreign clipboard content) never block the internal clipboard from working and are surfaced via a toast plus a console log.
+
+#### Delete
+
+- **Range delete:** in select or input mode, `Delete` / `Backspace` with a range selection turns every selected note into a same-duration rest in **one** undo step. The range is widened first exactly as for copy/cut: a partial tuplet expands to the whole group and a dot stays with its head note. The selection is then cleared and the cursor lands on the first new rest.
+- **Single delete:** with no range selection, the note under the cursor becomes a rest, as before.
+- **Attachment cleanup:** deleting also removes every lyric syllable (all verses), slur and annotation anchored to a deleted note. Previously a single delete left these orphaned. Delete shares one clear-to-rests step with cut, so the two never disagree.
+- A selected slur still takes priority: `Delete` removes the slur and leaves the notes alone.
 
 #### Select all, duplicate measure (M7)
 
@@ -476,6 +487,12 @@ A row of **clickable square buttons** for each duration. The active duration is 
 
 `>` (accent), `·` (staccato), `𝄐` (fermata). Available in the toolbar, collapsed into an overflow section if space is tight. Acts on the cursor note directly, in both modes.
 
+#### Mode buttons
+
+Four buttons at the right end of the toolbar — **Select**, **Input**, **Annotation**, **Lyrics** — replace the former read-only mode indicator. The active mode's button is pressed (`aria-pressed`) and each keeps its mode colour dot. Each button does exactly what its keyboard entry does, through the one shared `enterMode` helper: Select = `Ctrl+Alt+S`, Input = `Ctrl+Alt+I`, Annotation = `Ctrl+Alt+K`, Lyrics = `Ctrl+Alt+L` (lazily creating verse 1 on an empty part). Leaving lyrics mode, by any route, commits the typed draft first, so a draft is never lost to a click. Clicks do not steal focus from the score, so the arrow keys keep acting on the score cursor afterwards. A pure mode switch makes no undo entry.
+
+**Mode changes are explicit.** Mode changes only through these buttons or the keyboard entries (`Ctrl+Alt+S` / `Ctrl+Alt+I` / `Ctrl+Alt+K` / `Ctrl+Alt+L`). A click on the void always clears the selection and cursor but never changes mode; `Escape` changes mode only as its last step (no cursor left → select mode). Clicks otherwise follow the target: clicking an **annotation** enters annotation mode; **double-clicking** a lyric slot selects that syllable and enters lyrics mode (committing any draft first; a single click does nothing); clicking a **note** keeps the current mode — select stays select, input stays input, and annotation / lyrics mode are kept too, so the user can jump around without falling back to select mode. Double-click no longer enters input mode.
+
 #### Slur button
 
 Arc icon (`⌢`). Applies a slur to the current selection.
@@ -488,14 +505,24 @@ Lyrics input is a dedicated **lyrics mode** (`editorState.mode === "lyrics"`), e
 |---|---|
 | `Ctrl+Alt+L` | Enter lyrics mode at the current note (lazily creates verse 1 if the part has none) |
 | printable | Append character to the active syllable draft |
-| `Backspace` | Delete the last character of the draft (end-caret editing only) |
+| `Backspace` | Delete the last character of the draft (end-caret editing only); with a lyric range selected, clears the range instead |
+| `Shift+←` / `→` | Commit draft, then extend a lyric range selection over slots (reuses the note `selection`/`selectionAnchor`) |
+| `Delete` / `Backspace` (range selected) | Clear the active verse's syllables over the range, including connector-only markers; notes untouched; one undo step |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste the active verse's syllables over the range (or the cursor slot) — see "Lyric clipboard" |
 | `Space` | Commit draft (`connector: "none"`), advance to the next slot |
 | `-` | Commit draft (`connector: "hyphen"`), advance |
 | `_` | Commit draft (`connector: "extend"`, melisma), advance |
 | `←` / `→` | Commit draft, move to previous / next slot |
 | `↑` / `↓` | Commit draft, switch active verse on the same part |
 | `Tab` / `Shift+Tab` | Commit draft, move to the next / previous part's lyrics |
-| `Enter` / `Escape` | Commit draft, exit to select mode |
+| `Enter` | Commit draft, exit to select mode |
+| `Escape` | Staged as in §3.8: range → single slot → no cursor (draft committed) → select mode |
+
+**Lyric range selection:** `Shift+←/→` commits the draft and extends a range of slots, exactly as in select mode (same `selection` / `selectionAnchor` fields). Plain `←/→`, `↑/↓`, `Tab`, `Enter` and `Escape` collapse the selection. The range is highlighted under the active verse of those slots by a screen-only overlay (never printed, no layout space). `Delete` / `Backspace` with a range clears the active verse's syllables there — including empty hyphen/extend markers — in one undo step and leaves the notes alone. With no range, `Backspace` trims the draft as before.
+
+**Lyric clipboard:** a lyric run shares the single internal clipboard with note runs (§3.8) — copying lyrics replaces a copied note run, and vice versa; lyric runs are not mirrored to the system clipboard. In lyrics mode `Ctrl+C` copies the active verse's syllables over the selected slots (or the cursor slot), `Ctrl+X` copies then clears them (one undo step), and `Ctrl+V` pastes starting at the cursor slot. Each key commits the draft first. Paste maps **1:1 per slot** (rests and dots included) over the same slot sequence the lyric cursor walks: empty hyphen/extend markers are copied, and a slot the source left empty **clears** its target. Paste may target another part or verse, writes only the slots that fit before the part end, leaves notes untouched, and is one undo step. `Ctrl+V` also pastes a lyric run from select/input mode (onto the active verse, creating verse 1 if the part has none). Text paste from the OS clipboard is not supported.
+
+**Lyric size:** lyric text renders at `ScoreDisplaySettings.lyricFontSize` px when set; `null` (the default) follows the score font as `fontSize × 0.82`. Verse line height and the gap above the first verse scale with the lyric size but never drop below their fixed defaults (14px / 12px), and syllable slot widths are measured at the same size. Score settings has a "Follow score font" toggle plus a px slider.
 
 **Advance over every slot:** `Space` (and the connector commits) advance to the **next slot including rests** — the lyric cursor stops on notes, dots, and rests alike. Rests left untyped simply carry no syllable. At the end of the part the cursor clamps (no wrap, no auto-append). Lyrics-mode keys are handled before note-entry keys, so `-`, `.`, and digits never trigger tie/dot/pitch while in lyrics mode.
 
@@ -519,7 +546,7 @@ Multiple lyric lines (verse 1, verse 2) are supported — user adds, removes, an
 
 Annotations float above the voice row, anchored to a specific note slot. M5 ships a **keyboard-first** annotation workflow (consistent with the keyboard-first note and lyrics input of M2–M4). **M7.5** adds the mouse complement: click an existing annotation to select + edit it, and drag an existing annotation to re-anchor it. There is deliberately **no click-to-create** — an unpopulated annotation band reserves no space and is not a click target, so creating a new annotation stays keyboard-first (`Ctrl+Alt+K` + the toolbar palette) in both M5 and M7.5.
 
-- **Annotation mode:** `Ctrl+Alt+K` enters a dedicated `annotation` editor mode at the slot under the current note cursor (mirrors lyrics-mode entry). `Enter` or `Escape` returns to `select` mode. This establishes a `Ctrl+Alt+<letter>` convention for mode entry (lyrics-mode entry migrates to `Ctrl+Alt+L` in a later milestone).
+- **Annotation mode:** `Ctrl+Alt+K` enters a dedicated `annotation` editor mode at the slot under the current note cursor (mirrors lyrics-mode entry). `Enter` returns to `select` mode; `Escape` steps back (range → single → no cursor → select mode). This establishes a `Ctrl+Alt+<letter>` convention for mode entry (lyrics-mode entry migrates to `Ctrl+Alt+L` in a later milestone).
 - **Bands:** annotations live in two reserved bands above the staff (see §2.6). The cursor navigates between bands and slots:
   - `←` / `→` move to the previous / next slot within the current band (over the same ordered slot sequence used for note/lyric navigation, rests included).
   - `↑` / `↓` move between bands: the full-width **system band** (which sets `partId: null`) and each visible part's **per-part band** (which sets that part's `partId`). The cursor's current band determines the `partId` written on creation — there is no separate "span all parts" toggle.
@@ -542,6 +569,7 @@ Annotations float above the voice row, anchored to a specific note slot. M5 ship
 - Bar 1 is always labeled; subsequent rows show their starting measure number.
 - Auto-updates when measures are inserted or deleted.
 - Toggleable in Print Settings (on by default).
+- **Placement:** the box lives in the left gutter and **reserves no height of its own**. It shares height with the row's top bands (key/meter-change label, volta, system annotation, and the first part's annotation band). The height reserved above the first part's notes is `max(box height, band stack height)`, not their sum. The bands sit at the bottom of that region directly above the notes (keeping their distance to the notes); the box sits at the top. So with bands at least box-tall, the box's top is level with the highest band; with shorter or no bands, the box's bottom rests on the notes' reserved top. The box never extends below it. Rows with tall bands are therefore up to one box height shorter than before.
 
 ### 3.13 Layout Control
 
@@ -655,8 +683,8 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"3.2"` (v33 — adds the optional `Annotation.bold`; additive, no migration, and absent means `false`). `"3.1"` (v32) added `Part.hideWhenEmpty` and `ScoreDisplaySettings.showAllPartsOnFirstSystem`; additive, no migration). `"3.0"` (v31) was the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
-- The app defines a single constant `CURRENT_VERSION = "3.2"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
+- Initial version: `"1.0"`. Current version: `"3.3"` (adds `ScoreDisplaySettings.lyricFontSize`; additive, no migration, older files read `null`). `"3.2"` (v33 — adds the optional `Annotation.bold`; additive, no migration, and absent means `false`). `"3.1"` (v32) added `Part.hideWhenEmpty` and `ScoreDisplaySettings.showAllPartsOnFirstSystem`; additive, no migration). `"3.0"` (v31) was the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
+- The app defines a single constant `CURRENT_VERSION = "3.3"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
 - **The 1.4 → 2.0 migration (v30)** is the first registered MAJOR-bump step, moving `Measure.barlineEnd` / `.timeSignatureChange` / `.keyChange` / `.collapsed` / `.collapseGroupSize` and `.index` off every part's measures and into `Score.measureProperties` (§4.3). It also folds in the legacy bare-string `keyChange` normalization (previously a separate unconditional pre-pass) since this is the last point the pre-2.0 shape is in hand. Two conflicts a defective build's file could contain are handled without refusing the file: parts disagreeing on one of the five values resolve to `parts[0]`'s value, reported to the user as a soft-failure issue; parts with differing measure counts are padded — never truncated — up to the longest part's count with rest-filled measures.
 - **The 2.x → 3.0 migration (v31)** is matched by MAJOR version, so it applies uniformly to any pre-3.0 file. It coerces the retired `barlineEnd` values `"repeatOpen"`/`"repeatClose"` to `"normal"`, reporting one soft-failure issue per affected measure — neither the author's intent nor the rendered position is recoverable, since the value was never settable from the UI, so coercing rather than guessing a translation is the honest move (see decision-history.md). No repeat mark is ever inferred from the coerced value. Missing `Score.voltas` defaults to `[]`.
 
@@ -835,6 +863,8 @@ interface ScoreDisplaySettings {
   pageSize: "A4" | "Letter" | "A3";  // printed page geometry (default: "A4")
   showBarNumbers: boolean;           // whether bar number boxes render on screen and in print (default: true)
   showAllPartsOnFirstSystem: boolean; // true = row 0 shows every visible part, ignoring Part.hideWhenEmpty (default: false). Format 3.1.
+  rowSpacing: number;                // extra px between system rows, default 0 (separate from lineSpacing, which separates parts). Format 3.3.
+  lyricFontSize: number | null; // lyric text size in px; null = follow fontSize × 0.82 (default: null). Format 3.3. Resolved by resolveLyricFontSize().
 }
 // pageSize and showBarNumbers were introduced in format version 1.1 (§3.18) and are
 // optional on read: a score saved at 1.0 omits them and takes the defaults above.
@@ -1204,9 +1234,9 @@ Page placement is one insertion point in the row-packing loop: `pageContentTop(p
 
 The part's note baseline is then `partTops[partId] + maxAbove[partId]`, and the part's allocated height is `maxAbove[partId] + maxBelow[partId]`. Parts are stacked with `displaySettings.lineSpacing` between them. `RowLayout.rowContentBottom` is the bottom of the last part's content area (before the inter-part spacing of the final part). The `voiceRowHeight` display setting is no longer used as a fixed row height — it remains in `ScoreDisplaySettings` for possible future use (e.g., a minimum-height clamp) but the actual row height is always content-driven.
 
-**Per-part lyric bands (M4):** Below each part's note content (its `maxBelow` extent), the layout reserves a lyric band of `part.lyricLines.length` verse lines and advances the next part's top by that height, so each part's verses render directly beneath its own notes and push subsequent parts down. `RowLayout.partLyricTops[partId]` gives the absolute SVG y baseline of that part's verse 0; verse *v* renders at `partLyricTops[partId] + v × LYRIC_LINE_H`. A part with no `lyricLines` reserves no lyric height. Derived geometry (`rowContentBottom`, barline spans) includes the per-part lyric bands. This replaces the M1 simplification of a single row-bottom lyric block. (Horizontal handling is unchanged: TickSlot widths already incorporate syllable widths, see the Lyric Width section.)
+**Per-part lyric bands (M4):** Below each part's note content (its `maxBelow` extent), the layout reserves a lyric band of `part.lyricLines.length` verse lines and advances the next part's top by that height, so each part's verses render directly beneath its own notes and push subsequent parts down. `RowLayout.partLyricTops[partId]` gives the absolute SVG y baseline of that part's verse 0; verse *v* renders at `partLyricTops[partId] + v × lineHeight`, where `lineHeight = max(LYRIC_LINE_H, round(lyricSize × LYRIC_LINE_H_RATIO))` and the gap above verse 0 scales the same way from `LYRIC_FIRST_BASELINE_GAP` — both keep today's values at the default size and never shrink (`lyricSize` = `resolveLyricFontSize`, §3.10). Syllable widths for slot sizing are measured at `lyricSize`. A part with no `lyricLines` reserves no lyric height. Derived geometry (`rowContentBottom`, barline spans) includes the per-part lyric bands. This replaces the M1 simplification of a single row-bottom lyric block. (Horizontal handling is unchanged: TickSlot widths already incorporate syllable widths, see the Lyric Width section.)
 
-**Conditional key/meter-change label band (select-mode-editing-and-layout-fixes, spec v24):** rows containing a `keyChange` or `timeSignatureChange` on any of their measures' `Score.measureProperties` entries (v30 — was `Measure.keyChange`/`.timeSignatureChange`) reserve a `labelBandH` between the bar-number box and the first part's note content — the same conditional-reservation pattern already used for the system annotation band. `labelBandH` is folded into the first part's `minAboveForBox` floor computation (the same one that already guarantees clearance below the bar-number box and the system annotation band), pushing that guaranteed floor down further so a key-change/meter-change label always has room to render without colliding with tall overline stacks or tuplet brackets in that row. Rows without either kind of change get `labelBandH = 0` — pixel-identical to a build without this band. One shared band serves both label kinds, since they already render side-by-side on one baseline (`renderKeyChangeLabels`, §4.5 Pass 6) — a row carrying both a key change and a meter change on the same measure still only reserves one band's worth of height. `renderKeyChangeLabels` itself keeps its existing anchor expression (relative to `RowLayout.barNumberBoxBottom`) unchanged — the band guarantees clearance from *above* (by pushing note content further down), rather than the label being repositioned to chase available space.
+**Conditional key/meter-change label band (select-mode-editing-and-layout-fixes, spec v24):** rows containing a `keyChange` or `timeSignatureChange` on any of their measures' `Score.measureProperties` entries (v30 — was `Measure.keyChange`/`.timeSignatureChange`) reserve a `labelBandH` as the **top band of the first part's band stack** (label → volta → system annotation → first part's annotation band, then notes) — the same conditional-reservation pattern already used for the system annotation band. `labelBandH` is folded into the first part's `minAboveForBox` floor computation, whose reserved height is `max(bar-number box height, band stack height)` (§3.12), pushing that guaranteed floor down further so a key-change/meter-change label always has room to render without colliding with tall overline stacks or tuplet brackets in that row. Rows without either kind of change get `labelBandH = 0` — pixel-identical to a build without this band. One shared band serves both label kinds, since they already render side-by-side on one baseline (`renderKeyChangeLabels`, §4.5 Pass 6) — a row carrying both a key change and a meter change on the same measure still only reserves one band's worth of height. `renderKeyChangeLabels` anchors the label to `RowLayout.bandStackTop` (the top of the band stack; the text hangs from it) — the band guarantees clearance by pushing note content further down, rather than the label being repositioned to chase available space. `RowLayout` exposes `bandStackTop` (= first part's notes top − band stack height) and `barNumberBoxTop`; the former box-bottom anchor field was removed. The volta band, system annotation band and repetition-count label also anchor on `bandStackTop`.
 
 **Dynamic measure division (MusicXML `<divisions>` concept):**
 - The division value = number of ticks per quarter note for a given measure.
@@ -1337,7 +1367,7 @@ Multiple articulations on the same note stack upward, 14px apart. Rendering arti
 
 **Pass 5 — Barline renderer**
 
-Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]` to `row.rowContentBottom`. Includes bar number boxes.
+Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]` to `row.rowContentBottom`. Includes bar number boxes, drawn at `RowLayout.barNumberBoxTop` (§3.12).
 
 **Boundary iteration, not measure iteration (v31).** The pass walks each row's *N+1* boundaries (one before the first measure, one after each measure) rather than its *N* measures, so a boundary can see the measure on both sides — required for `repeatEnd` + `repeatStart` to merge into one combined back-to-back mark, and for that merge to split correctly across a row break. Each boundary is resolved through a pure `resolveBoundaryGlyph(left, right, position)` in `src/renderer/barline-glyphs.ts` (`position` is `rowStart` / `mid` / `rowEnd`), so the glyph table is unit-testable with no DOM. `rowStart` also absorbs what used to be a hardcoded row-opening line, so a `repeatStart` on a row's first measure renders correctly. A collapsed block's boundary uses its *last* underlying measure on the left and the next block's *first* measure on the right. The `3x` repetition-count label draws at a `repeatEnd` boundary with a non-null count, positioned from the layout plan's volta band (below) so the label and any volta bracket never collide.
 
@@ -1360,6 +1390,8 @@ For each `Slur` in `score.slurs`, resolves start/end note layouts and row member
 **Pass 9 — Lyric renderer (M4)**
 
 `renderLyrics(plan, score, editorState)` renders, for each visible part and each of its `lyricLines`, the syllable text centered on each notehead on that part's per-verse lyric baseline (supplied by the layout as `RowLayout.partLyricTops`). It draws hyphen connectors (single centered glyph for narrow gaps; multiple evenly distributed glyphs for wide gaps) and extend/melisma lines (from a sung syllable to just before the next sung syllable). While in lyrics mode, the slot under the lyric cursor in the active verse shows `editorState.lyricDraft` plus an editing caret instead of its committed text. The lyric `<g>` group is composed below the slur group so slurs remain the topmost layer (lyrics occupy a disjoint band below the baseline, so order is visually immaterial).
+
+Lyric text, hyphens, extend lines, the draft, the caret and the syllable hit rects render at `resolveLyricFontSize(displaySettings)`. When a lyric range selection exists in lyrics mode, this pass also draws a highlight (one `<rect class="screen-only">` per selected slot on the active verse) — it reserves no layout space and is hidden in print.
 
 The layout engine reserves lyric space **per part** — each part's verse lines sit directly below its own notes and push subsequent parts down (replacing the M1 row-bottom block). See §4.2 layout (per-part lyric bands).
 
@@ -1412,7 +1444,7 @@ These future passes (M6+) will be inserted after Pass 10 as needed.
 ┌─────────────────────────────────────────────────────────────────┐
 │ Top bar: logo | filename | File Edit View menus | Export | ⚙     │
 ├─────────────────────────────────────────────────────────────────┤
-│ Toolbar: [1][2][4][8][16][•][⌢] | ↑↓ #b♮ | >·𝄐 | slur        │
+│ Toolbar: [1][2][4][8][16][•][⌢] | ↑↓ #b♮ | >·𝄐 | slur | modes│
 ├──────────────────┬──────────────────────────┬───────────────────┤
 │ Left panel       │                          │ Right panel       │
 │ Voice list:      │   Score canvas (SVG)     │ Context:          │
@@ -1437,13 +1469,13 @@ All gestures below resolve through the hit-testing pipeline (§4.5) and dispatch
 - **Click on a slur arc:** selects the slur (`editorState.selectedSlurId`) without moving the note cursor; the arc renders in the selection color. `Delete`/`Backspace` while a slur is selected removes just the slur (§3.7).
 - **Click on an existing annotation glyph** (dynamic, text, modulation cue, tempo change): selects it (`selectedAnnotationId`) and enters `mode: "annotation"` at its slot/band. There is **no click-to-create** — clicking empty, unpopulated annotation space (a band that reserves no height when empty, §2.6) does nothing; annotation creation stays keyboard-first (`Ctrl+Alt+K` + the toolbar palette, §3.11). **M7.5-fix:** the annotation-drag pointerdown handler (below) calls `setPointerCapture` on *every* annotation pointerdown, not just ones that become drags; this can retarget the browser's native `click` event away from the glyph, so a plain (non-drag) pointerup now dispatches the click-select itself rather than relying on the native `click` reaching the right element.
 - **Drag an existing annotation glyph:** after a >4px pointer move from pointerdown (below that threshold the gesture is a plain click-select), a translucent ghost of the glyph follows the pointer; on drop, the annotation re-anchors horizontally to the slot under the drop x and vertically to the band under the drop y (system band ↔ a part's band, changing `partId` accordingly). One undo step. `Escape` or dropping on dead space cancels with no mutation.
-- **Click on a lyric syllable** (including an empty slot within a part's lyric band): enters `mode: "lyrics"` at that slot/verse/part — the mouse twin of `Ctrl+Alt+L`, landing the lyric cursor exactly where clicked rather than at the note cursor's position.
+- **Click on a lyric syllable** (including an empty slot within a part's lyric band): on **double click**, enters lyrics mode at that slot/verse/part (a single click does nothing; commits the typed draft first when already in lyrics mode).
 - **Click on the score header** (title/subtitle/composer/key-time-tempo line): sets `panelMode: "score"` (score settings) and clears any active selection — the mouse equivalent of opening Score Settings, and the only way to reach it once note/lyrics/annotation focus has moved elsewhere.
 - **Click on a collapsed multi-rest block** (§3.15): selects it — the cursor renders as the existing block-spanning rect over the group head, with no note-level cursor inside the block.
 - **Double click on a collapsed multi-rest block:** expands it via `expandMeasures` (one undo step); the cursor does **not** enter input mode afterward — the user re-clicks/navigates into the now-visible measures to edit.
 - **Click on a `↵` line-break marker:** removes the break immediately (`toggleLineBreak`, one undo step) without touching cursor position or mode — the mouse twin of re-pressing `Ctrl+Shift+Enter` on that measure.
 - **Click on a barline** (a ~6px invisible corridor around the line): selects **the measure to its left** (`editorState.selectedMeasureIndex`) and opens `panelMode: "measure"` — bar number, navigation mark, line/page-break toggles — without moving the cursor, entering input mode, or changing selection. A collapsed block's closing barline resolves to its last underlying measure. Also reachable via **Measure properties…** in the context menu (below).
-- **Click on dead space** (page margins, the gap between rows, anywhere not covered by the above): **M7.5-fix:** deselects — clears `cursorPosition`, `selection`/`selectionAnchor`, `selectedAnnotationId`, `selectedSlurId`, and `selectedMeasureIndex`, resets `mode: "select"`, and sets the right panel to an explicit empty ("Nothing Selected") state (`panelMode: "none"`). Previously a no-op.
+- **Click on dead space** (page margins, the gap between rows, anywhere not covered by the above): **M7.5-fix:** deselects — clears `cursorPosition`, `selection`/`selectionAnchor`, `selectedAnnotationId`, `selectedSlurId`, and `selectedMeasureIndex`, leaves the mode unchanged (committing any lyric draft), and sets the right panel to an explicit empty ("Nothing Selected") state (`panelMode: "none"`). Previously a no-op.
 - **Right-click:** opens a context menu (Radix `ContextMenu`) with items resolved against the hit region under the cursor: **Insert measure after**, **Delete measure**, **Duplicate measure**, **Collapse to multi-rest** / **Expand multi-rest**, **Force line break after this bar** / **Remove line break**, **Force page break after this bar** / **Remove page break**, and (last) **Measure properties…**, opening the same panel a barline click opens — each disabled when not applicable to the region (e.g. collapse only offered over a rest-only measure column or an existing block), reusing the same M7 mutations and toast-reject paths as their keyboard equivalents (§3.8, §3.13, §3.15). **M7.5-fix:** **Collapse to multi-rest** honors an active multi-measure range selection that contains the right-clicked measure, collapsing the whole range in one action (§3.15) rather than only the single clicked measure.
 
 ### 5.3 Keyboard Shortcut Reference
@@ -1515,6 +1547,7 @@ All resolved. This section is now a decision log — the outcome of each questio
 | **M7.5 — Mouse editing conveniences** | All mouse-driven editing UX, complementing the keyboard-first flows (§5.2): hybrid hit testing over `LayoutPlan` plus declarative `data-hit` overlay attributes (no DOM bounding-box tracking). Click/double-click to select/enter-input on notes and rests; empty-measure-space click to enter input at the clamped slot; `Shift+Click` range selection within one part (cross-part rejected with a toast). Slur-arc click-to-select (`selectedSlurId`) with `Delete` removing just the slur. Annotation click-to-select/edit and drag-to-reanchor (slot + band) — no click-to-create. Lyric-syllable click to enter lyrics mode at that slot. Score-header click to reach Score Settings. Collapsed multi-rest block click-to-select / double-click-to-expand. `↵` line-break marker click-to-remove. Right-click context menu (insert/delete/duplicate measure, collapse/expand multi-rest, force/remove line break). Part drag-and-drop reorder in the voice panel. |
 | **M7.5-fix — Post-M7.5 fixes & adjustments** | Nine issues surfaced by manual use of the M7.5 build, in one change: annotation glyphs get bounding-rect hit targets (§3.11); deleting an annotation auto-reselects the remaining top-of-stack member (§3.11); `Alt+↑/↓` cycles a co-located annotation stack (§3.11); native browser text selection disabled on the canvas (§5.2); right-click "Collapse to multi-rest" honors an active multi-measure selection (§3.15, §5.2); manual line break reframed as "after bar N" (UI mapping only — stored semantics and persisted data unchanged, §3.13); lyrics-mode draft syllable renders as a transient overlay even with no committed lyrics in the row yet (§3.10); mid-score time signature change UI — dialog (`Ctrl+Shift+K`), `Measure.timeSignatureChange` mutation, meter-change label rendering, and the layout engine's beat-boundary/overline-grouping math now honoring the *effective* (not just score-level) time signature, closing the M1 known limitation (§2.4, §3.11); selection-first tuplet toggle (`Alt+2`–`Alt+7`, apply + un-tuplet) implementing the previously-unbuilt §3.5. |
 | **select-mode-editing-and-layout-fixes** | Select mode becomes the edit mode (§3.4.2): `1`–`7`/`0` replace the cursor note's pitch/rest in place, `Shift+1`–`6` re-place its duration, cursor never moves, cursor-note-only (no batch range edit). Toolbar is a two-way note inspector shared with the properties panel via one dispatch vocabulary (§3.9); pre-armed `activeAccidental`/`activeArticulations` entry state removed (§7.18) — every accidental/articulation gesture applies to an existing note in both modes. Three independent defects fixed: line-break toggle targeting a collapsed multi-rest block now maps to the block's head measure, not an interior index (§3.13); a key change's tonic mode is localized to that change (`Measure.keyChange: { key, tonicMode }`, §4.3) instead of rewriting `Score.tonicMode`; rows carrying a key-change or meter-change label reserve a conditional label band so labels never overlap tall overline stacks or tuplet brackets (§4.5). |
+| **editing-ergonomics-batch** | Seven editing-ergonomics fixes, no measure-model change; format 3.2 → 3.3 (additive): `ScoreDisplaySettings.lyricFontSize` (§3.10, §4.3, §4.5) with verse spacing and syllable widths scaling to it; lyrics-mode range selection (`Shift+←/→`), range clear and a separate lyric clipboard (`Ctrl+C/X/V`, §3.10, §3.8); range `Delete` over notes with attachment cleanup (§3.8); bar-number box shares height with the top bands (§3.12, §4.5 — `RowLayout.barNumberBoxBottom` replaced by `bandStackTop` / `barNumberBoxTop`); toolbar mode buttons via the shared `enterMode` (§3.9, §5.1); `B` opens measure properties (§3.8). |
 | **M8 — Import / Export** | MusicXML export (full, standard 4.0), MusicXML import (pitch → scale degree conversion), `.notangka` file format with versioning, PDF export via browser print. |
 | **M9 — Polish & release** | Keyboard shortcut overlay (`?`), error states, user feedback toasts, score setup dialog, print settings dialog. Deploy to Cloudflare Pages. |
 

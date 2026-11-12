@@ -224,14 +224,17 @@ export function pasteAtCursor(score: Score, cursor: CursorPosition, payload: Cli
   return { score: nextScore, newCursor: result.newCursor }
 }
 
-// Cut = delete-to-rest + detach; the caller writes the copy payload to the clipboard separately.
-export function cutSelection(
+// Turns every note in noteIds (within one part) into a fresh-id rest and detaches their slurs,
+// annotations and lyric syllables. Shared by cut and delete. Fresh ids keep slot ids from
+// ever being reused for different content.
+export function clearRangeToRests(
   score: Score,
   partId: string,
-  expandedRange: string[],
-): { score: Score; newCursor: CursorPosition } {
-  const idSet = new Set(expandedRange)
-  let newCursor: CursorPosition | null = null
+  noteIds: string[],
+): { score: Score; firstCursor: CursorPosition; lastCursor: CursorPosition } {
+  const idSet = new Set(noteIds)
+  let firstCursor: CursorPosition | null = null
+  let lastCursor: CursorPosition | null = null
 
   const parts = score.parts.map((p) => {
     if (p.id !== partId) return p
@@ -241,7 +244,8 @@ export function cutSelection(
         if (!m.notes.some((n) => idSet.has(n.id))) return m
         const notes = m.notes.map((n, ni) => {
           if (!idSet.has(n.id)) return n
-          newCursor = { partId, measureIndex: mi, noteIndex: ni }
+          lastCursor = { partId, measureIndex: mi, noteIndex: ni }
+          if (firstCursor === null) firstCursor = lastCursor
           return { ...n, id: makeId(), type: "rest" as const, degree: null, octave: 0, accidental: null, articulations: [], tied: false }
         })
         return { ...m, notes }
@@ -249,6 +253,37 @@ export function cutSelection(
     }
   })
 
-  const nextScore = detachNotes({ ...score, parts }, expandedRange)
-  return { score: nextScore, newCursor: newCursor ?? { partId, measureIndex: 0, noteIndex: 0 } }
+  const fallback: CursorPosition = { partId, measureIndex: 0, noteIndex: 0 }
+  return {
+    score: detachNotes({ ...score, parts }, noteIds),
+    firstCursor: firstCursor ?? fallback,
+    lastCursor: lastCursor ?? fallback,
+  }
+}
+
+// Cut = delete-to-rest + detach; the caller writes the copy payload to the clipboard separately.
+export function cutSelection(
+  score: Score,
+  partId: string,
+  expandedRange: string[],
+): { score: Score; newCursor: CursorPosition } {
+  const result = clearRangeToRests(score, partId, expandedRange)
+  return { score: result.score, newCursor: result.lastCursor }
+}
+
+// Delete = same clear-to-rests step as cut, minus the clipboard; the cursor lands on the first rest.
+export function deleteSelection(
+  score: Score,
+  partId: string,
+  noteIds: string[],
+): { score: Score; newCursor: CursorPosition } {
+  const result = clearRangeToRests(score, partId, noteIds)
+  return { score: result.score, newCursor: result.firstCursor }
+}
+
+// Single-note delete: deleteSelection over the note under the cursor.
+export function deleteAtCursor(score: Score, cursor: CursorPosition): { score: Score; newCursor: CursorPosition } {
+  const note = partById(score, cursor.partId)?.measures[cursor.measureIndex]?.notes[cursor.noteIndex]
+  if (!note) return { score, newCursor: cursor }
+  return { score: deleteSelection(score, cursor.partId, [note.id]).score, newCursor: cursor }
 }

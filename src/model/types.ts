@@ -168,6 +168,8 @@ export interface ScoreDisplaySettings {
   pageSize: PageSize        // printed page geometry, default "A4" — introduced in format v1.1
   showBarNumbers: boolean   // default true — introduced in format v1.1
   showAllPartsOnFirstSystem: boolean   // default false — row 0 ignores hideWhenEmpty; introduced in format v3.1
+  rowSpacing: number        // extra gap between system rows in px, default 0 — unlike lineSpacing (between parts) — introduced in format v3.3
+  lyricFontSize: number | null         // lyric text size in px; null = follow fontSize × LYRIC_FONT_SCALE — introduced in format v3.3
 }
 
 // Is this part drawn in this measure's row? Built from the layout plan; omitted = all shown.
@@ -193,6 +195,13 @@ export interface AnnotationSeed {
   measureOffset: number   // relative to the run's first measure, for reference/logging only
 }
 
+// Lyrics-only clipboard slot, separate from the note clipboard. One entry per slot copied, in
+// sequence order; null = the source slot had no syllable (paste clears its target).
+export interface LyricClipboard {
+  kind: "lyrics"
+  entries: (Syllable | null)[]
+}
+
 export interface ClipboardPayload {
   schemaVersion: 1
   sourcePartId: string
@@ -202,3 +211,6 @@ export interface ClipboardPayload {
   lyrics: { verseIndex: number; noteId: string; syllable: Syllable }[]
   tickLength: number
 }
+
+// The one internal clipboard holds either a note run or a lyric run; paste dispatches on the kind.
+export type ClipboardContent = ClipboardPayload | LyricClipboard

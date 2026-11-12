@@ -49,7 +49,7 @@ function measureText(text: string, size: number, bold: boolean, italic = true): 
   return w
 }
 
-const NAVIGATION_SIGN_GLYPHS: Record<string, NavigationSignGlyphValue> = { segno: { text: "𝄋", fontSizeMultiplier: 1.5 }, coda: { text: "𝄌", fontSizeMultiplier: 2.2 } }
+const NAVIGATION_SIGN_GLYPHS: Record<string, NavigationSignGlyphValue> = { segno: { text: "𝄋", fontSizeMultiplier: 1.5 }, coda: { text: "𝄌", fontSizeMultiplier: 2.0 } }
 
 interface NavigationSignGlyphValue { text: string; fontSizeMultiplier: number }
 
@@ -365,7 +365,7 @@ export function renderAnnotations(
         const pageElements = elements[row.pageIndex]
         if (editorState.annotationBand === "system") {
           // Full-width guide across the row, labeled ALL.
-          const y = row.systemAnnotationTop ?? (row.barNumberBoxBottom + fontSize)
+          const y = row.systemAnnotationTop ?? (row.bandStackTop + fontSize)
           const x1 = plan.marginsPx.left
           const x2 = plan.canvasWidth - plan.marginsPx.right
           pageElements.push(

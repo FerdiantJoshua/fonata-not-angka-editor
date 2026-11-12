@@ -7,8 +7,8 @@ import {
   MEASURE_RIGHT_PAD,
   BAR_NUMBER_BOX_WIDTH,
   BAR_NUMBER_BOX_HEIGHT_EXTRA,
-  BAR_NUMBER_BOX_TOP_MARGIN,
   OVERLINE_COUNT,
+  resolveLyricFontSize,
   PAGE_PIXEL_SIZES,
   PX_PER_MM,
 } from "@/src/model"
@@ -64,7 +64,8 @@ export interface RowLayout {
   systemAnnotationTop: number | null  // topmost system-band (partId:null) annotation baseline; null if none in the row
   voltaBandTop: number | null  // absolute SVG y where the volta bracket pass draws; null if no volta touches this row (v31)
   barlineTop: number     // absolute SVG y where barlines start (below bar-number-box padding, above first-part note content)
-  barNumberBoxBottom: number  // absolute SVG y of the bottom of the bar-number box row; use for key-change label placement
+  bandStackTop: number   // absolute SVG y of the top of the first part's top-band stack (key/meter label → volta → system → part annotation bands); every band anchors here
+  barNumberBoxTop: number  // absolute SVG y of the top of the bar-number box; its bottom never goes below the top of the first part's note content
   contentX: number       // absolute SVG x where measures begin (after label + bar-number box)
   rowContentBottom: number  // absolute SVG y of the bottom of the last part's content (for barlines)
 }
@@ -129,6 +130,8 @@ interface PartHeightBudgets {
   maxAbove: Record<string, number>        // partId → max px above baseline needed in this row
   maxBelow: Record<string, number>        // partId → max px below baseline needed in this row
   firstPartNaturalAbove: number           // maxAbove for the first part before box-clearance adjustment
+  aboveReserveH: number                   // height reserved above the first part's note content: max(box height, band stack height)
+  bandStackH: number                      // combined height of the first part's top bands, including their gaps
 }
 
 interface RowPositions {
@@ -138,7 +141,8 @@ interface RowPositions {
   partLyricTops: Record<string, Record<number, number>>
   partAnnotationTops: Record<string, number>
   barlineTop: number
-  barNumberBoxBottom: number
+  bandStackTop: number
+  barNumberBoxTop: number
   systemAnnotationTop: number | null
   voltaBandTop: number | null
   rowContentBottom: number
@@ -283,11 +287,27 @@ const ARTICULATION_STEP_H = 8      // px — layout height reserved per articula
 export const ANNOTATION_FONT_SCALE = 0.85   // annotation text size relative to score fontSize (shared with renderer)
 export const ANNOTATION_STACK_STEP_EXTRA = 2  // px added to annotation font size per stacked slot (shared with annotation-renderer)
 export const ANNOTATION_BAND_BOTTOM_GAP = 6 // px gap below annotation text before the next content (shared with layout.test.ts)
+export function barNumberBoxHeight(fontSize: number): number {
+  return fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA   // px — the bar-number box's height; shares height with the top bands
+}
 const PART_ANNOTATION_TOP_GAP = 4           // px gap between bar-number box bottom and the first part's annotation band top
 export const KEY_CHANGE_FONT_SCALE = 0.75   // key/meter-change label text size relative to score fontSize (shared with header-renderer)
 const LABEL_BAND_BOTTOM_GAP = 4             // px gap below a key/meter-change label before note content
-export const LYRIC_LINE_H = 14            // px — height per lyric text line (verse spacing)
-export const LYRIC_FIRST_BASELINE_GAP = 12 // px — gap from a part's content bottom to verse-0 baseline; also used by the transient draft overlay
+export const LYRIC_LINE_H = 14            // px — minimum height per lyric text line (verse spacing); floor at any lyric size
+export const LYRIC_FIRST_BASELINE_GAP = 12 // px — minimum gap from a part's content bottom to verse-0 baseline; floor at any lyric size
+const LYRIC_REFERENCE_FONT_SIZE = 16 * 0.82   // px — the lyric size (default score font × default scale) the two px constants above were tuned at
+export const LYRIC_LINE_H_RATIO = LYRIC_LINE_H / LYRIC_REFERENCE_FONT_SIZE                        // line height as a multiple of the lyric size
+export const LYRIC_FIRST_BASELINE_GAP_RATIO = LYRIC_FIRST_BASELINE_GAP / LYRIC_REFERENCE_FONT_SIZE // first-baseline gap as a multiple of the lyric size
+
+// Verse line height at a given lyric size — never below today's fixed value, so spacing never shrinks.
+export function lyricLineHeight(lyricFontSize: number): number {
+  return Math.max(LYRIC_LINE_H, Math.round(lyricFontSize * LYRIC_LINE_H_RATIO))
+}
+
+// Gap from a part's content bottom to its first verse baseline at a given lyric size.
+export function lyricFirstBaselineGap(lyricFontSize: number): number {
+  return Math.max(LYRIC_FIRST_BASELINE_GAP, Math.round(lyricFontSize * LYRIC_FIRST_BASELINE_GAP_RATIO))
+}
 const LYRIC_BAND_BOTTOM_PAD = 4           // px — descender pad below the last verse of a part
 const LYRIC_BOTTOM_PAD = 8                // px — inter-row padding at the bottom of each row
 const LYRIC_SYLLABLE_SIDE_MARGIN = 1      // px — min clearance on each side of a syllable, so neighbours never touch
@@ -338,7 +358,7 @@ function buildPrelimMeasures(
   const syllableWidthCache = new Map<string, number>()
   function getSyllableWidth(text: string): number {
     if (!syllableWidthCache.has(text)) {
-      syllableWidthCache.set(text, measureText(text, displaySettings.fontSize * CANVAS_MEASURE_FONT_SCALE))
+      syllableWidthCache.set(text, measureText(text, resolveLyricFontSize(displaySettings)))
     }
     return syllableWidthCache.get(text)!
   }
@@ -825,6 +845,8 @@ function computePartHeightBudgets(
   const maxAbove: Record<string, number> = {}
   const maxBelow: Record<string, number> = {}
   let firstPartNaturalAbove = numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
+  let aboveReserveH = 0
+  let bandStackH = 0
 
   for (const part of visibleParts) {
     let aboveH = numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
@@ -838,26 +860,30 @@ function computePartHeightBudgets(
         belowH = Math.max(belowH, noteBelowBaselineH(note, fontSize))
       }
     }
-    // First part reserves space so the bar-number box, label band, and any annotation band
-    // all sit above note content without overlapping the box.
+    // First part reserves space above its notes for the top bands. The bar-number box shares
+    // that height (it lives in the left gutter), so the reservation is the larger of the two,
+    // not their sum. Bands sit at the bottom of it, the box at the top.
     if (part.id === partOrder[0]) {
       firstPartNaturalAbove = aboveH
-      const barNumBoxBottom = fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA + BAR_NUMBER_BOX_TOP_MARGIN
       const firstPartBandH = resolvePartAnnotationBandH(partDepths, part.id, bandH, stackStepH)
       // No first-part annotation band + a system band present: add one more
       // ANNOTATION_BAND_BOTTOM_GAP, else the system band sits too close to the notes below.
       const noFirstPartBandExtraGap = firstPartBandH === 0 && sysAnnotationBandH > 0 ? ANNOTATION_BAND_BOTTOM_GAP : 0
+      // Label → volta → system band, then the part band below the system band.
+      const bandsAboveNotesH = labelBandH + voltaBandH + sysAnnotationBandH +
+        (firstPartBandH > 0 ? PART_ANNOTATION_TOP_GAP : noFirstPartBandExtraGap)
+      bandStackH = bandsAboveNotesH + firstPartBandH
+      aboveReserveH = Math.max(barNumberBoxHeight(fontSize), bandStackH)
       const minAboveForBox = firstPartBandH > 0
-        // System band sits below box; part band sits below system band
-        ? barNumBoxBottom + labelBandH + voltaBandH + sysAnnotationBandH + PART_ANNOTATION_TOP_GAP + firstPartNaturalAbove
-        : barNumBoxBottom + labelBandH + voltaBandH + sysAnnotationBandH + noFirstPartBandExtraGap + numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
+        ? aboveReserveH - firstPartBandH + firstPartNaturalAbove
+        : aboveReserveH + numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
       aboveH = Math.max(aboveH, minAboveForBox)
     }
     maxAbove[part.id] = aboveH
     maxBelow[part.id] = belowH
   }
 
-  return { maxAbove, maxBelow, firstPartNaturalAbove }
+  return { maxAbove, maxBelow, firstPartNaturalAbove, aboveReserveH, bandStackH }
 }
 
 // ── Phase 3c: row-level positions ───────────────────────────────────────────
@@ -873,18 +899,20 @@ function computeRowPositions(
   displaySettings: Score["displaySettings"],
   rowY: number,
 ): RowPositions {
-  const { maxAbove, maxBelow, firstPartNaturalAbove } = heights
+  const { maxAbove, maxBelow, firstPartNaturalAbove, aboveReserveH, bandStackH } = heights
   const { partDepths, sysMaxDepth, sysAnnotationBandH, bandH, ascent, stackStepH } = annMetrics
   const fontSize = displaySettings.fontSize
   const firstPartId = partOrder[0]
 
-  const barNumberBoxBottom = rowY + BAR_NUMBER_BOX_TOP_MARGIN + fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA
-  // Below the key/meter-change label (if any) — renderKeyChangeLabels anchors its text
-  // directly at barNumberBoxBottom regardless of other reserved bands, so the volta band
-  // must start after it to avoid drawing on top of the label.
-  const voltaBandTop: number | null = voltaBandH > 0 ? barNumberBoxBottom + labelBandH : null
+  // The first part's top region [rowY, notesTop] holds the band stack (bottom-aligned, keeping
+  // its distance to the notes) and the bar-number box (top-aligned). The key/meter label
+  // band is the stack's top band, then the volta band, then the system annotation band.
+  const notesTop = rowY + aboveReserveH
+  const bandStackTop = notesTop - bandStackH
+  const barNumberBoxTop = notesTop - aboveReserveH
+  const voltaBandTop: number | null = voltaBandH > 0 ? bandStackTop + labelBandH : null
   const systemAnnotationTop: number | null = sysMaxDepth > 0
-    ? barNumberBoxBottom + labelBandH + voltaBandH + ascent
+    ? bandStackTop + labelBandH + voltaBandH + ascent
     : null
 
   const partTops: Record<string, number> = {}
@@ -936,12 +964,14 @@ function computeRowPositions(
         ? part.lyricLines.map((_, verseIndex) => verseIndex)
         : []
     if (versesWithContent.length > 0) {
+      const lineHeight = lyricLineHeight(resolveLyricFontSize(displaySettings))
+      const firstBaselineGap = lyricFirstBaselineGap(resolveLyricFontSize(displaySettings))
       const verseTops: Record<number, number> = {}
       versesWithContent.forEach((verseIndex, slot) => {
-        verseTops[verseIndex] = contentBottom + LYRIC_FIRST_BASELINE_GAP + slot * LYRIC_LINE_H
+        verseTops[verseIndex] = contentBottom + firstBaselineGap + slot * lineHeight
       })
       partLyricTops[part.id] = verseTops
-      lyricBandH = LYRIC_FIRST_BASELINE_GAP + (versesWithContent.length - 1) * LYRIC_LINE_H + LYRIC_BAND_BOTTOM_PAD
+      lyricBandH = firstBaselineGap + (versesWithContent.length - 1) * lineHeight + LYRIC_BAND_BOTTOM_PAD
     }
     partY = contentBottom + lyricBandH + displaySettings.lineSpacing
   }
@@ -953,7 +983,8 @@ function computeRowPositions(
     partLyricTops,
     partAnnotationTops,
     barlineTop,
-    barNumberBoxBottom,
+    bandStackTop,
+    barNumberBoxTop,
     systemAnnotationTop,
     voltaBandTop,
     rowContentBottom: partY - displaySettings.lineSpacing,  // drop the last inter-part gap
@@ -1152,12 +1183,13 @@ export function computeLayout(
       systemAnnotationTop: positions.systemAnnotationTop,
       voltaBandTop: positions.voltaBandTop,
       barlineTop: positions.barlineTop,
-      barNumberBoxBottom: positions.barNumberBoxBottom,
+      bandStackTop: positions.bandStackTop,
+      barNumberBoxTop: positions.barNumberBoxTop,
       contentX,
       rowContentBottom,
     })
 
-    rowY += thisRowH
+    rowY += thisRowH + displaySettings.rowSpacing
   }
 
   const pageCount = viewMode === "pageless" ? 1 : pageIndex + 1

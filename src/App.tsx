@@ -35,13 +35,13 @@ import {
   createNewScore, type NewScoreSettings,
   setRepeatStart, setRepeatEnd, setRepetitionCount,
   removeVolta, setVoltaText, setVoltaRange, resolveVoltaAction, applyVoltaAction,
-  setBarlineEnd,
+  setBarlineEnd, enterMode, commitLyricDraft, deselectAll, findAnnotationAtSlot,
 } from "@/src/model/mutations"
 import type { HitRegion } from "@/src/renderer/hit-testing"
 import { Toaster } from "@/components/ui/toaster"
 import { toast } from "@/hooks/use-toast"
 import { COLLAPSE_REJECT_MESSAGE } from "@/src/model"
-import type { CursorPosition } from "@/src/store/useEditorStore"
+import type { CursorPosition, EditorState } from "@/src/store/useEditorStore"
 import { parseNotangka, serializeNotangka, type ExportPrefs } from "@/src/io/notangka-file"
 
 export default function NotAngkaEditor() {
@@ -326,7 +326,7 @@ export default function NotAngkaEditor() {
   const handleShiftClickNote = (region: Extract<HitRegion, { kind: "note" }>) => {
     const anchor = editorState.selectionAnchor ?? editorState.cursorPosition
     if (!anchor) {
-      handleNoteRegionHit(region, "click")
+      handleNoteRegionHit(region)
       return
     }
     if (anchor.partId !== region.partId) {
@@ -351,29 +351,50 @@ export default function NotAngkaEditor() {
     setUiState({ panelMode: "note" })
   }
 
-  const handleNoteRegionHit = (region: Extract<HitRegion, { kind: "note" }>, gesture: "click" | "dblclick") => {
-    setEditorState({
-      cursorPosition: { partId: region.partId, measureIndex: region.measureIndex, noteIndex: region.noteIndex },
-      activePart: region.partId,
-      mode: gesture === "dblclick" ? "input" : "select",
-      selection: null,
-      selectionAnchor: null,
-    })
-    setUiState({ panelMode: "note" })
+  // Clicking a note moves the cursor; it never changes mode. What the click means for the
+  // in-progress edit depends on the current mode.
+  const applyModeResult = (result: ReturnType<typeof enterMode>) => {
+    if (result.score !== score) setScore(result.score)
+    setEditorState(result.editorStatePatch)
+    if (Object.keys(result.uiStatePatch).length > 0) setUiState(result.uiStatePatch)
+  }
+
+  const handleNoteRegionHit = (region: Extract<HitRegion, { kind: "note" }>) => {
+    const cursorPosition = { partId: region.partId, measureIndex: region.measureIndex, noteIndex: region.noteIndex }
+    const patch: Partial<EditorState> = { cursorPosition, activePart: region.partId, selection: null, selectionAnchor: null }
+    if (editorState.mode === "lyrics") {
+      const committed = commitLyricDraft(score, editorState, "preserve")
+      if (committed !== score) setScore(committed)
+      const note = noteAtCursor(committed, cursorPosition)
+      patch.lyricDraft = (note && partById(committed, region.partId)?.lyricLines[editorState.activeLyricLine]?.syllables[note.id]?.text) || ""
+    } else if (editorState.mode === "annotation") {
+      const note = noteAtCursor(score, cursorPosition)
+      patch.selectedAnnotationId = findAnnotationAtSlot(score, region.partId, region.measureIndex, note?.id ?? null)?.id ?? null
+    }
+    setEditorState(patch)
+    if (editorState.mode !== "annotation") setUiState({ panelMode: "note" })
   }
 
   const handleLyricRegionHit = (region: Extract<HitRegion, { kind: "lyric" }>) => {
     const pos = noteIdToCursorPosition(score, region.partId, region.noteId)
     if (!pos) return
     const draft = partById(score, region.partId)?.lyricLines[region.verseIndex]?.syllables[region.noteId]?.text ?? ""
-    setEditorState({
-      mode: "lyrics",
-      cursorPosition: pos,
-      activePart: region.partId,
-      activeLyricLine: region.verseIndex,
-      lyricDraft: draft,
-      selection: null,
-      selectionAnchor: null,
+    // Clicking a lyric enters lyrics mode (committing any draft already being typed).
+    const result = editorState.mode === "lyrics"
+      ? { score: commitLyricDraft(score, editorState, "preserve"), editorStatePatch: {}, uiStatePatch: {} }
+      : enterMode(score, editorState, "lyrics")
+    applyModeResult({
+      ...result,
+      editorStatePatch: {
+        ...result.editorStatePatch,
+        mode: "lyrics",
+        cursorPosition: pos,
+        activePart: region.partId,
+        activeLyricLine: region.verseIndex,
+        lyricDraft: draft,
+        selection: null,
+        selectionAnchor: null,
+      },
     })
   }
 
@@ -389,14 +410,19 @@ export default function NotAngkaEditor() {
         cursorPosition = { partId, measureIndex: ann.measureIndex, noteIndex: Math.max(0, noteIndex) }
       }
     }
-    setEditorState({
-      mode: "annotation",
-      selectedAnnotationId: ann.id,
-      annotationBand: ann.partId === null ? "system" : "part",
-      cursorPosition,
-      activePart: ann.partId ?? editorState.activePart,
+    // Clicking an annotation enters annotation mode (committing any lyric draft first).
+    const result = enterMode(score, editorState, "annotation")
+    applyModeResult({
+      ...result,
+      editorStatePatch: {
+        ...result.editorStatePatch,
+        selectedAnnotationId: ann.id,
+        annotationBand: ann.partId === null ? "system" : "part",
+        cursorPosition,
+        activePart: ann.partId ?? editorState.activePart,
+      },
+      uiStatePatch: { ...result.uiStatePatch, panelMode: "annotation" },
     })
-    setUiState({ panelMode: "annotation" })
   }
 
   const handleCanvasHit: ScoreCanvasProps["onHit"] = (region, gesture) => {
@@ -413,7 +439,7 @@ export default function NotAngkaEditor() {
         if (gesture.kind === "click" && gesture.shiftKey) {
           handleShiftClickNote(region)
         } else {
-          handleNoteRegionHit(region, gesture.kind === "dblclick" ? "dblclick" : "click")
+          handleNoteRegionHit(region)
         }
         return
       case "collapsedBlock":
@@ -424,7 +450,6 @@ export default function NotAngkaEditor() {
         setEditorState({
           cursorPosition: { partId: region.partId, measureIndex: region.measureIndex, noteIndex: 0 },
           activePart: region.partId,
-          mode: "select",
           selection: null,
           selectionAnchor: null,
         })
@@ -450,7 +475,8 @@ export default function NotAngkaEditor() {
         handleAnnotationRegionHit(region)
         return
       case "lyric":
-        handleLyricRegionHit(region)
+        // Only a double click selects a syllable and enters lyrics mode.
+        if (gesture.kind === "dblclick") handleLyricRegionHit(region)
         return
       case "lineBreak":
         setScore(toggleLineBreak(score, region.measureIndex).score)
@@ -459,17 +485,7 @@ export default function NotAngkaEditor() {
         setScore(togglePageBreak(score, region.measureIndex).score)
         return
       case "deadSpace":
-        setEditorState({
-          mode: "select",
-          cursorPosition: null,
-          selection: null,
-          selectionAnchor: null,
-          selectedAnnotationId: null,
-          selectedSlurId: null,
-          selectedMeasureIndex: null,
-          selectedVoltaId: null,
-        })
-        setUiState({ panelMode: "none" })
+        applyModeResult(deselectAll(score, editorState))   // same as Escape
         return
     }
   }
@@ -965,6 +981,12 @@ export default function NotAngkaEditor() {
         }}
         isSlurActive={isSlurActive}
         editorMode={editorState.mode}
+        onModeChange={(mode) => {
+          const result = enterMode(score, editorState, mode)
+          if (result.score !== score) setScore(result.score)
+          if (Object.keys(result.editorStatePatch).length > 0) setEditorState(result.editorStatePatch)
+          if (Object.keys(result.uiStatePatch).length > 0) setUiState(result.uiStatePatch)
+        }}
         onPlaceDynamic={handlePlaceDynamic}
         onAddHairpin={handleAddHairpin}
         onAddTextAnnotation={handleAddTextAnnotation}

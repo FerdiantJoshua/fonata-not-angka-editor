@@ -28,6 +28,8 @@ export type {
   UserViewState,
   AnnotationSeed,
   ClipboardPayload,
+  LyricClipboard,
+  ClipboardContent,
 } from "./types"
 
 export {
@@ -42,7 +44,6 @@ export {
   MEASURE_RIGHT_PAD,
   BAR_NUMBER_BOX_WIDTH,
   BAR_NUMBER_BOX_HEIGHT_EXTRA,
-  BAR_NUMBER_BOX_TOP_MARGIN,
   SCORE_FONT,
   PART_NAME_DEFAULTS,
   PART_COLOR_MAP,
@@ -52,6 +53,9 @@ export {
   COLLAPSE_REJECT_MESSAGE,
   TUPLET_REJECT_MESSAGE,
   NAVIGATION_TEMPLATES,
+  LYRIC_FONT_SCALE,
+  ROW_SPACING_MAX,
+  resolveLyricFontSize,
 } from "./constants"
 export type { NavigationTemplate } from "./constants"
 

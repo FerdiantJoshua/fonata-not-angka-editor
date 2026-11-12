@@ -15,6 +15,7 @@
 //   tuplets.ts       — selection-first tuplet toggle (apply / un-tuplet), spec §3.5
 //   repeats.ts       — repeatStart/repeatEnd/repetitionCount setters (v31)
 //   voltas.ts        — volta CRUD + resolveVoltaAction (v31)
+//   modes.ts         — enterMode / commitLyricDraft: mode switching shared by keys and toolbar
 
 export * from "./entry"
 export * from "./navigation"
@@ -28,3 +29,4 @@ export * from "./tuplets"
 export * from "./new-score"
 export * from "./repeats"
 export * from "./voltas"
+export * from "./modes"

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import type { Duration, ClipboardPayload, PartShownLookup } from "@/src/model"
+import type { Duration, ClipboardContent, PartShownLookup } from "@/src/model"
 import {
   insertNoteAtCursor,
   insertRestAtCursor,
@@ -35,6 +35,13 @@ import {
   buildClipboardPayload,
   pasteAtCursor,
   cutSelection,
+  deleteSelection,
+  clearSyllables,
+  enterMode,
+  commitLyricDraft,
+  escapeStep,
+  copySyllables,
+  pasteSyllables,
   duplicateMeasure,
   collapseMeasures,
   expandMeasures,
@@ -45,10 +52,10 @@ import {
   resolveVoltaAction,
   applyVoltaAction,
 } from "@/src/model/mutations"
-import { setClipboard, getClipboard, readClipboardForPaste } from "@/src/model/clipboard"
+import { setClipboard, getClipboard, readClipboardForPaste, isLyricClipboard } from "@/src/model/clipboard"
 import { partById, noteAtCursor, annotationsAtSlot } from "@/src/model/accessors"
 import { toast } from "@/hooks/use-toast"
-import type { EditorStore, CursorPosition } from "@/src/store/useEditorStore"
+import type { EditorStore, EditorState, CursorPosition } from "@/src/store/useEditorStore"
 import type { Score } from "@/src/model"
 import { COLLAPSE_REJECT_MESSAGE, TUPLET_REJECT_MESSAGE } from "@/src/model"
 
@@ -105,6 +112,22 @@ const NAV_DIRECTION: Record<string, "left" | "right" | "up" | "down"> = {
   ArrowDown: "down",
 }
 
+// Applies enterMode's result through the store setters — the single path for keys and (via App) the toolbar.
+function switchMode(ctx: KeyContext, target: EditorState["mode"]): void {
+  const result = enterMode(ctx.score, ctx.editorState, target)
+  if (result.score !== ctx.score) ctx.setScore(result.score)
+  if (Object.keys(result.editorStatePatch).length > 0) ctx.setEditorState(result.editorStatePatch)
+  if (Object.keys(result.uiStatePatch).length > 0) ctx.setUiState(result.uiStatePatch)
+}
+
+// Escape, in stages (see escapeStep): range → single → no cursor → select mode.
+function deselectEverything(ctx: KeyContext): void {
+  const result = escapeStep(ctx.score, ctx.editorState)
+  if (result.score !== ctx.score) ctx.setScore(result.score)
+  if (Object.keys(result.editorStatePatch).length > 0) ctx.setEditorState(result.editorStatePatch)
+  if (Object.keys(result.uiStatePatch).length > 0) ctx.setUiState(result.uiStatePatch)
+}
+
 // ── Global keys (active in every mode) ────────────────────────────────────────
 // Returns true when the key was consumed so dispatchKeyDown can early-return.
 export function handleGlobalKey(ctx: KeyContext): boolean {
@@ -126,31 +149,30 @@ export function handleGlobalKey(ctx: KeyContext): boolean {
     e.preventDefault(); onOpenFile?.(); return true
   }
 
+  // Ctrl+Alt+S — enter select mode.
+  if (e.ctrlKey && e.altKey && !e.shiftKey && (e.code === "KeyS" || e.key === "s" || e.key === "S")) {
+    e.preventDefault()
+    switchMode(ctx, "select")
+    return true
+  }
+
+  // Ctrl+Alt+I / Ctrl+Alt+L — enter input / lyrics mode from any mode, so modes can switch directly.
+  if (e.ctrlKey && e.altKey && !e.shiftKey && (e.code === "KeyI" || e.key === "i" || e.key === "I")) {
+    e.preventDefault()
+    switchMode(ctx, "input")
+    return true
+  }
+  if (e.ctrlKey && e.altKey && !e.shiftKey && (e.code === "KeyL" || e.key === "l" || e.key === "L")) {
+    e.preventDefault()
+    switchMode(ctx, "lyrics")
+    return true
+  }
+
   // Ctrl+Alt+K — enter annotation mode (M5)
   // Checked before the Ctrl+K key-change handler, which requires !altKey.
   if (e.ctrlKey && e.altKey && (e.code === "KeyK" || e.key === "k" || e.key === "K")) {
     e.preventDefault()
-    let pos = cursorPosition
-    if (!pos) {
-      const activePart =
-        score.parts.find((p) => p.id === editorState.activePart && p.visible) ??
-        score.parts.find((p) => p.visible) ??
-        score.parts[0]
-      if (!activePart) return true
-      pos = { partId: activePart.id, measureIndex: 0, noteIndex: 0 }
-    }
-    const curNote = noteAtCursor(score, pos)
-    const existing = findAnnotationAtSlot(score, pos.partId, pos.measureIndex, curNote?.id ?? null)
-    setEditorState({
-      mode: "annotation",
-      cursorPosition: pos,
-      activePart: pos.partId,
-      annotationBand: "part",
-      selectedAnnotationId: existing?.id ?? null,
-      selection: null,
-      selectionAnchor: null,
-    })
-    setUiState({ panelMode: "annotation" })
+    switchMode(ctx, "annotation")
     return true
   }
 
@@ -178,16 +200,16 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
   const { e, score, editorState, setScore, setEditorState, setUiState } = ctx
   const { cursorPosition } = editorState
 
-  // Enter / Escape exit to select mode (works even without a cursor). Escape clears an active
-  // range selection first — a second Escape (with no range left) exits the mode.
-  if (e.key === "Enter" || e.key === "Escape") {
+  // Enter exits to select mode (works even without a cursor). Escape steps back: range → single
+  // selection → no cursor → select mode.
+  if (e.key === "Escape") {
     e.preventDefault()
-    if (e.key === "Escape" && editorState.selection && editorState.selection.length > 0) {
-      setEditorState(collapseSelection(editorState))
-      return
-    }
-    setEditorState({ mode: "select" })
-    setUiState({ panelMode: "score" })
+    deselectEverything(ctx)
+    return
+  }
+  if (e.key === "Enter") {
+    e.preventDefault()
+    switchMode(ctx, "select")
     return
   }
   if (!cursorPosition) return
@@ -304,29 +326,20 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
 export function handleLyricsModeKey(ctx: KeyContext): void {
   const { e, score, editorState, setScore, setEditorState } = ctx
   const { cursorPosition } = editorState
+  // Escape steps back: range → single selection → no cursor → select mode.
+  if (e.key === "Escape") {
+    e.preventDefault()
+    deselectEverything(ctx)
+    return
+  }
   if (!cursorPosition) return
   const { activeLyricLine, lyricDraft } = editorState
   const part = partById(score, cursorPosition.partId)
   const curNote = noteAtCursor(score, cursorPosition)
   const curNoteId = curNote?.id ?? null
 
-  // Returns score unchanged when nothing changes, so pure navigation creates no undo entry.
-  const commit = (connector: "none" | "hyphen" | "extend" | "preserve"): Score => {
-    if (!curNoteId || !part) return score
-    const existing = part.lyricLines[activeLyricLine]?.syllables[curNoteId]
-    const conn = connector === "preserve" ? (existing?.connector ?? "none") : connector
-    const willClear = lyricDraft === "" && (
-      conn === "none" ||
-      (connector === "preserve" && (existing?.text ?? "") !== "")
-    )
-    if (willClear) {
-      if (!existing) return score
-      return setSyllable(score, cursorPosition.partId, activeLyricLine, curNoteId, "", "none").score
-    } else if (existing && existing.text === lyricDraft && existing.connector === conn) {
-      return score
-    }
-    return setSyllable(score, cursorPosition.partId, activeLyricLine, curNoteId, lyricDraft, conn).score
-  }
+  const commit = (connector: "none" | "hyphen" | "extend" | "preserve"): Score =>
+    commitLyricDraft(score, editorState, connector)
 
   const draftAt = (s: Score, pos: CursorPosition, verse: number): string => {
     const p = partById(s, pos.partId)
@@ -335,12 +348,70 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
     return p?.lyricLines[verse]?.syllables[n.id]?.text ?? ""
   }
 
-  // Exit lyrics mode (Enter / Escape) — commit then return to select.
-  if (e.key === "Enter" || e.key === "Escape") {
+  // A lyric range exists when the note selection (same fields as select mode) is on this part.
+  const rangeIds: string[] | null =
+    editorState.selection && editorState.selection.length > 0 &&
+    editorState.selectionAnchor?.partId === cursorPosition.partId
+      ? editorState.selection
+      : null
+  const clearRange = collapseSelection(editorState)
+
+  // Exit lyrics mode (Enter) — commit then return to select.
+  if (e.key === "Enter") {
+    e.preventDefault()
+    switchMode(ctx, "select")
+    return
+  }
+
+  // Lyric clipboard: Ctrl+C / Ctrl+X / Ctrl+V act on the active verse's syllables only.
+  // The note clipboard is never touched here (lyrics mode consumes these keys).
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "c" || e.key === "x" || e.key === "v")) {
+    e.preventDefault()
+    const committed = commit("preserve")
+    if (e.key === "c" || e.key === "x") {
+      const ids = rangeIds ?? (curNoteId ? [curNoteId] : [])
+      if (ids.length === 0) return
+      setClipboard(copySyllables(committed, cursorPosition.partId, activeLyricLine, ids))
+      if (e.key === "x") {
+        const cleared = clearSyllables(committed, cursorPosition.partId, activeLyricLine, ids).score
+        if (cleared !== score) setScore(cleared)
+        setEditorState({ lyricDraft: draftAt(cleared, cursorPosition, activeLyricLine), ...clearRange })
+      } else if (committed !== score) {
+        setScore(committed)
+      }
+      return
+    }
+    const clip = getClipboard()
+    if (!isLyricClipboard(clip)) return   // a copied note run is not pasteable onto lyrics
+    const pasted = pasteSyllables(committed, cursorPosition, activeLyricLine, clip, ctx.isPartShownAt)
+    if (pasted.score !== score) setScore(pasted.score)
+    setEditorState({
+      cursorPosition: pasted.newCursor,
+      lyricDraft: draftAt(pasted.score, pasted.newCursor, activeLyricLine),
+      ...clearRange,
+    })
+    return
+  }
+
+  // Range selection (Shift+← / →): commit the draft, then extend like select mode does.
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
     e.preventDefault()
     const newScore = commit("preserve")
     if (newScore !== score) setScore(newScore)
-    setEditorState({ mode: "select", lyricDraft: "" })
+    const patch = extendSelection(newScore, editorState, e.key === "ArrowRight" ? "right" : "left", ctx.isPartShownAt)
+    setEditorState({
+      ...patch,
+      lyricDraft: patch.cursorPosition ? draftAt(newScore, patch.cursorPosition, activeLyricLine) : lyricDraft,
+    })
+    return
+  }
+
+  // Delete / Backspace with a range — clear the active verse's syllables there, one score write.
+  if (rangeIds && (e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey) {
+    e.preventDefault()
+    const cleared = clearSyllables(score, cursorPosition.partId, activeLyricLine, rangeIds).score
+    if (cleared !== score) setScore(cleared)
+    setEditorState({ lyricDraft: draftAt(cleared, cursorPosition, activeLyricLine), ...clearRange })
     return
   }
 
@@ -351,7 +422,7 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
     const newScore = commit(connector)
     if (newScore !== score) setScore(newScore)
     const newPos = lyricCursorStep(newScore, cursorPosition, "next", ctx.isPartShownAt)
-    setEditorState({ cursorPosition: newPos, lyricDraft: draftAt(newScore, newPos, activeLyricLine) })
+    setEditorState({ cursorPosition: newPos, lyricDraft: draftAt(newScore, newPos, activeLyricLine), ...clearRange })
     return
   }
 
@@ -361,7 +432,7 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
     const newScore = commit("preserve")
     if (newScore !== score) setScore(newScore)
     const newPos = lyricCursorStep(newScore, cursorPosition, e.key === "ArrowRight" ? "next" : "prev", ctx.isPartShownAt)
-    setEditorState({ cursorPosition: newPos, lyricDraft: draftAt(newScore, newPos, activeLyricLine) })
+    setEditorState({ cursorPosition: newPos, lyricDraft: draftAt(newScore, newPos, activeLyricLine), ...clearRange })
     return
   }
 
@@ -373,7 +444,7 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
     const verseCount = partById(newScore, cursorPosition.partId)?.lyricLines.length ?? 1
     const delta = e.key === "ArrowDown" ? 1 : -1
     const newVerse = Math.max(0, Math.min(activeLyricLine + delta, Math.max(0, verseCount - 1)))
-    setEditorState({ activeLyricLine: newVerse, lyricDraft: draftAt(newScore, cursorPosition, newVerse) })
+    setEditorState({ activeLyricLine: newVerse, lyricDraft: draftAt(newScore, cursorPosition, newVerse), ...clearRange })
     return
   }
 
@@ -404,6 +475,7 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
         activePart: targetId,
         activeLyricLine: newVerse,
         lyricDraft: draftAt(newScore, newPos, newVerse),
+        ...clearRange,
       })
     } else if (newScore !== score) {
       setScore(newScore)
@@ -448,57 +520,16 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     return score
   }
 
-  // Ctrl+Alt+L — enter lyrics mode at the current cursor
-  // Ctrl+L alone is browser-reserved (address bar focus) and can't be preventDefault'd.
-  if (e.ctrlKey && e.altKey && (e.key === "L" || e.key === "l")) {
-    e.preventDefault()
-    let pos = cursorPosition
-    if (!pos) {
-      const activePart =
-        score.parts.find((p) => p.id === editorState.activePart && p.visible) ??
-        score.parts.find((p) => p.visible) ??
-        score.parts[0]
-      if (!activePart) return
-      pos = { partId: activePart.id, measureIndex: 0, noteIndex: 0 }
-    }
-    const ensured = ensureFirstVerse(score, pos.partId)
-    if (ensured.score !== score) setScore(ensured.score)
-    const p = partById(ensured.score, pos.partId)
-    const n = noteAtCursor(ensured.score, pos)
-    const draft = (n && p?.lyricLines[ensured.verseIndex]?.syllables[n.id]?.text) || ""
-    setEditorState({
-      mode: "lyrics",
-      cursorPosition: pos,
-      activePart: pos.partId,
-      activeLyricLine: ensured.verseIndex,
-      lyricDraft: draft,
-      selection: null,
-      selectionAnchor: null,
-    })
-    return
-  }
-
   // Mode transitions
-  if ((e.key === "Enter" && !e.ctrlKey && !e.shiftKey) ||
-    (e.key === "i" && !e.ctrlKey && mode === "select")) {
+  if (e.key === "Enter" && !e.ctrlKey && !e.shiftKey) {
     e.preventDefault()
-    if (cursorPosition === null) {
-      const activePart = score.parts.find((p) => p.visible) ?? score.parts[0]
-      if (activePart) {
-        setEditorState({
-          mode: "input",
-          cursorPosition: { partId: activePart.id, measureIndex: 0, noteIndex: 0 },
-          activePart: activePart.id,
-        })
-      }
-    } else {
-      setEditorState({ mode: "input" })
-    }
+    switchMode(ctx, "input")
     return
   }
+  // Escape steps back: range → single selection → no cursor → select mode.
   if (e.key === "Escape") {
     e.preventDefault()
-    setEditorState({ mode: "select", selectedSlurId: null, selectedMeasureIndex: null })
+    deselectEverything(ctx)
     return
   }
 
@@ -557,8 +588,19 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
   if (e.ctrlKey && !e.shiftKey && e.key === "v") {
     e.preventDefault()
     if (!cursorPosition) return
-    const applyPaste = (payload: ClipboardPayload | null) => {
-      if (!payload) return
+    const applyPaste = (content: ClipboardContent | null) => {
+      if (!content) return
+      if (isLyricClipboard(content)) {
+        // Lyric run: write syllables onto the active verse; notes are untouched.
+        const ensured = ensureFirstVerse(score, cursorPosition!.partId)
+        const verseCount = partById(ensured.score, cursorPosition!.partId)?.lyricLines.length ?? 1
+        const verse = Math.min(editorState.activeLyricLine, verseCount - 1)
+        const pasted = pasteSyllables(ensured.score, cursorPosition!, verse, content, ctx.isPartShownAt)
+        if (pasted.score !== score) setScore(pasted.score)
+        setEditorState({ cursorPosition: pasted.newCursor })
+        return
+      }
+      const payload = content
       const result = pasteAtCursor(score, cursorPosition!, payload)
       if (result.rejected) {
         console.warn("[paste]", result.rejectionMessage)
@@ -652,6 +694,16 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
         toast({ title: "Can't create volta", description: "That range overlaps an existing volta.", variant: "destructive" })
         break
     }
+    return
+  }
+
+  // ── B — open measure properties for the cursor's measure (the keyboard twin of a barline click)
+  // Matched by physical key so Caps Lock (key "B", no shift) behaves the same; Shift+B stays free.
+  if (e.code === "KeyB" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    e.preventDefault()
+    if (!cursorPosition) return
+    setEditorState({ selectedMeasureIndex: cursorPosition.measureIndex })
+    setUiState({ panelMode: "measure" })
     return
   }
 
@@ -821,6 +873,15 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     // Delete / Backspace — delete note
     if ((e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey) {
       e.preventDefault()
+      // A range selection deletes the whole (tuplet-expanded) range in one score write.
+      if (editorState.selection && editorState.selection.length > 1) {
+        const partId = editorState.selectionAnchor?.partId ?? cursorPosition.partId
+        const expanded = normalizeSelectionForClipboard(score, partId, editorState.selection)
+        const result = deleteSelection(score, partId, expanded)
+        setScore(result.score)
+        setEditorState({ cursorPosition: result.newCursor, activePart: partId, ...collapseSelection(editorState) })
+        return
+      }
       const result = deleteAtCursor(scoreForEdit(), cursorPosition)
       setScore(result.score)
       setEditorState({ cursorPosition: result.newCursor })

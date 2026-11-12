@@ -6,12 +6,19 @@
 // but never blocks the internal clipboard from working.
 
 import { toast } from "@/hooks/use-toast"
-import type { ClipboardPayload } from "./types"
+import type { ClipboardPayload, ClipboardContent, LyricClipboard } from "./types"
 
-let _clipboard: ClipboardPayload | null = null
+let _clipboard: ClipboardContent | null = null
 
-export function setClipboard(payload: ClipboardPayload): void {
+export function isLyricClipboard(content: ClipboardContent | null): content is LyricClipboard {
+  return content !== null && (content as LyricClipboard).kind === "lyrics"
+}
+
+// One slot for both kinds: a later copy of either kind replaces the earlier one. Only note
+// payloads are mirrored to the system clipboard; lyric runs stay in memory.
+export function setClipboard(payload: ClipboardContent): void {
   _clipboard = payload
+  if (isLyricClipboard(payload)) return
   void navigator.clipboard?.writeText(JSON.stringify(payload)).catch((err) => {
     console.warn("[clipboard] system clipboard mirror write failed", err)
     toast({
@@ -22,7 +29,7 @@ export function setClipboard(payload: ClipboardPayload): void {
   })
 }
 
-export function getClipboard(): ClipboardPayload | null {
+export function getClipboard(): ClipboardContent | null {
   return _clipboard
 }
 
@@ -37,7 +44,7 @@ function isClipboardPayload(value: unknown): value is ClipboardPayload {
 
 // Internal clipboard wins; falls back to the system clipboard only when it holds a
 // schemaVersion-tagged payload. Returns null (with a toast) when nothing usable is available.
-export async function readClipboardForPaste(): Promise<ClipboardPayload | null> {
+export async function readClipboardForPaste(): Promise<ClipboardContent | null> {
   if (_clipboard) return _clipboard
   try {
     const text = await navigator.clipboard?.readText()

@@ -6,6 +6,25 @@ Organized newest-first by change/milestone.
 
 ---
 
+## editing-ergonomics-batch (2026-11-12)
+
+Seven small editing fixes shipped together, ahead of anacrusis (which renumbers the bar-number box this batch rewires). Format 3.2→3.3, additive. Full reasoning: `openspec/changes/editing-ergonomics-batch/design.md`.
+
+- **Lyric size is `number | null`, not a plain number.** `null` keeps following `fontSize × 0.82`, so old files and the global font slider behave as before. Verse line height and first-baseline gap scale with the lyric size but never go below today's 14px / 12px.
+- **Syllable widths were measured too small** (scaled by 0.85 twice). Now measured once at the resolved lyric size, so lyric slots in existing scores widen slightly. Intentional.
+- **Bar-number box reserves `max(box, bands)`, not `box + bands`.** Bands bottom-align on the notes, the box top-aligns. The box is `fontSize + 4` tall now (the old 2px top margin is gone), so rows without bands are 2px shorter; rows with bands save up to a box height. `barNumberBoxBottom` was deleted outright so the compiler found its five consumers. The key/meter label now hangs from the top of the band stack instead of sitting at the old box bottom.
+- **`deleteAtCursor` moved to `clipboard-ops.ts`** (next to `cutSelection`) because it now delegates to `deleteSelection` → `clearRangeToRests`, shared with cut; `entry.ts` can't import `clipboard-ops` without a cycle. Delete now also detaches lyrics/slurs/annotations (single delete used to orphan them).
+- **Lyrics mode reuses the note `selection`/`selectionAnchor`.** The highlight is drawn by the lyric pass (it owns the per-verse baselines) as `screen-only` rects.
+- **One clipboard, polymorphic** (`ClipboardContent = ClipboardPayload | LyricClipboard`, the latter tagged `kind: "lyrics"`, in-memory only, no system mirror). First shipped as two independent slots; reversed because copying lyrics then pasting from select mode silently did nothing. Paste dispatches on kind, so a lyric run pastes onto lyrics in any mode.
+- **`enterMode` / `commitLyricDraft` in `src/model/mutations/modes.ts`** serve both keys and toolbar buttons. Re-pressing the current mode is a no-op except annotation (re-resolves the annotation at the cursor) and select (clears a selected slur/measure, as Escape did).
+- **Follow-ups in the same change:** `ScoreDisplaySettings.rowSpacing` (default 0, slider max `ROW_SPACING_MAX` = 80) adds a gap between system rows only, separate from `lineSpacing` (between parts); also in format 3.3. Coda glyph multiplier 2.2 → 1.5 so it sits level with other annotations instead of rising above the bar-number box. Display-setting sliders in the properties panel are debounced (200ms, flushed on release) via `DebouncedSlider`.
+- **Mode changes are explicit.** Escape steps back (`escapeStep`: range → single → no cursor → select mode); a void click always clears selection + cursor (`deselectAll`) but never changes mode. Clicking an annotation enters annotation mode, double-clicking a lyric enters lyrics mode (single click does nothing), clicking a note keeps the current mode. Lyric syllable `<text>` is `pointer-events: none` so clicks reach the hit rect beneath (before, they fell through to the note hit-test, which is why clicking lyrics did not enter lyrics mode). Select mode is entered with `Ctrl+Alt+S` or its button. Clicking a note/lyric in lyrics mode commits the draft first. Double-click no longer enters input mode.
+- **`B`** matches `e.code === "KeyB"` so Caps Lock works; Shift+B stays free.
+
+**QA note:** browser-checked on `localhost:5173` — lyric size slider (toggle + px), range delete + one-step undo, lyric range highlight + clear, lyric copy Soprano→Alto, mode buttons (draft survives Select, Input then `→` moves the cursor), `B` panel open/close/re-target, bar-number box placement on demo rows with volta + `rit.`, key change, and no annotations. **Not verified in the browser:** print preview (highlight and layout rely on the existing `.screen-only` print rule and the shared layout path), and the toolbar buttons at narrow widths. The slider undo granularity matches the existing font-size slider (one step per tick). The 2px-shorter rows move page breaks in existing scores; the existing pagination tests still pass.
+
+---
+
 ## Fonata rename + small polish (2026-11-08)
 
 Product renamed to **Fonata**, plus five small adjustments. Spec v32→v33, file format 3.1→3.2.

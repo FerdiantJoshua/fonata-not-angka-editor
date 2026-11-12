@@ -124,6 +124,8 @@ const displaySettingsSchema = z.object({
   pageSize: pageSizeSchema.default("A4"),
   showBarNumbers: z.boolean().default(true),
   showAllPartsOnFirstSystem: z.boolean().default(false),   // added in v3.1
+  rowSpacing: z.number().default(0),                      // added in v3.3
+  lyricFontSize: z.number().nullable().default(null),      // added in v3.3
 })
 
 export const scoreSchema = z.object({

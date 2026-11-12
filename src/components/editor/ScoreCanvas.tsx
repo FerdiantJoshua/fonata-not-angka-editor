@@ -140,7 +140,7 @@ export function ScoreCanvas({
 
   const lyricElements = useMemo(
     () => renderLyrics(plan, score, editorState),
-    [plan, score, editorState.mode, editorState.cursorPosition, editorState.activeLyricLine, editorState.lyricDraft],
+    [plan, score, editorState.mode, editorState.cursorPosition, editorState.activeLyricLine, editorState.lyricDraft, editorState.selection],
   )
 
   const annotationElements = useMemo(

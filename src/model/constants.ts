@@ -1,6 +1,6 @@
 import type { Duration, PageSize, ScoreDisplaySettings } from "./types"
 
-export const CURRENT_VERSION = "3.2"
+export const CURRENT_VERSION = "3.3"
 
 // Page dimensions at 96dpi.
 export const PAGE_PIXEL_SIZES: Record<PageSize, { width: number; height: number }> = {
@@ -25,6 +25,19 @@ export const DEFAULT_DISPLAY_SETTINGS: ScoreDisplaySettings = {
   pageSize: "A4",
   showBarNumbers: true,
   showAllPartsOnFirstSystem: false,
+  rowSpacing: 0,
+  lyricFontSize: null,
+}
+
+// Upper bound for the Row Spacing slider (px) — keeps rows on a page, not a page apart.
+export const ROW_SPACING_MAX = 80
+
+// Lyric text size relative to the score font when ScoreDisplaySettings.lyricFontSize is null.
+export const LYRIC_FONT_SCALE = 0.82
+
+// Lyric text size in px: the explicit setting, else the score font scaled.
+export function resolveLyricFontSize(displaySettings: ScoreDisplaySettings): number {
+  return displaySettings.lyricFontSize ?? displaySettings.fontSize * LYRIC_FONT_SCALE
 }
 
 // Overline count per duration. Dot notes use this same mapping, keyed by their own duration.
@@ -43,7 +56,6 @@ export const MEASURE_LEFT_PAD = 10  // px — space before first note in a measu
 export const MEASURE_RIGHT_PAD = 8  // px — space after last note in a measure
 export const BAR_NUMBER_BOX_WIDTH = 28  // px — width of the bar number box at start of each row
 export const BAR_NUMBER_BOX_HEIGHT_EXTRA = 4   // px — bar number box height = fontSize + this
-export const BAR_NUMBER_BOX_TOP_MARGIN = 2     // px — gap from row top to bar number box top
 
 // Score font — CSS variable so it can be swapped during development
 export const SCORE_FONT = "'EB Garamond', 'Libre Baskerville', 'Cambria', serif"

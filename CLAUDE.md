@@ -52,6 +52,7 @@ src/model/                              data layer
     new-score.ts     createNewScore — pure New Score builder, extracted from App.tsx for testability
     repeats.ts       setRepeatStart/setRepeatEnd/setRepetitionCount — never touch barlineEnd
     voltas.ts        volta CRUD, resolveVoltaAction/applyVoltaAction (shared by toolbar + Ctrl+Shift+B)
+    modes.ts         enterMode, commitLyricDraft — mode switching shared by keys and the toolbar mode buttons
 
 src/io/                                 bytes ↔ Score pipeline, shared by file open and localStorage hydration
   notangka-file.ts   parseNotangka, serializeNotangka — envelope/bare-score/storage-dump shapes, two-tier failure model
@@ -123,6 +124,7 @@ Other docs: `fonata-spec-v33.md` (source of truth), `decision-history.md` (why),
 - `Part.hideWhenEmpty: boolean` — plain boolean (absent = false). A flagged part is omitted from any row where it is empty (rests/rest-dots only, no annotation/slur/span in or through the row). Layout is per row: `RowLayout.partOrder` is that row's part set; `LayoutPlan.partOrder` is all visible parts. Hiding is vertical only (widths/row packing use every visible part). `ScoreDisplaySettings.showAllPartsOnFirstSystem` exempts row 0.
 - `Annotation.bold?: boolean` — optional, absent = false (format v3.2). The schema keeps it absent rather than defaulting, so older files round-trip unchanged. `dynamic`/`navigation` always render bold regardless.
 - Saved files use the `.fonata` extension; Open also accepts legacy `.notangka` and `.json`. The file contents are still the `notangka` envelope.
+- `ScoreDisplaySettings.lyricFontSize: number | null` — `null` = follow `fontSize × LYRIC_FONT_SCALE`. Always read it through `resolveLyricFontSize()` (format v3.3).
 - `Score.voltas: Volta[]` — 1st/2nd-ending brackets as score-level spans (`{ id, startIndex, endIndex, text }`), same pattern as `slurs`/`annotations`, never per-measure flags. Ranges never overlap.
 
 ## Out of Scope for v1

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect, useRef } from "react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -14,6 +14,38 @@ import {
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { Slider } from "@/components/ui/slider"
+
+const SLIDER_DEBOUNCE_MS = 200   // delay before a dragged display-setting slider writes to the score
+
+// Slider that follows the thumb instantly but writes to the score only after the drag settles
+// (and on release), so dragging doesn't re-lay-out the whole score on every tick.
+function DebouncedSlider({ value, onCommit, min, max, step, className }: {
+  value: number; onCommit: (v: number) => void; min: number; max: number; step: number; className?: string
+}) {
+  const [local, setLocal] = useState(value)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pending = useRef<number | null>(null)
+  useEffect(() => { setLocal(value) }, [value])
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+  const flush = () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    if (pending.current !== null) { onCommit(pending.current); pending.current = null }
+  }
+  return (
+    <Slider
+      value={[local]}
+      onValueChange={([v]) => {
+        setLocal(v)
+        pending.current = v
+        if (timer.current) clearTimeout(timer.current)
+        timer.current = setTimeout(flush, SLIDER_DEBOUNCE_MS)
+      }}
+      onValueCommit={flush}
+      min={min} max={max} step={step} className={className}
+    />
+  )
+}
 import { Switch } from "@/components/ui/switch"
 import { ChevronRight, Music2, FileText, Settings2, Type, MousePointer2 } from "lucide-react"
 import {
@@ -24,7 +56,7 @@ import {
 } from "@/components/ui/accordion"
 import { keySignatureToName, nameToKeySignature } from "@/src/model/key-mapping"
 import type { Score, ScoreDisplaySettings, PageSize, Duration, Accidental, ArticulationMark, Annotation, Slur, MeasureProperty, BarlineType, Volta } from "@/src/model"
-import { NAVIGATION_TEMPLATES } from "@/src/model"
+import { NAVIGATION_TEMPLATES, resolveLyricFontSize, ROW_SPACING_MAX } from "@/src/model"
 
 type PanelMode = "none" | "score" | "note" | "slur" | "annotation" | "measure" | "volta"
 
@@ -469,14 +501,39 @@ function ScoreSettingsForm({
                 <Label className="text-xs text-muted-foreground">Font Size</Label>
                 <span className="text-xs text-muted-foreground">{displaySettings.fontSize}px</span>
               </div>
-              <Slider
-                value={[displaySettings.fontSize]}
-                onValueChange={([v]) => onDisplayChange({ fontSize: v })}
-                min={12}
-                max={28}
-                step={1}
-                className="w-full"
-              />
+              <DebouncedSlider value={displaySettings.fontSize} onCommit={(v) => onDisplayChange({ fontSize: v })} min={12} max={28} step={1} className="w-full" />
+            </div>
+
+            {/* Lyric Size — null = follow the score font */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="followScoreFont" className="text-xs text-muted-foreground">Lyric size: follow score font</Label>
+                <Switch
+                  id="followScoreFont"
+                  checked={displaySettings.lyricFontSize === null}
+                  onCheckedChange={(checked) =>
+                    onDisplayChange({ lyricFontSize: checked ? null : Math.round(resolveLyricFontSize(displaySettings)) })
+                  }
+                />
+              </div>
+              {displaySettings.lyricFontSize !== null && (
+                <>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs text-muted-foreground">Lyric Size</Label>
+                    <span className="text-xs text-muted-foreground">{displaySettings.lyricFontSize}px</span>
+                  </div>
+                  <DebouncedSlider value={displaySettings.lyricFontSize} onCommit={(v) => onDisplayChange({ lyricFontSize: v })} min={8} max={28} step={1} className="w-full" />
+                </>
+              )}
+            </div>
+
+            {/* Row Spacing — gap between system rows only */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs text-muted-foreground">Row Spacing</Label>
+                <span className="text-xs text-muted-foreground">{displaySettings.rowSpacing}px</span>
+              </div>
+              <DebouncedSlider value={displaySettings.rowSpacing} onCommit={(v) => onDisplayChange({ rowSpacing: v })} min={0} max={ROW_SPACING_MAX} step={2} className="w-full" />
             </div>
 
             {/* Line Spacing */}
@@ -485,14 +542,7 @@ function ScoreSettingsForm({
                 <Label className="text-xs text-muted-foreground">Line Spacing</Label>
                 <span className="text-xs text-muted-foreground">{displaySettings.lineSpacing}px</span>
               </div>
-              <Slider
-                value={[displaySettings.lineSpacing]}
-                onValueChange={([v]) => onDisplayChange({ lineSpacing: v })}
-                min={0}
-                max={30}
-                step={2}
-                className="w-full"
-              />
+              <DebouncedSlider value={displaySettings.lineSpacing} onCommit={(v) => onDisplayChange({ lineSpacing: v })} min={0} max={30} step={2} className="w-full" />
             </div>
 
             {/* Voice Row Height */}
@@ -501,14 +551,7 @@ function ScoreSettingsForm({
                 <Label className="text-xs text-muted-foreground">Voice Row Height</Label>
                 <span className="text-xs text-muted-foreground">{displaySettings.voiceRowHeight}px</span>
               </div>
-              <Slider
-                value={[displaySettings.voiceRowHeight]}
-                onValueChange={([v]) => onDisplayChange({ voiceRowHeight: v })}
-                min={24}
-                max={60}
-                step={2}
-                className="w-full"
-              />
+              <DebouncedSlider value={displaySettings.voiceRowHeight} onCommit={(v) => onDisplayChange({ voiceRowHeight: v })} min={24} max={60} step={2} className="w-full" />
             </div>
 
             <Separator />

@@ -4,7 +4,7 @@ import { DEMO_SCORE } from "@/src/model/demo-score"
 import { makeTestPart as makePart, makeTestScore as makeScore } from "@/src/model/test-helpers"
 import { collapseMeasures } from "@/src/model/mutations"
 import type { Score, LyricLine } from "@/src/model/types"
-import { computeLayout, flattenRows, packSpanLevels, ANNOTATION_BAND_BOTTOM_GAP } from "./layout"
+import { computeLayout, flattenRows, packSpanLevels, ANNOTATION_BAND_BOTTOM_GAP, VOLTA_BAND_HEIGHT, barNumberBoxHeight } from "./layout"
 import type { Annotation } from "@/src/model/types"
 
 describe("packSpanLevels — interval-overlap packing", () => {
@@ -102,7 +102,7 @@ describe("computeLayout — system annotation band bottom clearance", () => {
 
     const gap = (score: Score) => {
       const row = computeLayout(score, 794).pages[0].rows[0]
-      return row.partBaselines["s"] - row.partTops["s"]
+      return row.partBaselines["s"] - row.bandStackTop
     }
 
     const deltaNoFirstPartAnn = gap(withSysBandNoFirstPartAnn) - gap(noSysBand)
@@ -120,7 +120,7 @@ describe("computeLayout — system annotation band bottom clearance", () => {
 
     const gap = (score: Score) => {
       const row = computeLayout(score, 794).pages[0].rows[0]
-      return row.partBaselines["s"] - row.partTops["s"]
+      return row.partBaselines["s"] - row.bandStackTop
     }
 
     // No system band either way, so the fix's extra gap must never apply here.
@@ -173,9 +173,9 @@ describe("computeLayout — volta band (Pass 1, v31)", () => {
     })
     const row = computeLayout(score, 794).pages[0].rows[0]
     expect(row.voltaBandTop).not.toBeNull()
-    // labelBandH separates the two — the volta band must start no earlier than one label-band
-    // height below the bar-number box bottom.
-    expect(row.voltaBandTop!).toBeGreaterThan(row.barNumberBoxBottom)
+    // labelBandH separates the two — the volta band must start one label-band height below
+    // the top of the band stack.
+    expect(row.voltaBandTop!).toBeGreaterThan(row.bandStackTop)
   })
 
   it("does not reserve a band for a row the volta's range doesn't touch", () => {
@@ -340,5 +340,114 @@ describe("computeLayout — collapsed blocks render independent of part 0's visi
     expect(hiddenBlock).toBeDefined()
     expect(hiddenBlock?.collapsedCount).toBe(visibleBlock?.collapsedCount)
     expect(hiddenBlock?.measureIndex).toBe(visibleBlock?.measureIndex)
+  })
+})
+
+describe("computeLayout — lyric font size (Pass 1)", () => {
+  function lyricScore(displayOverrides: Partial<Score["displaySettings"]>): Score {
+    const part = makePart("s", "Soprano", 1)
+    part.lyricLines = [0, 1].map((v) => ({
+      verseNumber: v + 1,
+      syllables: Object.fromEntries(
+        part.measures[0].notes.map((note) => [note.id, { text: "la", connector: "none" as const }]),
+      ),
+    }))
+    return makeScore([part], { displaySettings: { ...DEFAULT_DISPLAY_SETTINGS, ...displayOverrides } })
+  }
+
+  function verseSpacing(score: Score): number {
+    const tops = computeLayout(score, 794).pages[0].rows[0].partLyricTops["s"]
+    return tops[1] - tops[0]
+  }
+
+  it("keeps today's verse tops at fontSize 16 with lyricFontSize null", () => {
+    const tops = computeLayout(lyricScore({ fontSize: 16, lyricFontSize: null }), 794).pages[0].rows[0].partLyricTops["s"]
+    const explicit = computeLayout(lyricScore({ fontSize: 16, lyricFontSize: 16 * 0.82 }), 794).pages[0].rows[0].partLyricTops["s"]
+    expect(tops).toEqual(explicit)
+    expect(tops[1] - tops[0]).toBe(14)
+  })
+
+  it("widens verse spacing when lyricFontSize is large", () => {
+    expect(verseSpacing(lyricScore({ lyricFontSize: 20 }))).toBeGreaterThan(14)
+  })
+
+  it("never shrinks verse spacing below today's value for a small lyric size", () => {
+    expect(verseSpacing(lyricScore({ lyricFontSize: 8 }))).toBe(14)
+  })
+
+  it("measures syllable width at the resolved lyric size", () => {
+    const sizes: number[] = []
+    computeLayout(lyricScore({ fontSize: 20, lyricFontSize: null }), 794, (text, size) => {
+      if (text === "la") sizes.push(size)
+      return 10
+    })
+    expect(sizes.length).toBeGreaterThan(0)
+    expect(sizes.every((size) => Math.abs(size - 16.4) < 1e-9)).toBe(true)
+  })
+})
+
+describe("computeLayout — bar-number box shares height with the top bands (Pass 1)", () => {
+  const boxH = barNumberBoxHeight(DEFAULT_DISPLAY_SETTINGS.fontSize)
+
+  function rowOf(score: Score) {
+    return computeLayout(score, 794).pages[0].rows[0]
+  }
+  // Height above the first part's baseline, which is what the reservation changes.
+  const aboveBaseline = (row: ReturnType<typeof rowOf>) => row.partBaselines["s"] - row.partTops["s"]
+
+  it("a row with no bands reserves exactly the box height above the notes, box resting on them", () => {
+    const row = rowOf(makeScore([makePart("s", "S", 1)]))
+    expect(row.bandStackTop).toBe(row.partTops["s"] + boxH)   // empty stack at the bottom of the region
+    expect(row.barNumberBoxTop).toBe(row.partTops["s"])
+    expect(row.barNumberBoxTop + boxH).toBeLessThanOrEqual(row.bandStackTop)
+  })
+
+  it("a band shorter than the box is absorbed: the row is no taller than the bare row", () => {
+    const part = makePart("s", "S", 1)
+    const bare = rowOf(makeScore([part]))
+    const withVolta = rowOf(makeScore([part], { voltas: [{ id: "v1", startIndex: 0, endIndex: 0, text: "1." }] }))
+    expect(VOLTA_BAND_HEIGHT).toBeLessThan(boxH + 1)
+    expect(aboveBaseline(withVolta)).toBe(aboveBaseline(bare))
+    // the band hugs the notes: its top sits one band-height above the notes' reserved top
+    expect(withVolta.voltaBandTop).toBe(withVolta.partTops["s"] + boxH - VOLTA_BAND_HEIGHT)
+  })
+
+  it("a stack taller than the box reserves the stack alone, with the box level with its top", () => {
+    const part = makePart("s", "S", 1)
+    const bare = rowOf(makeScore([part]))
+    const annotations: Annotation[] = [
+      { id: "a1", partId: null, measureIndex: 0, noteId: null, endNoteId: null, type: "text", value: "rit.", italic: false },
+    ]
+    const row = rowOf(makeScore([part], { annotations, voltas: [{ id: "v1", startIndex: 0, endIndex: 0, text: "1." }] }))
+    const stackH = row.partBaselines["s"] - row.bandStackTop - (bare.partBaselines["s"] - bare.bandStackTop)
+    expect(stackH).toBeGreaterThan(boxH)
+    expect(row.barNumberBoxTop).toBe(row.bandStackTop)
+    // taller stack still costs only (stack − box) more than the bare row, not the full stack
+    expect(aboveBaseline(row) - aboveBaseline(bare)).toBe(stackH - boxH)
+  })
+
+  it("keeps the band order label → volta → system", () => {
+    const part = makePart("s", "S", 2)
+    const base = makeScore([part])
+    const score = makeScore([part], {
+      measureProperties: [{ ...base.measureProperties[0], keyChange: { key: "G", tonicMode: "do" } }, base.measureProperties[1]],
+      voltas: [{ id: "v1", startIndex: 0, endIndex: 1, text: "1." }],
+      annotations: [{ id: "a1", partId: null, measureIndex: 0, noteId: null, endNoteId: null, type: "text", value: "rit.", italic: false }],
+    })
+    const row = rowOf(score)
+    expect(row.bandStackTop).toBeLessThan(row.voltaBandTop!)
+    expect(row.voltaBandTop!).toBeLessThan(row.systemAnnotationTop!)
+    expect(row.systemAnnotationTop!).toBeLessThan(row.partBaselines["s"])
+  })
+})
+
+describe("computeLayout — rowSpacing", () => {
+  it("adds the setting between system rows only, leaving row heights alone", () => {
+    const build = (rowSpacing: number) =>
+      computeLayout(makeScore([makePart("s", "S", 8)], { lineBreaks: [4], displaySettings: { ...DEFAULT_DISPLAY_SETTINGS, rowSpacing } }), 794).pages[0].rows
+    const [a0, a1] = build(0)
+    const [b0, b1] = build(20)
+    expect(b0.height).toBe(a0.height)
+    expect(b1.y - b0.y).toBe(a1.y - a0.y + 20)
   })
 })

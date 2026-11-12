@@ -162,6 +162,24 @@ describe("parseNotangka <-> serializeNotangka round-trip", () => {
   })
 })
 
+describe("parseNotangka — lyricFontSize (v3.3)", () => {
+  it("loads a 3.2 file without lyricFontSize, defaulting to null", () => {
+    const raw = JSON.parse(JSON.stringify(makeScore({ version: "3.2" })))
+    delete raw.displaySettings.lyricFontSize
+    const result = parseNotangka(JSON.stringify(raw))
+    expect(result.kind).toBe("success")
+    if (result.kind === "success") expect(result.score.displaySettings.lyricFontSize).toBeNull()
+  })
+
+  it("preserves lyricFontSize 14 through a round trip", () => {
+    const base = makeScore()
+    const score: Score = { ...base, displaySettings: { ...base.displaySettings, lyricFontSize: 14 } }
+    const result = parseNotangka(serializeNotangka(score, {}))
+    expect(result.kind).toBe("success")
+    if (result.kind === "success") expect(result.score.displaySettings.lyricFontSize).toBe(14)
+  })
+})
+
 describe("parseNotangka — part-hiding fields (v3.1)", () => {
   function make30Json() {
     const score = makeScore({ version: "3.0" })
@@ -192,7 +210,7 @@ describe("parseNotangka — part-hiding fields (v3.1)", () => {
     if (result.kind === "success") {
       expect(result.score.parts[0].hideWhenEmpty).toBe(true)
       expect(result.score.displaySettings.showAllPartsOnFirstSystem).toBe(true)
-      expect(result.score.version).toBe("3.2")
+      expect(result.score.version).toBe("3.3")
     }
   })
 

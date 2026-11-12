@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/tooltip"
 import { Separator } from "@/components/ui/separator"
 import type { Duration, Accidental, ArticulationMark, AnnotationType, DynamicValue } from "@/src/model"
+import type { EditorMode } from "@/src/model/mutations"
 
 interface ModeDisplay {
   text: string
@@ -39,6 +40,7 @@ interface ToolbarProps {
   onSlurToggle: () => void
   isSlurActive: boolean
   editorMode: string
+  onModeChange: (mode: EditorMode) => void   // same path as the keyboard's mode entry (enterMode)
   onPlaceDynamic: (value: DynamicValue) => void
   onAddHairpin: () => void
   onAddTextAnnotation: (type: AnnotationType, value: string) => void
@@ -50,12 +52,20 @@ interface ToolbarProps {
 
 const DYNAMIC_VALUES: DynamicValue[] = ["pp", "p", "mp", "mf", "f", "ff", "sfz"]
 
-const EDITOR_MODE_TO_DISPLAY: Record<string, ModeDisplay> = {
-  select: {text: "Selection Mode", dotCssClass: "bg-green-500"},
-  input: {text: "Input Mode", dotCssClass: "bg-yellow-500"},
-  lyrics: {text: "Lyric Mode", dotCssClass: "bg-purple-500"},
-  annotation: {text: "Annotation Mode", dotCssClass: "bg-blue-500"},
+const EDITOR_MODE_TO_DISPLAY: Record<EditorMode, ModeDisplay> = {
+  select: {text: "Select", dotCssClass: "bg-green-500"},
+  input: {text: "Input", dotCssClass: "bg-yellow-500"},
+  annotation: {text: "Annotation", dotCssClass: "bg-blue-500"},
+  lyrics: {text: "Lyrics", dotCssClass: "bg-purple-500"},
 }
+
+// Button order and the keyboard entry each one mirrors.
+const MODE_BUTTONS: { mode: EditorMode; tooltip: string; shortcut: string }[] = [
+  { mode: "select", tooltip: "Selection mode", shortcut: "Ctrl+Alt+S" },
+  { mode: "input", tooltip: "Note input mode", shortcut: "Ctrl+Alt+I" },
+  { mode: "annotation", tooltip: "Annotation mode", shortcut: "Ctrl+Alt+K" },
+  { mode: "lyrics", tooltip: "Lyrics mode", shortcut: "Ctrl+Alt+L" },
+]
 
 interface ToolbarButtonProps {
   children: React.ReactNode
@@ -65,6 +75,8 @@ interface ToolbarButtonProps {
   tooltip: string
   shortcut?: string
   className?: string
+  pressed?: boolean   // aria-pressed, for toggle-style buttons
+  keepFocus?: boolean // mousedown does not steal focus from the score
 }
 
 function ToolbarButton({
@@ -75,6 +87,8 @@ function ToolbarButton({
   tooltip,
   shortcut,
   className,
+  pressed,
+  keepFocus,
 }: ToolbarButtonProps) {
   return (
     <TooltipProvider delayDuration={300}>
@@ -82,6 +96,8 @@ function ToolbarButton({
         <TooltipTrigger asChild>
           <button
             onClick={onClick}
+            onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
+            aria-pressed={pressed}
             disabled={disabled}
             className={cn(
               "toolbar-btn h-8 w-8 text-sm font-medium",
@@ -114,6 +130,7 @@ export function Toolbar({
   onSlurToggle,
   isSlurActive,
   editorMode,
+  onModeChange,
   onPlaceDynamic,
   onAddHairpin,
   onAddTextAnnotation,
@@ -361,14 +378,23 @@ export function Toolbar({
         1./2.
       </ToolbarButton>
 
-      {/* Input Mode Indicator */}
-      <div className="ml-auto flex items-center gap-2">
-        <div className="flex items-center gap-1.5 rounded-md bg-secondary/80 px-2 py-1">
-          <div className={cn("h-2 w-2 rounded-full", EDITOR_MODE_TO_DISPLAY[editorMode].dotCssClass)} />
-          <span className="text-xs font-medium text-muted-foreground">
-            {EDITOR_MODE_TO_DISPLAY[editorMode].text}
-          </span>
-        </div>
+      {/* Mode buttons — each does exactly what its keyboard entry does */}
+      <div className="ml-auto flex items-center gap-1" role="group" aria-label="Editor mode">
+        {MODE_BUTTONS.map(({ mode, tooltip, shortcut }) => (
+          <ToolbarButton
+            key={mode}
+            active={editorMode === mode}
+            pressed={editorMode === mode}
+            keepFocus
+            onClick={() => onModeChange(mode)}
+            tooltip={tooltip}
+            shortcut={shortcut}
+            className="w-auto gap-1.5 px-2 text-xs"
+          >
+            <span className={cn("inline-block h-2 w-2 rounded-full", EDITOR_MODE_TO_DISPLAY[mode].dotCssClass)} />
+            {EDITOR_MODE_TO_DISPLAY[mode].text}
+          </ToolbarButton>
+        ))}
       </div>
     </div>
   )

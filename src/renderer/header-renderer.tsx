@@ -17,7 +17,6 @@ const ARRANGER_BOTTOM_GAP = 2       // px below arranger line
 const KEY_TIME_BOTTOM_GAP = 6       // px below key/time/tempo line
 // KEY_CHANGE_FONT_SCALE imported from layout.ts so the reserved band size can't drift from the rendered label.
 const KEY_CHANGE_X_INSET = 4        // px inset from measure left edge for key change label
-const KEY_CHANGE_Y_GAP = 4          // px above part top for key change label
 const FOOTER_FONT_SCALE = 0.75
 const FOOTER_Y_OFFSET = 12          // px the footer sits above the canvas bottom margin
 const PART_LABEL_FONT_SCALE = 0.7
@@ -348,7 +347,7 @@ export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.Rea
         : null
       if (!keyLabelText && !meterLabelText) continue
 
-      const y = row.barNumberBoxBottom - KEY_CHANGE_Y_GAP
+      const y = row.bandStackTop + labelFontSize   // label band is the top band of the stack; text hangs from its top
       let x = measure.x + KEY_CHANGE_X_INSET
 
       if (keyLabelText) {

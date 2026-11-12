@@ -1,5 +1,5 @@
 import type { Score } from "@/src/model"
-import { BAR_NUMBER_BOX_WIDTH, BAR_NUMBER_BOX_HEIGHT_EXTRA, BAR_NUMBER_BOX_TOP_MARGIN, SCORE_FONT } from "@/src/model"
+import { BAR_NUMBER_BOX_WIDTH, BAR_NUMBER_BOX_HEIGHT_EXTRA, SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, MeasureLayout, RowLayout } from "./layout"
 import { flattenRows } from "./layout"
 import { lineBreakHitValue, pageBreakHitValue, barlineHitValue } from "./hit-testing"
@@ -76,7 +76,7 @@ function drawBarNumberBox(
 ): React.ReactElement[] {
   const barNum = firstMeasure.measureIndex + 1
   const boxX = row.contentX - BAR_NUMBER_BOX_WIDTH
-  const boxY = row.y + BAR_NUMBER_BOX_TOP_MARGIN
+  const boxY = row.barNumberBoxTop
   const boxW = BAR_NUMBER_BOX_WIDTH - BAR_NUM_BOX_INNER_SHRINK
   const boxH = ds.fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA
 
@@ -224,7 +224,7 @@ function drawRepetitionCountLabel(
   ds: Score["displaySettings"],
   key: string,
 ): React.ReactElement {
-  const y = (row.voltaBandTop ?? row.barNumberBoxBottom) + ds.fontSize * REPETITION_COUNT_FONT_SCALE - REPETITION_COUNT_GAP
+  const y = (row.voltaBandTop ?? row.bandStackTop) + ds.fontSize * REPETITION_COUNT_FONT_SCALE - REPETITION_COUNT_GAP
   return (
     <text
       key={key}

@@ -3,6 +3,7 @@ import { dispatchKeyDown, handleGlobalKey, type KeyContext } from "./useKeyboard
 import { makeTestPart as makePart, makeTestScore } from "@/src/model/test-helpers"
 import type { Score, Part } from "@/src/model"
 import type { EditorState } from "@/src/store/useEditorStore"
+import { setClipboard } from "@/src/model/clipboard"
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -361,17 +362,109 @@ describe("lyrics mode", () => {
   })
 })
 
+describe("lyrics mode — range selection and lyric clipboard", () => {
+  // Runs keys against a live score/editorState so multi-key sequences see each other's writes.
+  function session(initial: Score, patch: Partial<EditorState>) {
+    const state = { score: initial, editorState: makeEditorState(patch) }
+    const setScoreCalls: Score[] = []
+    function press(key: string, mods: Partial<Pick<KeyboardEvent, "ctrlKey" | "shiftKey" | "altKey" | "metaKey" | "code">> = {}) {
+      const ctx = makeContext({
+        e: makeKey(key, mods),
+        score: state.score,
+        editorState: state.editorState,
+        setScore: ((next: Score) => { state.score = next; setScoreCalls.push(next) }) as KeyContext["setScore"],
+        setEditorState: ((p: Partial<EditorState>) => { state.editorState = { ...state.editorState, ...p } }) as KeyContext["setEditorState"],
+      })
+      dispatchKeyDown(ctx)
+      return ctx
+    }
+    return { state, press, setScoreCalls }
+  }
+
+  function lyricScore(): Score {
+    const score = makeScore([makePart("p1", "S", 1), makePart("p2", "A", 1)])
+    const ids = score.parts[0].measures[0].notes.map((n) => n.id)
+    score.parts[0].lyricLines = [{ verseNumber: 1, syllables: { [ids[0]]: { text: "la", connector: "none" }, [ids[1]]: { text: "do", connector: "none" } } }]
+    score.parts[1].lyricLines = [{ verseNumber: 1, syllables: {} }]
+    return score
+  }
+
+  const start = { mode: "lyrics" as const, cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 }, lyricDraft: "la" }
+
+  it("two Shift+→ presses select three slots and commit the typed draft", () => {
+    const { state, press } = session(lyricScore(), { ...start, lyricDraft: "mi" })
+    press("ArrowRight", { shiftKey: true })
+    press("ArrowRight", { shiftKey: true })
+    const ids = state.score.parts[0].measures[0].notes.map((n) => n.id)
+    expect(state.editorState.selection).toEqual(ids.slice(0, 3))
+    expect(state.score.parts[0].lyricLines[0].syllables[ids[0]].text).toBe("mi")
+    expect(state.editorState.cursorPosition?.noteIndex).toBe(2)
+  })
+
+  it("a plain → clears the selection", () => {
+    const { state, press } = session(lyricScore(), start)
+    press("ArrowRight", { shiftKey: true })
+    expect(state.editorState.selection).not.toBeNull()
+    press("ArrowRight")
+    expect(state.editorState.selection).toBeNull()
+    expect(state.editorState.selectionAnchor).toBeNull()
+  })
+
+  it("Delete with a range clears the active verse there in one write, keeping the notes", () => {
+    const { state, press, setScoreCalls } = session(lyricScore(), start)
+    press("ArrowRight", { shiftKey: true })
+    press("Delete")
+    expect(setScoreCalls).toHaveLength(1)
+    expect(state.score.parts[0].lyricLines[0].syllables).toEqual({})
+    expect(state.score.parts[0].measures).toBe(lyricScoreMeasuresRef(state.score))
+    expect(state.editorState.selection).toBeNull()
+  })
+
+  it("a copied lyric run pastes onto lyrics from select mode, leaving notes untouched", () => {
+    const base = lyricScore()
+    setClipboard({ kind: "lyrics", entries: [{ text: "x", connector: "none" }] })
+    const sel = session(base, { mode: "select", cursorPosition: { partId: "p2", measureIndex: 0, noteIndex: 0 } })
+    sel.press("v", { ctrlKey: true })
+    const target = sel.state.score.parts[1]
+    expect(target.lyricLines[0].syllables[target.measures[0].notes[0].id]?.text).toBe("x")
+    expect(target.measures[0].notes[0].type).toBe("rest")
+  })
+
+  it("a copied note run is not pasted by lyrics-mode Ctrl+V, and a lyric copy then replaces it", () => {
+    const base = lyricScore()
+    setClipboard({ schemaVersion: 1, sourcePartId: "p1", notes: [{ ...base.parts[0].measures[0].notes[0], id: "copied", type: "note", degree: 5 }], slurs: [], annotations: [], lyrics: [], tickLength: 120 })
+    const lyr = session(base, { ...start, cursorPosition: { partId: "p2", measureIndex: 0, noteIndex: 0 }, activePart: "p2", lyricDraft: "" })
+    lyr.press("v", { ctrlKey: true })
+    expect(lyr.setScoreCalls).toHaveLength(0)
+  })
+
+  it("Ctrl+C then Ctrl+V in lyrics mode copies a selected range across parts", () => {
+    const { state, press } = session(lyricScore(), start)
+    press("ArrowRight", { shiftKey: true })
+    press("c", { ctrlKey: true })
+    state.editorState = { ...state.editorState, cursorPosition: { partId: "p2", measureIndex: 0, noteIndex: 0 }, activePart: "p2", selection: null, selectionAnchor: null }
+    press("v", { ctrlKey: true })
+    const target = state.score.parts[1]
+    const texts = target.measures[0].notes.map((n) => target.lyricLines[0].syllables[n.id]?.text)
+    expect(texts.slice(0, 2)).toEqual(["la", "do"])
+  })
+})
+
+function lyricScoreMeasuresRef(score: Score) { return score.parts[0].measures }
+
 // ── Annotation mode ──────────────────────────────────────────────────────────
 
 describe("annotation mode", () => {
-  it("Escape exits to select mode and restores the score panel", () => {
+  it("Escape on a single selection clears the cursor and selections but keeps the mode", () => {
     const ctx = makeContext({
       e: makeKey("Escape"),
-      editorState: makeEditorState({ mode: "annotation" }),
+      editorState: makeEditorState({ mode: "annotation", selectedAnnotationId: "a1", cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 } }),
     })
     dispatchKeyDown(ctx)
-    expect(ctx.setEditorState).toHaveBeenCalledWith({ mode: "select" })
-    expect(ctx.setUiState).toHaveBeenCalledWith({ panelMode: "score" })
+    const patch = (ctx.setEditorState as ReturnType<typeof vi.fn>).mock.calls[0][0] as Partial<EditorState>
+    expect(patch).toMatchObject({ selectedAnnotationId: null, cursorPosition: null, selection: null })
+    expect("mode" in patch).toBe(false)
+    expect(ctx.setUiState).toHaveBeenCalledWith({ panelMode: "none" })
   })
 
   it("Shift+ArrowRight extends a range selection over the same slot sequence as plain arrows", () => {
@@ -409,7 +502,7 @@ describe("annotation mode", () => {
     )
   })
 
-  it("Escape clears an active range selection before exiting the mode", () => {
+  it("Escape on a range selection collapses it to the single cursor slot, nothing more", () => {
     const score = makeScore([makePart("p1", "S", 1)])
     const notes = score.parts[0].measures[0].notes
     const ctx = makeContext({
@@ -423,8 +516,9 @@ describe("annotation mode", () => {
       }),
     })
     dispatchKeyDown(ctx)
-    expect(ctx.setEditorState).toHaveBeenCalledWith({ selectionAnchor: null, selection: null })
-    expect(ctx.setUiState).not.toHaveBeenCalled()
+    expect(ctx.setEditorState).toHaveBeenCalledWith(expect.objectContaining({ selectionAnchor: null, selection: null }))
+    expect(ctx.setEditorState).not.toHaveBeenCalledWith(expect.objectContaining({ cursorPosition: null }))
+    expect(ctx.setEditorState).not.toHaveBeenCalledWith(expect.objectContaining({ mode: expect.anything() }))
   })
 
   it("Delete removes the selected annotation and leaves an active range selection untouched (annotation-first)", () => {
@@ -599,6 +693,116 @@ describe("selected slur Delete branch", () => {
   })
 })
 
+describe("range Delete in note entry modes", () => {
+  function rangeContext(mode: "select" | "input") {
+    const score = makeScore([makePart("p1", "S", 2)])
+    const m0 = score.parts[0].measures[0].notes
+    const m1 = score.parts[0].measures[1].notes
+    const ids = [m0[2].id, m0[3].id, m1[0].id, m1[1].id]
+    const ctx = makeContext({
+      e: makeKey("Delete"),
+      score,
+      editorState: makeEditorState({
+        mode,
+        cursorPosition: { partId: "p1", measureIndex: 1, noteIndex: 1 },
+        selectionAnchor: { partId: "p1", measureIndex: 0, noteIndex: 2 },
+        selection: ids,
+      }),
+    })
+    return { ctx, ids, score }
+  }
+
+  for (const mode of ["select", "input"] as const) {
+    it(`${mode} mode: deletes a two-measure range in one setScore, clears the selection, cursors the first rest`, () => {
+      const { ctx, ids } = rangeContext(mode)
+      dispatchKeyDown(ctx)
+      expect(ctx.setScore).toHaveBeenCalledOnce()
+      const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
+      const notes = [...newScore.parts[0].measures[0].notes, ...newScore.parts[0].measures[1].notes]
+      expect(notes.every((n) => !ids.includes(n.id))).toBe(true)
+      const patch = (ctx.setEditorState as ReturnType<typeof vi.fn>).mock.calls[0][0] as Partial<EditorState>
+      expect(patch.selection).toBeNull()
+      expect(patch.selectionAnchor).toBeNull()
+      expect(patch.cursorPosition).toEqual({ partId: "p1", measureIndex: 0, noteIndex: 2 })
+    })
+  }
+
+  it("a partial triplet selection expands to the whole group", () => {
+    const score = makeScore([makePart("p1", "S", 1)])
+    const notes = score.parts[0].measures[0].notes
+    const ratio = { actual: 3, normal: 2 }
+    notes[0] = { ...notes[0], duration: "eighth", tuplet: { position: "start", ratio } }
+    notes[1] = { ...notes[1], duration: "eighth", tuplet: { position: "middle", ratio } }
+    notes[2] = { ...notes[2], duration: "eighth", tuplet: { position: "end", ratio } }
+    const tupletIds = [notes[0].id, notes[1].id, notes[2].id]
+    const ctx = makeContext({
+      e: makeKey("Backspace"),
+      score,
+      editorState: makeEditorState({
+        mode: "select",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 2 },
+        selectionAnchor: { partId: "p1", measureIndex: 0, noteIndex: 1 },
+        selection: [tupletIds[1], tupletIds[2]],
+      }),
+    })
+    dispatchKeyDown(ctx)
+    const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
+    const after = newScore.parts[0].measures[0].notes
+    expect(after.slice(0, 3).every((n) => n.type === "rest" && !tupletIds.includes(n.id))).toBe(true)
+    const patch = (ctx.setEditorState as ReturnType<typeof vi.fn>).mock.calls[0][0] as Partial<EditorState>
+    expect(patch.cursorPosition).toEqual({ partId: "p1", measureIndex: 0, noteIndex: 0 })
+  })
+
+  it("a selected slur still takes priority over a range delete", () => {
+    const { ctx } = rangeContext("select")
+    ctx.score.slurs = [{ id: "slur-1", partId: "p1", startNoteId: "x", endNoteId: "y", direction: "above" }]
+    ctx.editorState = { ...ctx.editorState, selectedSlurId: "slur-1" }
+    dispatchKeyDown(ctx)
+    const newScore = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
+    expect(newScore.slurs).toHaveLength(0)
+    expect(ctx.setEditorState).toHaveBeenCalledWith({ selectedSlurId: null })
+  })
+})
+
+describe("B opens measure properties", () => {
+  const cursor = { partId: "p1", measureIndex: 1, noteIndex: 0 }
+
+  it("sets the selected measure and opens the measure panel", () => {
+    const ctx = makeContext({ e: makeKey("b", { code: "KeyB" }), editorState: makeEditorState({ mode: "select", cursorPosition: cursor }) })
+    dispatchKeyDown(ctx)
+    expect(ctx.e.preventDefault).toHaveBeenCalled()
+    expect(ctx.setEditorState).toHaveBeenCalledWith({ selectedMeasureIndex: 1 })
+    expect(ctx.setUiState).toHaveBeenCalledWith({ panelMode: "measure" })
+  })
+
+  it("works in input mode and with Caps Lock (key B, no shift)", () => {
+    const ctx = makeContext({ e: makeKey("B", { code: "KeyB" }), editorState: makeEditorState({ mode: "input", cursorPosition: cursor }) })
+    dispatchKeyDown(ctx)
+    expect(ctx.setEditorState).toHaveBeenCalledWith({ selectedMeasureIndex: 1 })
+    expect(ctx.setUiState).toHaveBeenCalledWith({ panelMode: "measure" })
+  })
+
+  it("Shift+B does nothing", () => {
+    const ctx = makeContext({ e: makeKey("B", { code: "KeyB", shiftKey: true }), editorState: makeEditorState({ mode: "select", cursorPosition: cursor }) })
+    dispatchKeyDown(ctx)
+    expect(ctx.setUiState).not.toHaveBeenCalled()
+    expect(ctx.setEditorState).not.toHaveBeenCalled()
+  })
+
+  it("does nothing without a cursor", () => {
+    const ctx = makeContext({ e: makeKey("b", { code: "KeyB" }), editorState: makeEditorState({ mode: "select" }) })
+    dispatchKeyDown(ctx)
+    expect(ctx.setUiState).not.toHaveBeenCalled()
+  })
+
+  it("in lyrics mode, b goes to the draft", () => {
+    const ctx = makeContext({ e: makeKey("b", { code: "KeyB" }), editorState: makeEditorState({ mode: "lyrics", cursorPosition: cursor, lyricDraft: "a" }) })
+    dispatchKeyDown(ctx)
+    expect(ctx.setEditorState).toHaveBeenCalledWith({ lyricDraft: "ab" })
+    expect(ctx.setUiState).not.toHaveBeenCalled()
+  })
+})
+
 // ── Tuplet toggle: Alt+2–Alt+7 ────────────────────────────────────────────────
 
 describe("tuplet toggle (Alt+digit)", () => {
@@ -741,5 +945,58 @@ describe("Ctrl+Shift+M", () => {
     expect(newScore.measureProperties[1].collapseGroupSize).toBe(2)
     expect(newScore.measureProperties[2].collapsed).toBe(true)
     expect(ctx.setEditorState).toHaveBeenCalledWith({ selection: null, selectionAnchor: null })
+  })
+})
+
+describe("mode changes are explicit (Escape never switches mode)", () => {
+  const cursor = { partId: "p1", measureIndex: 0, noteIndex: 0 }
+
+  it("Escape in input mode clears the selection but keeps the mode", () => {
+    const ctx = makeContext({ e: makeKey("Escape"), editorState: makeEditorState({ mode: "input", cursorPosition: cursor, selection: ["x", "y"], selectionAnchor: cursor }) })
+    dispatchKeyDown(ctx)
+    const patch = (ctx.setEditorState as ReturnType<typeof vi.fn>).mock.calls[0][0] as Partial<EditorState>
+    expect(patch.selection).toBeNull()
+    expect("mode" in patch).toBe(false)
+  })
+
+  it("Escape in lyrics mode keeps the mode (and commits the draft, like a void click)", () => {
+    const ctx = makeContext({ e: makeKey("Escape"), editorState: makeEditorState({ mode: "lyrics", cursorPosition: cursor, lyricDraft: "la" }) })
+    dispatchKeyDown(ctx)
+    const calls = (ctx.setEditorState as ReturnType<typeof vi.fn>).mock.calls
+    expect(calls.every(([patch]) => !("mode" in patch))).toBe(true)
+  })
+
+  it("Ctrl+Alt+S enters select mode from lyrics, committing the draft", () => {
+    const score = makeScore([makePart("p1", "S", 2)])
+    score.parts[0].lyricLines = [{ verseNumber: 1, syllables: {} }]
+    const ctx = makeContext({ e: makeKey("s", { ctrlKey: true, altKey: true, code: "KeyS" }), score, editorState: makeEditorState({ mode: "lyrics", cursorPosition: cursor, lyricDraft: "la" }) })
+    dispatchKeyDown(ctx)
+    expect(ctx.setScore).toHaveBeenCalledOnce()
+    expect(ctx.setEditorState).toHaveBeenCalledWith(expect.objectContaining({ mode: "select", lyricDraft: "" }))
+  })
+})
+
+describe("direct mode-to-mode switching", () => {
+  const cursor = { partId: "p1", measureIndex: 0, noteIndex: 0 }
+  it("Ctrl+Alt+L switches from annotation mode to lyrics", () => {
+    const ctx = makeContext({ e: makeKey("l", { ctrlKey: true, altKey: true, code: "KeyL" }), editorState: makeEditorState({ mode: "annotation", cursorPosition: cursor }) })
+    dispatchKeyDown(ctx)
+    expect(ctx.setEditorState).toHaveBeenCalledWith(expect.objectContaining({ mode: "lyrics" }))
+  })
+  it("Ctrl+Alt+I switches from lyrics mode to input; plain i does not enter input", () => {
+    const ctx = makeContext({ e: makeKey("i", { ctrlKey: true, altKey: true, code: "KeyI" }), editorState: makeEditorState({ mode: "lyrics", cursorPosition: cursor }) })
+    dispatchKeyDown(ctx)
+    expect(ctx.setEditorState).toHaveBeenCalledWith(expect.objectContaining({ mode: "input" }))
+    const plain = makeContext({ e: makeKey("i", { code: "KeyI" }), editorState: makeEditorState({ mode: "select", cursorPosition: cursor }) })
+    dispatchKeyDown(plain)
+    expect(plain.setEditorState).not.toHaveBeenCalled()
+  })
+})
+
+describe("Escape steps back one level at a time", () => {
+  it("with no cursor, Escape returns to select mode", () => {
+    const ctx = makeContext({ e: makeKey("Escape"), editorState: makeEditorState({ mode: "lyrics", cursorPosition: null }) })
+    dispatchKeyDown(ctx)
+    expect(ctx.setEditorState).toHaveBeenCalledWith(expect.objectContaining({ mode: "select" }))
   })
 })

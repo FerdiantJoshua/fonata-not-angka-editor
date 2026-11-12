@@ -632,27 +632,6 @@ export function insertDotAtCursor(
   return placeSequence(score, cursor, handleBeatCrossing(score, cursor, [makeDot(dotDuration)]))
 }
 
-// ── deleteAtCursor ────────────────────────────────────────────────────────────
-
-export function deleteAtCursor(score: Score, cursor: CursorPosition): MutationResult {
-  const { partId, measureIndex, noteIndex } = cursor
-  const newParts = score.parts.map((p) => {
-    if (p.id !== partId) return p
-    return {
-      ...p,
-      measures: p.measures.map((m, i) => {
-        if (i !== measureIndex) return m
-        const newNotes = m.notes.map((n, ni) => {
-          if (ni !== noteIndex) return n
-          return { ...n, id: makeId(), type: "rest" as const, degree: null, octave: 0, accidental: null, articulations: [], tied: false }
-        })
-        return { ...m, notes: newNotes }
-      }),
-    }
-  })
-  return { score: { ...score, parts: newParts }, newCursor: cursor }
-}
-
 // ── Per-note toggles (accidental / articulation / tie / octave) ───────────────
 
 export function toggleAccidentalOnNote(

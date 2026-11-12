@@ -1,14 +1,15 @@
 import type { Score } from "@/src/model"
-import { SCORE_FONT } from "@/src/model"
+import { SCORE_FONT, resolveLyricFontSize } from "@/src/model"
 import type { LayoutPlan, RowLayout, NoteLayout } from "./layout"
-import { LYRIC_LINE_H, LYRIC_FIRST_BASELINE_GAP, flattenRows } from "./layout"
+import { lyricLineHeight, lyricFirstBaselineGap, flattenRows } from "./layout"
 import { resolveNoteSequence } from "@/src/model/mutations"
 import { lyricHitValue } from "./hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
 
 // ── Tunable visual constants ───────────────────────────────────────────────────
-const LYRIC_FONT_SCALE = 0.82          // lyric text size relative to score fontSize
 const LYRIC_TEXT_FILL = "#1a1a1a"
+const LYRIC_SELECTION_FILL = "rgba(30, 138, 94, 0.18)"   // lyric range highlight (screen-only)
+const LYRIC_SELECTION_PAD_BOTTOM = 4                     // px — highlight extends below the baseline for descenders
 const HYPHEN_GAP_SPACING = 26          // px — target gap per distributed hyphen
 const HYPHEN_MAX = 8                   // cap on distributed hyphens per gap
 const EXTEND_LINE_OFFSET = 2           // px below the lyric baseline
@@ -46,10 +47,12 @@ interface SlotEntry {
 export function renderLyrics(
   plan: LayoutPlan,
   score: Score,
-  editorState: Pick<EditorState, "mode" | "cursorPosition" | "activeLyricLine" | "lyricDraft">,
+  editorState: Pick<EditorState, "mode" | "cursorPosition" | "activeLyricLine" | "lyricDraft" | "selection">,
 ): React.ReactElement[][] {
   const elements: React.ReactElement[][] = plan.pages.map(() => [])
-  const fontSize = score.displaySettings.fontSize * LYRIC_FONT_SCALE
+  const fontSize = resolveLyricFontSize(score.displaySettings)
+  const lineHeight = lyricLineHeight(fontSize)
+  const firstBaselineGap = lyricFirstBaselineGap(fontSize)
 
   // noteId → { NoteLayout, RowLayout }
   const layoutMap = new Map<string, { nl: NoteLayout; row: RowLayout }>()
@@ -91,13 +94,13 @@ export function renderLyrics(
       const reservedTops = entry.row.partLyricTops[part.id]
       const reservedValues = reservedTops ? Object.values(reservedTops) : []
       if (reservedValues.length > 0) {
-        return Math.max(...reservedValues) + LYRIC_LINE_H
+        return Math.max(...reservedValues) + lineHeight
       }
       const nextPartId = entry.row.partOrder[entry.row.partOrder.indexOf(part.id) + 1]
       const contentBottom = nextPartId !== undefined
         ? (entry.row.partTops[nextPartId] ?? entry.row.rowContentBottom)
         : entry.row.rowContentBottom
-      return contentBottom + LYRIC_FIRST_BASELINE_GAP + verse * LYRIC_LINE_H
+      return contentBottom + firstBaselineGap + verse * lineHeight
     }
 
     for (let v = 0; v < part.lyricLines.length; v++) {
@@ -111,6 +114,33 @@ export function renderLyrics(
           entries[i]!.id === cursorNoteId
         ) return editorState.lyricDraft
         return sylOf(i)?.text ?? ""
+      }
+
+      // ── Range selection highlight (screen-only, active verse of the selection's part) ──
+      if (
+        editorState.mode === "lyrics" &&
+        v === editorState.activeLyricLine &&
+        editorState.selection && editorState.selection.length > 0 &&
+        editorState.cursorPosition?.partId === part.id
+      ) {
+        const selected = new Set(editorState.selection)
+        for (const entry of entries) {
+          if (!entry || !selected.has(entry.id)) continue
+          const baseline = baselineOf(entry, v)
+          if (baseline === null) continue
+          elements[entry.row.pageIndex].push(
+            <rect
+              key={`lyrsel-${part.id}-${v}-${entry.id}`}
+              className="screen-only"
+              x={entry.nl.slotX}
+              y={baseline - fontSize}
+              width={entry.nl.slotWidth}
+              height={fontSize + LYRIC_SELECTION_PAD_BOTTOM}
+              fill={LYRIC_SELECTION_FILL}
+              pointerEvents="none"
+            />
+          )
+        }
       }
 
       // ── Syllable text + active-slot draft/caret ──
@@ -158,7 +188,7 @@ export function renderLyrics(
               textAnchor="middle"
               dominantBaseline="auto"
               fontFamily={SCORE_FONT}
-              pointerEvents={isDraftOverlay ? "none" : undefined}
+              pointerEvents="none"   // clicks fall through to the syllable hit rect beneath
               fontSize={fontSize}
               fill={LYRIC_TEXT_FILL}
             >
