@@ -474,6 +474,11 @@ Barlines SHALL span from `row.partTops[firstVisiblePartId]` to `row.partTops[las
 
 Bar number boxes:
 - A bordered rectangle with the measure number is drawn at the left of each system row, above the first part row, to the left of the part label area.
+- The box SHALL NOT reserve vertical space of its own. It sits in the left gutter, where nothing else is drawn at that height, so it shares height with the row's top bands (key/meter-change label band, volta band, system annotation band, and the first part's annotation band):
+  - The height reserved above the first part's note content (numerals, octave dots and articulations) SHALL be the larger of the box height and the combined band height, not their sum.
+  - The bands SHALL sit at the bottom of that reserved region, directly above the notes, keeping their current distance to the notes.
+  - The box SHALL sit at the top of that reserved region. So when the bands are at least as tall as the box, the box's top is level with the top of the highest band. When they are shorter, or absent, the box's bottom rests on the first part's note content.
+  - The box SHALL never extend below the top of the first part's note content.
 - Style: `fill: white`, `stroke: #1a1a1a`, `stroke-width: 0.75`. Text inside: `fontSize × 0.7`, fill `#1a1a1a`.
 - Bar 1 is always shown. Subsequent system rows show their starting measure number (1-based).
 - Bar number boxes SHALL be drawn only when `score.displaySettings.showBarNumbers` is true. When it is false, no bar number box is drawn on any row, and the horizontal space the boxes would have occupied SHALL be reclaimed by the score content rather than left blank — so turning bar numbers off widens the usable measure area rather than leaving a gap.
@@ -494,6 +499,22 @@ Bar number boxes:
 #### Scenario: Final barline is thin + thick
 - **WHEN** a measure has `barlineEnd: "final"`
 - **THEN** two `<line>` elements are drawn: one with stroke-width 1 and one with stroke-width 3
+
+#### Scenario: Box is level with the top-most annotation
+- **WHEN** a row has a volta band and a system annotation band, together at least as tall as the box, and bar numbers are shown
+- **THEN** the bar-number box's top is level with the volta band's top, and the row is no taller than the same row with bar numbers hidden
+
+#### Scenario: A short band does not push the box into the notes
+- **WHEN** a row's only top band is the first part's single-line `mf` dynamic, shorter than the box
+- **THEN** the box's bottom rests on the first part's note content, the `mf` sits in its usual place above its note, and the box does not overlap the notes
+
+#### Scenario: Box sits above the notes when the row has no annotations
+- **WHEN** a row has no key/meter label, no volta, and no annotations, and bar numbers are shown
+- **THEN** the bar-number box sits directly above the first part's notes and articulations without overlapping them, and the row reserves only the box height above that content
+
+#### Scenario: Box does not add to a tall band stack
+- **WHEN** a row has a volta band and a system annotation band whose combined height exceeds the box height
+- **THEN** the height above the first part's notes equals the band stack alone; the box adds nothing
 
 #### Scenario: Bar number box on first measure of each row
 - **WHEN** a new system row begins and `showBarNumbers` is true
@@ -729,6 +750,8 @@ Which verses count toward that reserved height is governed by `Part.hideEmptyVer
 
 `RowLayout` SHALL expose per-part, per-verse lyric baselines so the lyric pass and the editing caret can position text without re-deriving geometry — e.g. a `partLyricTops: Record<partId, Record<verseIndex, number>>` (or equivalent), where a verse absent from the inner map is hidden in this row. Baselines are assigned in verse order, but compacted: the *n*-th non-hidden verse (0-indexed) of a part renders at `firstBaseline + n × LYRIC_LINE_H`, so hidden verses leave no gap.
 
+`LYRIC_LINE_H` and the gap from a part's content bottom to its first verse baseline SHALL scale with the resolved lyric font size (`displaySettings.lyricFontSize`, or `fontSize × 0.82` when it is `null`). At the default size (`fontSize` 16, `lyricFontSize: null`) they keep today's values, and they SHALL never drop below today's values, so no existing score gets tighter verse spacing. Syllable widths used for slot widths SHALL be measured at the same resolved lyric size the lyric pass renders at. Today they are measured smaller than they render, so scores with lyrics get slightly wider slots where a syllable is wider than its note.
+
 Derived row geometry SHALL be recomputed from the per-part bands: `partTops`, `partBaselines`, `rowContentBottom`, and barline spans (barlines run from the first visible part's top to `rowContentBottom`) all account for the inserted lyric height. Horizontal lyric handling is unchanged: `TickSlot` widths already incorporate syllable widths (see the existing layout requirements).
 
 This replaces the M1 simplification of a single row-bottom lyric block. Per-part lyric bands are the **final** lyric placement model: the formerly reserved `displaySettings` hook for grouping all parts' lyrics under the bottom-most part has been dropped along with shared lyrics (M6 decision) — users achieve carrier-style layouts by entering lyrics only under the part of their choice.
@@ -737,6 +760,21 @@ This replaces the M1 simplification of a single row-bottom lyric block. Per-part
 
 - **WHEN** a row has Soprano (with one verse) above Alto, and Soprano carries lyrics
 - **THEN** the Soprano verse renders between the Soprano notes and the Alto notes, and Alto is pushed down to make room
+
+#### Scenario: Larger lyric size widens verse spacing
+
+- **WHEN** a part has 2 verses with lyrics in a row and `lyricFontSize` is raised from `null` (13.12px at `fontSize` 16) to 20
+- **THEN** the distance between the two verse baselines grows in proportion, so the verses never overlap, and the row height grows to match
+
+#### Scenario: Default lyric size keeps verse spacing
+
+- **WHEN** a score has `fontSize` 16 and `lyricFontSize: null`
+- **THEN** the gap from each part's content bottom to its first verse, and between verses, is identical to the layout produced before `lyricFontSize` existed
+
+#### Scenario: Measured syllable width matches rendered width
+
+- **WHEN** a syllable is wider than its note at the resolved lyric size
+- **THEN** its slot is at least as wide as the rendered syllable plus side margins, so neighbouring syllables never touch
 
 #### Scenario: Verse count drives reserved height per part
 
@@ -784,9 +822,11 @@ row, both positioned ABOVE note content (mirroring the per-part lyric bands that
 cursor can position text without re-deriving geometry — e.g. `systemAnnotationTop: number` and
 `partAnnotationTops: Record<partId, number>`.
 
-The reserved top region SHALL compose with — not double-count — the existing bar-number box
-reservation and the key-change label row, in a defined top-down order: system annotation band →
-key-change / bar-number row → first part's annotation band → first part's notes. Derived row
+The reserved top region SHALL compose with — not double-count — the key-change label band and the
+volta band, in a defined top-down order: key/meter-change label band → volta band → system
+annotation band → first part's annotation band → first part's notes. The bar-number box is not a
+row in this stack: it shares height with the stack in the left gutter (see "Barline renderer —
+vertical lines across all visible parts"). Derived row
 geometry (`partTops`, `partBaselines`, `rowContentBottom`, barline spans) SHALL account for the
 inserted band heights.
 
@@ -820,7 +860,7 @@ that actually exist, not on the editor mode.
 #### Scenario: Top region composes with bar number and key change
 
 - **WHEN** a row has both a system annotation and a key-change label at its first measure
-- **THEN** the system band, the key-change/bar-number row, and the first part's band are stacked in order without overlapping
+- **THEN** the key-change label band, the system band, and the first part's band are stacked in that order without overlapping, and the bar-number box sits beside the stack in the gutter, its top level with the key-change label band's top when the stack is at least as tall as the box
 
 ### Requirement: Annotation render pass composed into the canvas
 
@@ -911,7 +951,7 @@ The layout engine SHALL reserve vertical space for inline key-change and time-si
 
 - The reservation is per row and conditional, following the annotation-band pattern: a row reserves the label band ONLY when at least one measure in that row carries a `keyChange` or a `timeSignatureChange`. Rows without such labels SHALL be pixel-identical to the same layout without this feature.
 - One shared band serves both label kinds (key-change and meter-change labels already render side by side on one baseline; a single band height clears both).
-- The band height derives from the label font size (`fontSize × KEY_CHANGE_FONT_SCALE`) plus a clearance gap, and is folded into the first part's above-baseline budget the same way the system annotation band is — sitting between the bar-number box row and the system annotation band. When a row has both the label band and system annotations, the system annotation band shifts down below the label band.
+- The band height derives from the label font size (`fontSize × KEY_CHANGE_FONT_SCALE`) plus a clearance gap, and is folded into the first part's above-baseline budget the same way the system annotation band is — sitting at the top of the band stack, above the volta band and the system annotation band. The bar-number box no longer occupies a row of its own above this band; it shares height with the band stack (see "Barline renderer — vertical lines across all visible parts"). When a row has both the label band and system annotations, the system annotation band shifts down below the label band.
 - The reservation applies identically on screen and in print (the labels are part of the printed score, not a screen-only aid), preserving WYSIWYG.
 
 #### Scenario: Tall overlines no longer collide with a label

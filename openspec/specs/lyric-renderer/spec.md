@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change m4-lyrics. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Lyric render pass
 
 The renderer SHALL include a lyric pass, `renderLyrics(plan, score, editorState) → React.ReactElement[]`, composed in `ScoreCanvas` after the note pass. Because lyric content occupies a band **below** the note baseline (disjoint from overlines, articulations, and slurs, which sit above the baseline), the lyric `<g>` group MAY be placed anywhere among the lower layers; the slur group SHALL remain the topmost layer.
@@ -92,3 +94,25 @@ While the editor is in lyrics mode, for the slot under the lyric cursor in the a
 - **WHEN** the editor is not in lyrics mode
 - **THEN** no caret is rendered and every slot shows its committed syllable text
 
+### Requirement: Lyric text renders at the resolved lyric size
+
+The lyric pass SHALL render syllable text, hyphens, extend lines, the draft and the caret at the resolved lyric font size: `displaySettings.lyricFontSize` when it is a number, else `fontSize × 0.82`. Hit targets for syllables SHALL scale with the same size. The setting SHALL apply identically on screen and in print.
+
+#### Scenario: Custom lyric size renders on screen and in print
+
+- **WHEN** `lyricFontSize` is 18 and `fontSize` is 16
+- **THEN** syllables render at 18px while numerals stay at 16px, both on screen and in the printed output
+
+### Requirement: Lyric range selection highlight
+
+When a lyric range selection exists in lyrics mode, the renderer SHALL highlight the selected slots' lyric area on the active verse so the user can see what a copy, cut or clear will affect. The highlight is a screen-only overlay: it SHALL reserve no layout space and SHALL be excluded from print.
+
+#### Scenario: Selected lyric slots are highlighted
+
+- **WHEN** slots 2–4 are selected in lyrics mode on verse 1
+- **THEN** verse 1's lyric area under those three slots is highlighted, and the row geometry is unchanged
+
+#### Scenario: Highlight never prints
+
+- **WHEN** the score is printed while a lyric range is selected
+- **THEN** the printed output shows no highlight
