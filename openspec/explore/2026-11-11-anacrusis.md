@@ -1,6 +1,6 @@
 # Exploration: Anacrusis (pickup bar)
 
-**Status:** Complete — all 8 questions answered, no open questions. Ready for `/opsx:propose` once the items 1–7 batch has landed.
+**Status:** Complete — handed off to change `openspec/changes/anacrusis/` (all 4 artifacts done, validates `--strict`). Format version is 3.4 (batch 1 took 3.3).
 **Last updated:** 2026-11-11
 
 Sibling exploration: [2026-11-11-editing-ergonomics-batch.md](2026-11-11-editing-ergonomics-batch.md) (items 1–7). Build that one **first** — its item 5 moves the bar-number box this change renumbers.
@@ -151,7 +151,14 @@ None.
 | Re-enabling after deleting bar 0 could trim the leftover short closing bar twice | Medium | Mitigated by decision 11 (resize to target) |
 | Time-signature change on the last bar after enabling → stored complement no longer matches | Low | Stored length is authoritative; bar flagged if content disagrees. Revisit if it annoys |
 
+## Refinements made while proposing
+
+- **Two more reject cases.** The pickup is rejected when bar 0 or the last bar is inside a collapsed multi-rest block (expand it first).
+- **Dropped rests take their attachments with them.** A rest can carry lyrics and annotations (lyric slots include rests), so its syllables and anchored annotations are removed with it.
+- **Voice 1 only.** Resize touches voice-1 notes only; other-voice notes stay, matching validation and collapse (Mode B is v2).
+- **Beam offset is computed in Pass 2** (`MeasureOverlineData.beatOffsetTicks`), so the overline pass never reads `measureProperties`.
+- **Stale spec fixed in passing.** `score-data-model` said the format version is `"3.1"`; the delta sets it to `"3.4"`.
+
 ## Next Steps
 
-1. Land the items 1–7 batch.
-2. Run `/opsx:propose` for anacrusis.
+1. Review `openspec/changes/anacrusis/`, then `/opsx:apply`.
