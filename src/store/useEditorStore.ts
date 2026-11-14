@@ -2,6 +2,7 @@ import { create, useStore } from "zustand"
 import { temporal } from "zundo"
 import { DEMO_SCORE } from "@/src/model/demo-score"
 import { parseNotangka, type ExportPrefs } from "@/src/io/notangka-file"
+import greatIsThyFaithfulnessFile from "@/sample/Great is Thy Faithfullness.fonata?raw"
 import { CURRENT_VERSION, type Score, type Duration } from "@/src/model"
 
 import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile"
@@ -36,12 +37,19 @@ export interface StorageRecovery {
   raw: string   // the exact stored string, also backed up under RECOVERY_LOCALSTORAGE_KEY
 }
 
+// Production builds open on Great Is Thy Faithfulness; dev/test keep the feature-coverage DEMO_SCORE.
+function loadSampleScore(): Score {
+  if (!import.meta.env.PROD) return DEMO_SCORE
+  const result = parseNotangka(greatIsThyFaithfulnessFile)
+  return result.kind === "hard-failure" ? DEMO_SCORE : result.score
+}
+
 // Same pipeline as file open. On failure: back up the raw string, return a StorageRecovery.
 // The store pauses autosave until the recovery dialog is resolved (spec §3.18).
 function loadScore(): { score: Score; recovery: StorageRecovery | null } {
   try {
     const raw = localStorage.getItem(LOCALSTORAGE_KEY)
-    if (!raw) return { score: DEMO_SCORE, recovery: null }
+    if (!raw) return { score: loadSampleScore(), recovery: null }
 
     const result = parseNotangka(raw)
     if (result.kind === "success") return { score: result.score, recovery: null }
@@ -54,9 +62,9 @@ function loadScore(): { score: Score; recovery: StorageRecovery | null } {
         recovery: { kind: "soft", reason: count === 1 ? "1 field doesn't match the expected format." : `${count} fields don't match the expected format.`, raw },
       }
     }
-    return { score: DEMO_SCORE, recovery: { kind: "hard", reason: result.message, raw } }
+    return { score: loadSampleScore(), recovery: { kind: "hard", reason: result.message, raw } }
   } catch {
-    return { score: DEMO_SCORE, recovery: null }
+    return { score: loadSampleScore(), recovery: null }
   }
 }
 
