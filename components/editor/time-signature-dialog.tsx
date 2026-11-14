@@ -23,6 +23,7 @@ interface TimeSignatureDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   measureIndex: number | null
+  barNumber: number | null
   currentTimeSignatureChange: { numerator: number; denominator: number } | null // existing Measure.timeSignatureChange at the target measure
   effectiveTimeSignature: { numerator: number; denominator: number }            // meter in effect at the target measure (seeds the selectors when there's no existing change)
   onConfirm: (ts: { numerator: number; denominator: number }) => void
@@ -36,6 +37,7 @@ export function TimeSignatureDialog({
   open,
   onOpenChange,
   measureIndex,
+  barNumber,
   currentTimeSignatureChange,
   effectiveTimeSignature,
   onConfirm,
@@ -61,7 +63,7 @@ export function TimeSignatureDialog({
           <DialogTitle>Time Signature Change</DialogTitle>
           <DialogDescription>
             {measureIndex !== null
-              ? `Set the time signature change at measure ${measureIndex + 1}. It is stored on the measure (not as an annotation). Existing content that no longer sums to the new meter stays editable but is flagged.`
+              ? `Set the time signature change at bar ${barNumber}. It is stored on the measure (not as an annotation). Existing content that no longer sums to the new meter stays editable but is flagged.`
               : "Set a time signature change."}
           </DialogDescription>
         </DialogHeader>

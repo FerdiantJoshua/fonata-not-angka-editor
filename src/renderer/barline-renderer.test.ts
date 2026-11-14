@@ -105,3 +105,20 @@ describe("renderBarlines — repetition count label", () => {
     expect(hasCountLabel(elementsFor(score), 3)).toBe(false)
   })
 })
+
+describe("renderBarlines — bar number box with a pickup", () => {
+  function boxNumbers(score: ReturnType<typeof makeScore>): unknown[] {
+    return elementsFor(score)
+      .filter((el) => el.type === "text" && String(el.key).startsWith("barnum-r") && String(el.key).endsWith("-num"))
+      .map((el) => (el.props as { children: unknown }).children)
+  }
+
+  it("numbers from 0 with a pickup and from 1 without", () => {
+    const part = makePart("s", "S", 8)
+    const score = { ...makeScore([part]), measuresPerRow: 4 }
+    expect(boxNumbers(score)).toEqual([1, 5])
+
+    const pickup = withRepeatMark(score, 0, { partialLength: { numerator: 2, denominator: 4 } })
+    expect(boxNumbers(pickup)).toEqual([0, 5])
+  })
+})

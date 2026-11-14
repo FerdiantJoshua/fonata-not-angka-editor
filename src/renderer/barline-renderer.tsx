@@ -1,5 +1,6 @@
 import type { Score } from "@/src/model"
 import { BAR_NUMBER_BOX_WIDTH, BAR_NUMBER_BOX_HEIGHT_EXTRA, SCORE_FONT } from "@/src/model"
+import { displayBarNumber } from "@/src/model/accessors"
 import type { LayoutPlan, MeasureLayout, RowLayout } from "./layout"
 import { flattenRows } from "./layout"
 import { lineBreakHitValue, pageBreakHitValue, barlineHitValue } from "./hit-testing"
@@ -71,10 +72,11 @@ function drawGlyphParts(parts: GlyphPart[], x: number, y1: number, y2: number, k
 function drawBarNumberBox(
   row: RowLayout,
   firstMeasure: MeasureLayout,
-  ds: Score["displaySettings"],
+  score: Score,
   key: string,
 ): React.ReactElement[] {
-  const barNum = firstMeasure.measureIndex + 1
+  const ds = score.displaySettings
+  const barNum = displayBarNumber(score, firstMeasure.measureIndex)
   const boxX = row.contentX - BAR_NUMBER_BOX_WIDTH
   const boxY = row.barNumberBoxTop
   const boxW = BAR_NUMBER_BOX_WIDTH - BAR_NUM_BOX_INNER_SHRINK
@@ -253,7 +255,7 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
     // draw here never leaves an empty gutter.
     if (ds.showBarNumbers && measures.length > 0) {
       pageElements.push(
-        ...drawBarNumberBox(row, measures[0], ds, `barnum-r${row.rowIndex}`)
+        ...drawBarNumberBox(row, measures[0], score, `barnum-r${row.rowIndex}`)
       )
     }
 

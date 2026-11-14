@@ -19,7 +19,7 @@ import { useLayoutPlan } from "@/src/hooks/useLayoutPlan"
 import { buildPartShownLookup } from "@/src/renderer/layout"
 import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration, BarlineType } from "@/src/model"
 import { PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "@/src/model"
-import { makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode } from "@/src/model/accessors"
+import { makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode, displayBarNumber } from "@/src/model/accessors"
 import {
   toggleSlurOnSelection, setSlurDirection, removeSlurById, resolveNoteSequence, addVerse, removeVerse, moveVerse,
   upsertDynamic, createAnnotation, createHairpin, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
@@ -35,7 +35,7 @@ import {
   createNewScore, type NewScoreSettings,
   setRepeatStart, setRepeatEnd, setRepetitionCount,
   removeVolta, setVoltaText, setVoltaRange, resolveVoltaAction, applyVoltaAction,
-  setBarlineEnd, enterMode, commitLyricDraft, deselectAll, findAnnotationAtSlot,
+  setBarlineEnd, setMeasurePartialLength, enterMode, commitLyricDraft, deselectAll, findAnnotationAtSlot,
 } from "@/src/model/mutations"
 import type { HitRegion } from "@/src/renderer/hit-testing"
 import { Toaster } from "@/components/ui/toaster"
@@ -741,6 +741,17 @@ export default function NotAngkaEditor() {
     if (editorState.selectedMeasureIndex === null) return
     setScore(setRepetitionCount(score, editorState.selectedMeasureIndex, value).score)
   }
+  // Resizes the bar's rests to match (end-first, start-first for bar 0); rejected if a note is in the way.
+  const handleSetMeasurePartialLength = (length: { numerator: number; denominator: number } | null) => {
+    if (editorState.selectedMeasureIndex === null) return
+    const result = setMeasurePartialLength(score, editorState.selectedMeasureIndex, length)
+    if ("rejected" in result) {
+      toast({ title: "Can't change the bar length", description: result.detail, variant: "destructive" })
+      return
+    }
+    setScore(result.score)
+  }
+
   const handleSetMeasureBarline = (value: BarlineType) => {
     if (editorState.selectedMeasureIndex === null) return
     setScore(setBarlineEnd(score, editorState.selectedMeasureIndex, value).score)
@@ -1101,6 +1112,7 @@ export default function NotAngkaEditor() {
           onSetMeasureRepeatEnd={handleSetMeasureRepeatEnd}
           onSetMeasureRepetitionCount={handleSetMeasureRepetitionCount}
           onSetMeasureBarline={handleSetMeasureBarline}
+          onSetMeasurePartialLength={handleSetMeasurePartialLength}
           selectedVolta={selectedVolta}
           onVoltaTextChange={handleVoltaTextChange}
           onVoltaRangeChange={handleVoltaRangeChange}
@@ -1129,6 +1141,7 @@ export default function NotAngkaEditor() {
         open={uiState.keyChangeDialogOpen}
         onOpenChange={(open) => setUiState({ keyChangeDialogOpen: open })}
         measureIndex={keyChangeMeasureIndex}
+        barNumber={keyChangeMeasureIndex !== null ? displayBarNumber(score, keyChangeMeasureIndex) : null}
         currentKeyChange={currentKeyChange}
         effectiveTonicMode={keyChangeMeasureIndex !== null ? effectiveTonicMode(score, keyChangeMeasureIndex) : score.tonicMode}
         onConfirm={handleKeyChangeConfirm}
@@ -1138,6 +1151,7 @@ export default function NotAngkaEditor() {
         open={uiState.timeSignatureDialogOpen}
         onOpenChange={(open) => setUiState({ timeSignatureDialogOpen: open })}
         measureIndex={timeSignatureMeasureIndex}
+        barNumber={timeSignatureMeasureIndex !== null ? displayBarNumber(score, timeSignatureMeasureIndex) : null}
         currentTimeSignatureChange={currentTimeSignatureChange}
         effectiveTimeSignature={effectiveTimeSignatureAtDialog}
         onConfirm={handleTimeSignatureConfirm}

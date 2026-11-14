@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select"
 import { MAX_MEASURES_PER_ROW, MAX_TEMPO } from "@/src/model/constants"
 import type { NewScoreSettings } from "@/src/model/mutations"
+import { PickupControl } from "./pickup-control"
 
 interface NewScoreDialogProps {
   open: boolean
@@ -52,7 +53,11 @@ export function NewScoreDialog({
     tempoBpm: 120,
     voiceCount: 4,
     measuresPerRow: 4,
+    pickupBeats: null,
   })
+
+  const [timeSignatureNumerator, timeSignatureDenominator] = settings.timeSignature.split("/").map(Number)
+  const newScoreTimeSignature = { numerator: timeSignatureNumerator, denominator: timeSignatureDenominator }
 
   const handleCreate = () => {
     onCreateScore(settings)
@@ -70,6 +75,7 @@ export function NewScoreDialog({
       tempoBpm: 120,
       voiceCount: 4,
       measuresPerRow: 4,
+      pickupBeats: null,
     })
   }
 
@@ -167,9 +173,13 @@ export function NewScoreDialog({
               <Label>Time Signature</Label>
               <Select
                 value={settings.timeSignature}
-                onValueChange={(value) =>
-                  setSettings({ ...settings, timeSignature: value })
-                }
+                onValueChange={(value) => {
+                  // Drop a pickup that no longer fits inside the new meter's bar.
+                  const [numerator] = value.split("/").map(Number)
+                  const pickupBeats =
+                    settings.pickupBeats !== null && settings.pickupBeats >= numerator ? null : settings.pickupBeats
+                  setSettings({ ...settings, timeSignature: value, pickupBeats })
+                }}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -246,6 +256,12 @@ export function NewScoreDialog({
               />
             </div>
           </div>
+          <PickupControl
+            idPrefix="new-score"
+            beats={settings.pickupBeats}
+            timeSignature={newScoreTimeSignature}
+            onChange={(pickupBeats) => setSettings({ ...settings, pickupBeats })}
+          />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>

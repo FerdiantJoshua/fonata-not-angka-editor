@@ -54,6 +54,7 @@ function migrate_1_4_to_2_0(raw: unknown): { result: unknown; issues: string[] }
         repeatStart: false,
         repeatEnd: false,
         repetitionCount: null,
+        partialLength: null,
       })
       continue
     }
@@ -82,6 +83,7 @@ function migrate_1_4_to_2_0(raw: unknown): { result: unknown; issues: string[] }
       repeatStart: false,
       repeatEnd: false,
       repetitionCount: null,
+      partialLength: null,
     })
   }
 

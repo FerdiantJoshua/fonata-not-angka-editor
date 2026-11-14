@@ -118,3 +118,67 @@ The score properties panel (next to the time signature) and the New Score dialog
 
 - **WHEN** the time signature is 4/4
 - **THEN** the length picker offers 0.5 through 3.5 beats in steps of 0.5, and no other values
+
+## Revision (2026-11-13): per-bar setting
+
+This section wins wherever it conflicts with the requirements above.
+
+- The global score-panel toggle is gone.
+- These now describe only the **New Score dialog's** convenience (`setAnacrusis`):
+  - "Setting the pickup resizes the end bars in place"
+  - "Setting the pickup never drops a note"
+  - "Turning the pickup off restores full bars"
+  - the score-panel half of "Pickup controls"
+- Everything else above stands.
+
+### Requirement: Partial length is a per-bar setting
+
+Any bar's `partialLength` SHALL be editable from the measure properties panel ("Partial bar" switch plus a beat count).
+
+- Writing it SHALL resize that bar's voice-1 rests in every part to the new expected length (a full bar when cleared).
+- Rests SHALL be added or dropped at the bar's end, except bar 0, which works from its start.
+- Only rests SHALL be dropped. A note, dot or tuplet in the way rejects the change and leaves the score unchanged.
+- Matching the first and last bar is the user's responsibility.
+
+#### Scenario: Setting a length leaves the notes alone
+
+- **WHEN** the user sets a rest-only 4/4 bar's partial length to 1 beat
+- **THEN** three beats of rests are dropped from its end (from its start for bar 0) and the bar is not flagged
+
+### Requirement: A pickup bar 0 does not count toward bars-per-row
+
+When bar 0 has a non-null `partialLength`, the first row SHALL hold `measuresPerRow + 1` bars. A non-null `partialLength` on any other bar SHALL NOT affect row packing.
+
+#### Scenario: Four bars per row with a pickup
+
+- **WHEN** `measuresPerRow` is 4 and bar 0 is a pickup
+- **THEN** row 0 holds bars 0–4 and the next row starts at bar 5
+
+### Requirement: Entry never runs a note past its own bar
+
+Note entry SHALL:
+
+- measure beats from the pickup bar's end
+- treat a bar's expected length as a boundary
+
+A note that would cross it is split like any other barline crossing, and rejected when its tail would land in another bar.
+
+#### Scenario: Lengthening the last note of a pickup bar
+
+- **WHEN** the last eighth of a 2.5-beat pickup in 3/4 is replaced by a quarter
+- **THEN** the edit is rejected and both bars are unchanged
+
+### Requirement: A lone beam member keeps its overline
+
+A beat group of one note SHALL still draw its overline.
+
+### Requirement: Emergency force delete / insert
+
+- `Ctrl+Alt+Shift+Delete` SHALL remove the cursor's note from its bar without leaving a rest. A bar's last note is kept.
+- `Ctrl+Alt+Shift+Insert` SHALL insert a rest of the active duration before the cursor.
+- Both SHALL touch only the cursor's part and detach the removed note's lyric, slurs and annotations.
+
+#### Scenario: Fixing a bar that is a beat short
+
+- **WHEN** a bar holds one beat too few and the user presses `Ctrl+Alt+Shift+Insert` on a quarter duration
+- **THEN** a quarter rest is inserted before the cursor and the bar is no longer flagged

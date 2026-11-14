@@ -94,6 +94,8 @@ export interface MeasureProperty {
   // Total play count (e.g. 3 renders "3x"). Only meaningful when repeatEnd is true;
   // inert and not editable otherwise. null = conventional two passes, no label.
   repetitionCount: number | null
+  // Expected length when not a full bar, e.g. {2,4}. null = time signature. Bar 0 non-null = pickup.
+  partialLength: { numerator: number; denominator: number } | null
 }
 
 // A 1st/2nd-ending bracket. Score-level span (like Slur/Annotation), not a per-measure

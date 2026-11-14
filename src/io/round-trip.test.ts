@@ -59,8 +59,8 @@ describe("round-trip: serialize -> parse deep equality", () => {
       id: "collapsed-fixture",
       title: "Collapsed Multi-rest Fixture",
       measureProperties: [
-        { barlineEnd: "normal", timeSignatureChange: null, keyChange: null, collapsed: true, collapseGroupSize: 2, repeatStart: false, repeatEnd: false, repetitionCount: null },
-        { barlineEnd: "final", timeSignatureChange: null, keyChange: null, collapsed: true, collapseGroupSize: null, repeatStart: false, repeatEnd: false, repetitionCount: null },
+        { barlineEnd: "normal", timeSignatureChange: null, keyChange: null, collapsed: true, collapseGroupSize: 2, repeatStart: false, repeatEnd: false, repetitionCount: null, partialLength: null },
+        { barlineEnd: "final", timeSignatureChange: null, keyChange: null, collapsed: true, collapseGroupSize: null, repeatStart: false, repeatEnd: false, repetitionCount: null, partialLength: null },
       ],
     })
     expectSuccessfulRoundTrip(score)
@@ -89,6 +89,7 @@ describe("round-trip: serialize -> parse deep equality", () => {
         repeatStart: i === 0,
         repeatEnd: i === 5,
         repetitionCount: i === 5 ? 3 : null,
+        partialLength: null,
       })),
       voltas: [
         { id: "v1", startIndex: 4, endIndex: 4, text: "1." },

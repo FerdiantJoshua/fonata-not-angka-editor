@@ -19,10 +19,11 @@ function isCompound(timeSignature: { numerator: number; denominator: number }): 
   return timeSignature.numerator % 3 === 0 && timeSignature.numerator > 3
 }
 
-function formBeatGroups(
+export function formBeatGroups(
   notes: OverlineNoteInfo[],
   division: number,
   timeSignature: { numerator: number; denominator: number },
+  beatOffsetTicks = 0,
 ): OverlineNoteInfo[][] {
   const eligible = notes.filter((n) => n.voice === 1 && (n.overlineCount > 0 || n.tuplet !== null))
   if (eligible.length === 0) return []
@@ -54,7 +55,7 @@ function formBeatGroups(
         currentGroup = []
         currentTupletKey = ""
       }
-      const beat = Math.floor(note.tickOffset / beatTicks)
+      const beat = Math.floor((note.tickOffset + beatOffsetTicks) / beatTicks)
       if (beat !== currentBeat) {
         if (currentGroup.length > 0) groups.push(currentGroup)
         currentGroup = []
@@ -65,8 +66,8 @@ function formBeatGroups(
   }
   if (currentGroup.length > 0) groups.push(currentGroup)
 
-  // Remove singleton non-tuplet groups (single note with no beam partner)
-  return groups.filter((g) => g.length > 1 || g[0].tuplet !== null)
+  // Lone notes keep their overline (pickup/closing bars have partial beats).
+  return groups
 }
 
 // ── Overline drawing ─────────────────────────────────────────────────────────
@@ -205,7 +206,7 @@ export function renderOverlines(data: MeasureOverlineData[], pageCount: number):
     const pageElements = elements[md.pageIndex]
     for (const partData of md.parts) {
       const sortedNotes = [...partData.notes].sort((a, b) => a.tickOffset - b.tickOffset)
-      const groups = formBeatGroups(sortedNotes, md.division, md.timeSignature)
+      const groups = formBeatGroups(sortedNotes, md.division, md.timeSignature, md.beatOffsetTicks)
 
       for (let gi = 0; gi < groups.length; gi++) {
         const group = groups[gi]

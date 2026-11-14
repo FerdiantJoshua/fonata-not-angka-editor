@@ -218,7 +218,8 @@ export function measureHasNonRest(score: Score, partId: string, measureIndex: nu
 }
 
 // ── Duplicate measure ────────────────────────────────────────────────────────
-// Column-wise clone into insertAt = measureIndex + 1. keyChange/timeSignatureChange are point events, not copied.
+// Column-wise clone into insertAt = measureIndex + 1. keyChange / timeSignatureChange /
+// partialLength are not copied, so duplicating a pickup gives a flagged full bar.
 
 export function duplicateMeasure(score: Score, measureIndex: number): MutationResult {
   const insertAt = measureIndex + 1
@@ -431,6 +432,7 @@ export function collapseMeasures(
     if (property.keyChange || property.timeSignatureChange) return { score, rejected: "structural-event-in-range" }
     if (i < endIndex && property.barlineEnd !== "normal") return { score, rejected: "structural-event-in-range" }
     if (property.repeatStart || property.repeatEnd) return { score, rejected: "structural-event-in-range" }
+    if (property.partialLength) return { score, rejected: "structural-event-in-range" }
   }
   for (const volta of score.voltas) {
     if (volta.startIndex <= endIndex && startIndex <= volta.endIndex) {

@@ -126,6 +126,8 @@ const shortcutGroups: ShortcutGroup[] = [
       { keys: ["Ctrl", "Enter"], description: "Insert measure after cursor" },
       { keys: ["Ctrl", "Backspace"], description: "Delete current measure" },
       { keys: ["Ctrl", "Shift", "Enter"], description: "Force line break after this bar" },
+      { keys: ["Ctrl", "Alt", "Shift", "Delete"], description: "Emergency: remove the cursor's note from its bar (bar gets shorter)" },
+      { keys: ["Ctrl", "Alt", "Shift", "Insert"], description: "Emergency: insert a rest of the current duration before the cursor (bar gets longer)" },
     ],
   },
   {

@@ -52,6 +52,11 @@ const measurePropertySchema = z.object({
   repeatStart: z.boolean(),
   repeatEnd: z.boolean(),
   repetitionCount: z.number().int().positive().nullable(),
+  // v3.4; default fills older files.
+  partialLength: z.object({
+    numerator: z.number().int().positive(),
+    denominator: z.union([z.literal(2), z.literal(4), z.literal(8), z.literal(16), z.literal(32)]),
+  }).nullable().default(null),
 })
 
 const voltaSchema = z.object({

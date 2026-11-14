@@ -1,6 +1,6 @@
 import type { Score, Annotation } from "@/src/model"
 import { SCORE_FONT, MEASURE_LEFT_PAD } from "@/src/model"
-import { effectiveTimeSignatures } from "@/src/model/accessors"
+import { expectedMeasureLength } from "@/src/model/accessors"
 import type { LayoutPlan, RowLayout, NoteLayout, MeasureLayout, SpanInterval } from "./layout"
 import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA, annotationAlignment, isRightAlignedNavigation, noteOrderKey, packSpanLevels, flattenRows } from "./layout"
 import { annotationHitValue } from "./hit-testing"
@@ -63,6 +63,18 @@ function displayText(annotation: Annotation): string {
 interface AnchorHit { nl: NoteLayout; row: RowLayout }
 
 // keyChange is not handled here — renderKeyChangeLabels draws it from Measure.keyChange.
+// Quarter notes before each measure, summing each bar's expected length.
+export function cumulativeQuartersBeforeMeasure(score: Score): number[] {
+  const cumulative: number[] = []
+  let total = 0
+  for (let i = 0; i < score.measureProperties.length; i++) {
+    cumulative[i] = total
+    const length = expectedMeasureLength(score, i)
+    total += length.numerator * (4 / length.denominator)
+  }
+  return cumulative
+}
+
 export function renderAnnotations(
   plan: LayoutPlan,
   score: Score,
@@ -85,17 +97,7 @@ export function renderAnnotations(
     }
   }
 
-  // Cumulative quarter-note count before each measure — the unit quarterPos() below measures in.
-  const tsPerMeasure = effectiveTimeSignatures(score)
-  const cumQuartersBeforeMeasure: number[] = []
-  {
-    let cum = 0
-    for (let i = 0; i < tsPerMeasure.length; i++) {
-      cumQuartersBeforeMeasure[i] = cum
-      const ts = tsPerMeasure[i]
-      cum += ts.numerator * (4 / ts.denominator)
-    }
-  }
+  const cumQuartersBeforeMeasure = cumulativeQuartersBeforeMeasure(score)
 
   // Anchor x + row for a point annotation. Every type left-aligns at the slot's left edge except
   // right-aligned navigation marks, which anchor at the measure's right edge, over the barline.

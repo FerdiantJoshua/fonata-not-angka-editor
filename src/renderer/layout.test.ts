@@ -451,3 +451,53 @@ describe("computeLayout — rowSpacing", () => {
     expect(b1.y - b0.y).toBe(a1.y - a0.y + 20)
   })
 })
+
+describe("computeLayout — invalid measures follow the bar's expected length (anacrusis)", () => {
+  const HALF_BAR = { numerator: 2, denominator: 4 }
+
+  it("pickup and closing bar pass", () => {
+    const part = makePart("s", "S", 3)
+    part.measures[0].notes = part.measures[0].notes.slice(0, 2)
+    part.measures[2].notes = part.measures[2].notes.slice(0, 2)
+    const score = makeScore([part])
+    score.measureProperties[0] = { ...score.measureProperties[0], partialLength: HALF_BAR }
+    score.measureProperties[2] = { ...score.measureProperties[2], partialLength: HALF_BAR }
+    expect(computeLayout(score, 1000).invalidMeasures.size).toBe(0)
+  })
+
+  it("a partial bar is judged by its own length, not the meter", () => {
+    const part = makePart("s", "S", 2)
+    part.measures[0].notes = part.measures[0].notes.slice(0, 3)
+    const score = makeScore([part])
+    score.measureProperties[0] = { ...score.measureProperties[0], partialLength: HALF_BAR }
+    expect([...computeLayout(score, 1000).invalidMeasures]).toEqual(["s:0"])
+  })
+})
+
+describe("computeLayout — pickup bar and row packing", () => {
+  const HALF_BAR = { numerator: 2, denominator: 4 }
+
+  function rowStarts(score: ReturnType<typeof makeScore>): number[] {
+    return flattenRows(computeLayout(score, 5000)).map((row) => row.measures[0].measureIndex)
+  }
+
+  it("does not count a pickup bar 0 against measures-per-row", () => {
+    const score = { ...makeScore([makePart("s", "S", 10)]), measuresPerRow: 4 }
+    expect(rowStarts(score)).toEqual([0, 4, 8])
+
+    const pickup = {
+      ...score,
+      measureProperties: score.measureProperties.map((mp, i) => (i === 0 ? { ...mp, partialLength: HALF_BAR } : mp)),
+    }
+    expect(rowStarts(pickup)).toEqual([0, 5, 9])
+  })
+
+  it("ignores a partial length on a bar other than the first", () => {
+    const score = { ...makeScore([makePart("s", "S", 10)]), measuresPerRow: 4 }
+    const closing = {
+      ...score,
+      measureProperties: score.measureProperties.map((mp, i) => (i === 9 ? { ...mp, partialLength: HALF_BAR } : mp)),
+    }
+    expect(rowStarts(closing)).toEqual([0, 4, 8])
+  })
+})

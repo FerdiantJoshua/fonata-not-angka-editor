@@ -49,7 +49,7 @@ function measure(notes: Note[]): Measure {
 
 function measureProperty(
   barlineEnd: MeasureProperty["barlineEnd"] = "normal",
-  opts: Partial<Pick<MeasureProperty, "timeSignatureChange" | "keyChange" | "collapsed" | "collapseGroupSize" | "repeatStart" | "repeatEnd" | "repetitionCount">> = {},
+  opts: Partial<Pick<MeasureProperty, "timeSignatureChange" | "keyChange" | "collapsed" | "collapseGroupSize" | "repeatStart" | "repeatEnd" | "repetitionCount" | "partialLength">> = {},
 ): MeasureProperty {
   return {
     barlineEnd,
@@ -60,6 +60,7 @@ function measureProperty(
     repeatStart: opts.repeatStart ?? false,
     repeatEnd: opts.repeatEnd ?? false,
     repetitionCount: opts.repetitionCount ?? null,
+    partialLength: opts.partialLength ?? null,
   }
 }
 

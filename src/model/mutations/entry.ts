@@ -3,6 +3,7 @@ import { DEFAULT_DIVISION, MAX_OCTAVE } from "../constants"
 import { createMeasure, createMeasureProperty } from "../accessors/factory"
 import { makeId } from "../accessors/id"
 import { noteTicks, durationTicks } from "../accessors/ticks"
+import { expectedMeasureLength, pickupBeatOffsetTicks } from "../accessors/access"
 import { makeRest, makeDot, greedyFill } from "../accessors/note-factory"
 import { locateTupletGroupRange, tupletPosition } from "./tuplets"
 import type { CursorPosition } from "../../store/useEditorStore"
@@ -51,16 +52,21 @@ function handleBeatCrossing(score: Score, cursor: CursorPosition, insertSeq: Not
 
   const cursorOffset = measure.notes.slice(0, noteIndex).reduce((s, n) => s + noteTicks(n), 0)
   const beatSize = (4 * DEFAULT_DIVISION) / score.timeSignature.denominator
-  const ticksWithinBeat = cursorOffset % beatSize
+  // Pickup beats count from the bar's end.
+  const ticksWithinBeat = (cursorOffset + pickupBeatOffsetTicks(score, measureIndex)) % beatSize
   const remainingInBeat = ticksWithinBeat === 0 ? beatSize : beatSize - ticksWithinBeat
+  // Also stop at the bar's end (short closing bars would otherwise let a note spill over).
+  const expected = expectedMeasureLength(score, measureIndex)
+  const remainingInBar = (4 * DEFAULT_DIVISION * expected.numerator) / expected.denominator - cursorOffset
+  const remainingBeforeBoundary = remainingInBar > 0 ? Math.min(remainingInBeat, remainingInBar) : remainingInBeat
 
   const insertTicks = insertSeq.reduce((s, n) => s + noteTicks(n), 0)
-  if (insertTicks <= remainingInBeat) return insertSeq
+  if (insertTicks <= remainingBeforeBoundary) return insertSeq
 
   const pitchNote = insertSeq.find((n) => n.type === "note") ?? insertSeq[0]
   return [
-    ...buildPitchAndDots(remainingInBeat, pitchNote),
-    ...greedyDotFill(insertTicks - remainingInBeat),
+    ...buildPitchAndDots(remainingBeforeBoundary, pitchNote),
+    ...greedyDotFill(insertTicks - remainingBeforeBoundary),
   ]
 }
 

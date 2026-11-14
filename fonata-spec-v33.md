@@ -2,7 +2,7 @@
 
 **Version:** 0.33  
 **Status:** Draft — under review  
-**Last updated:** 2026-11-12
+**Last updated:** 2026-11-13
 
 ---
 
@@ -146,6 +146,7 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
 | Repeat end | `:\|` closing a repeated section. **v31:** `Score.measureProperties[i].repeatEnd`, closing at that measure's **right** edge. Replaces `repeatClose`. May carry `repetitionCount: number \| null` — see next row. |
 | Repetition count | `3x` (or any count) drawn above a `repeatEnd` mark, stating how many times the passage plays. `null` = the conventional two passes, no label. Independent of any volta — a plain repeat can be `3x` with no bracket at all. |
 | Repeat start + end at a shared boundary | Renders as one combined back-to-back mark (`:‖:`), not two overlapping glyphs. Split by a row break into a closing mark ending one row and an opening mark starting the next. |
+| Pickup bar (anacrusis) | A short first bar numbered **0**, balanced by a short closing bar. Each bar carries its own expected length: `Score.measureProperties[i].partialLength` (§4.3).<br>**Set it:** measure properties panel → "Partial bar" switch + beat count. Matching the first and last bar is the user's job.<br>**What happens:** that bar's rests are resized in every part, so the bar stays valid. Rests are added/dropped at the bar's **end**; bar 0 works from its **start** (pickup notes sit at its end). A note, dot or tuplet in the way rejects the change with a toast.<br>**Pickup = bar 0 has a non-null `partialLength`.** Two side effects: numbering starts at 0 (§3.12); bar 0 doesn't count toward `measuresPerRow` (4 per row → row 0 holds bars 0–4, next row starts at bar 5). A partial length on any other bar only changes what that bar is validated against.<br>**Beats** count from the bar's **end**, so beaming and beat-crossing line up with the bar it leads into. A note never runs past its own bar's end.<br>**Overline:** a lone note in a beam group (e.g. an eighth at a pickup's edge) still draws one.<br>**Bar still flagged?** `Ctrl+Alt+Shift+Delete` / `Insert` (§3.8) remove/insert a note or rest. |
 | Volta (1st/2nd ending) | A bracket over one or more measures, open at the top, hooked downward at both ends, with editable text (`1.`, `2.`, `1., 3.`, etc.) above it. `Score.voltas: Volta[]` — a score-level span, like slurs and annotations, not a per-measure flag (§4.3). Voltas never overlap. A range crossing a row/page break splits into one bracket segment per row, text on the first segment only. |
 | Time signature | Fraction (e.g. `4/4`, `3/4`, `6/8`) at score start; repeated inline when a time change occurs (e.g. a single `5/4` measure within a `4/4` score, as in the Bagimu Negeri reference). Mid-score changes are set via a dialog (`Ctrl+Shift+K` at a measure — see §3.11) that writes `Score.measureProperties[i].timeSignatureChange` (v30 — was `Measure.timeSignatureChange`), mirroring the key-change dialog. The layout engine's beat-boundary and overline-grouping math honors the *effective* time signature at each measure (the meter in force after walking every `timeSignatureChange` up to that point), not just the score-level default — so a mid-score meter change regroups overlines correctly. Existing note content that no longer sums to the new meter is flagged (orange border, §3.14) but stays fully editable; the app never auto-reflows or re-bars it. |
 | Key / tonal center | `<mode> = <tonic>` style in the score header, e.g. `Do = C` (major) or `La = A` (natural minor). The header's mode prefix reflects `Score.tonicMode`. Inline key changes written as `(Do=E)`, `(La=C#)`, etc. above the measure — each inline change carries **its own** tonic mode (`Score.measureProperties[i].keyChange: { key, tonicMode } | null`, v30 — was `Measure.keyChange`), independent of `Score.tonicMode` and of any other key change in the score (select-mode-editing-and-layout-fixes, spec v24): a "La = A" change at bar 20 labels that bar `(La=A)` without relabeling the header or any other key change's own label. `effectiveTonicMode(score, measureIndex)` (§4.3) resolves the mode in effect at a given measure by walking key changes forward from measure 0, falling back to `Score.tonicMode` before the first change — this is what seeds the key-change dialog's tonic-mode selector. See §4.3 `TonicMode`/`KeyChange`. |
@@ -241,6 +242,7 @@ When creating a new score, a setup panel collects:
 | Time signature | Dropdown: 2/4, 3/4, 4/4, 6/8, or custom |
 | Tempo | BPM number + optional text label (Tenderly, Andante, Driving, etc.) |
 | Number of voices | 1 or more — no upper limit. Voice names editable (defaults: S, A, T, B, Dsc., then V6, V7, … for additional voices) |
+| Pickup bar | Optional. On/off plus a length in beats of the meter's beat unit (half-beat steps, between 0 and a full bar; 0.5–3.5 in 4/4). Sets bar 0 to that length and the last bar to the remainder (both `partialLength`, rests only). After that, edit each bar in the measure panel (§2.4). |
 | Initial bar count | Number of measures to create. Freely adjustable after setup. |
 
 > **Measure pre-population:** Every newly created measure — whether at score setup or via Ctrl+Enter — is automatically pre-populated with rests to fill the time signature. The rests use the denominator of the time signature as the unit: a 4/4 measure starts as `[0q, 0q, 0q, 0q]`, a 3/4 measure as `[0q, 0q, 0q]`, a 6/8 measure as `[0e, 0e, 0e, 0e, 0e, 0e]`. General rule: `numerator` rests each of duration `1/denominator`. This ensures the cursor always lands on a real element and the measure always has a defined structure from the moment it is created.
@@ -419,6 +421,8 @@ To **remove** a slur: select any note within it and press `Ctrl+Shift+S` again (
 | `Ctrl+A` | Select all notes in current voice — **M7** |
 | `Ctrl+D` | Duplicate current measure — **M7** |
 | `B` | Open the measure properties panel for the cursor's measure (select / input mode; plain `B`, Caps Lock included, not `Shift+B`) — the keyboard twin of a barline click. Cursor movement or `Escape` closes it; `B` again re-targets |
+| `Ctrl+Alt+Shift+Delete` | Emergency only: remove the cursor's note outright (no rest left, bar gets shorter) |
+| `Ctrl+Alt+Shift+Insert` | Emergency only: insert a rest of the current duration before the cursor (bar gets longer) |
 | `Ctrl+Enter` | Insert new measure after cursor |
 | `Ctrl+Backspace` | Delete current measure (confirmation if not empty) |
 | `Ctrl+Shift+Enter` | Force line break before current measure — **M7** |
@@ -451,7 +455,7 @@ The clipboard holds a self-contained payload — not bare pitches — so a copie
 #### Select all, duplicate measure (M7)
 
 - **`Ctrl+A`** selects every note in the cursor's part (all measures, the cursor's voice), keeping the single-part contiguous-selection model used elsewhere (§3.7) — it does not introduce cross-part selection.
-- **`Ctrl+D`** duplicates the cursor's entire measure column (every part) and inserts it immediately after. The duplicate's `measureProperties` entry (v30) carries `barlineEnd` forward and resets `keyChange`/`timeSignatureChange`/`collapsed`/`collapseGroupSize` to their defaults — the first two are point events and would corrupt the event stream if copied. Fresh note IDs, lyric syllables, slurs fully inside the measure, and annotations anchored in it are copied as before. Every later `Score.measureProperties` entry, `Score.lineBreaks` entry, and annotation measure anchor shifts by one to make room.
+- **`Ctrl+D`** duplicates the cursor's entire measure column (every part) and inserts it immediately after. The duplicate's `measureProperties` entry (v30) carries `barlineEnd` forward and resets `keyChange`/`timeSignatureChange`/`collapsed`/`collapseGroupSize`/`partialLength` to their defaults (a clone is a full bar, so duplicating a pickup yields a flagged bar until fixed) — the first two are point events and would corrupt the event stream if copied. Fresh note IDs, lyric syllables, slurs fully inside the measure, and annotations anchored in it are copied as before. Every later `Score.measureProperties` entry, `Score.lineBreaks` entry, and annotation measure anchor shifts by one to make room.
 
 ### 3.9 Toolbar — Visual State
 
@@ -566,7 +570,11 @@ Annotations float above the voice row, anchored to a specific note slot. M5 ship
 ### 3.12 Bar Numbers
 
 - Displayed in a small **bordered box** at the left of each system row.
-- Bar 1 is always labeled; subsequent rows show their starting measure number.
+- The first row is always labeled; later rows show their starting measure number.
+- Numbering is 1-based, or **0-based with a pickup**: `displayBarNumber(score, i)` = `i` with a pickup, else `i + 1`. Row 0 then shows `0`.
+- Same rule in the measure properties panel, the volta range inputs, and the key-change and time-signature dialogs.
+- A pickup bar 0 doesn't count toward `measuresPerRow` (§2.4).
+- Stored indices (line breaks, voltas, annotations) are unaffected.
 - Auto-updates when measures are inserted or deleted.
 - Toggleable in Print Settings (on by default).
 - **Placement:** the box lives in the left gutter and **reserves no height of its own**. It shares height with the row's top bands (key/meter-change label, volta, system annotation, and the first part's annotation band). The height reserved above the first part's notes is `max(box height, band stack height)`, not their sum. The bands sit at the bottom of that region directly above the notes (keeping their distance to the notes); the box sits at the top. So with bands at least box-tall, the box's top is level with the highest band; with shorter or no bands, the box's bottom rests on the notes' reserved top. The box never extends below it. Rows with tall bands are therefore up to one box height shorter than before.
@@ -611,6 +619,7 @@ Global setting in Score Settings panel. Can also be overridden per-row by using 
 - The user **manually** selects a range of empty measure columns (every part rest-only across the range, per §2.7) and collapses them to a multi-rest block.
 - **M7:** reachable keyboard-first — a toolbar button and `Ctrl+Shift+M` collapse the current rest-only selection, or expand the block the cursor is currently on.
 - **M7.5:** a single click on a collapsed block selects it (the existing block-spanning cursor rect over the group head, no note-level cursor inside); a double click expands it via `expandMeasures` (one undo step) without entering input mode afterward. The right-click context-menu path ("Collapse to multi-rest" / "Expand") is also M7.5, alongside the rest of the mouse-driven editing UX (§5.2). **M7.5-fix:** the context-menu "Collapse to multi-rest" item honors an active multi-measure range selection when the right-clicked measure falls inside it — collapsing the whole selected range in one action, the same as `Ctrl+Shift+M`/the toolbar button — falling back to just the single right-clicked measure when there is no such selection.
+- A range containing a partial bar (a pickup or closing bar, `partialLength` non-null) cannot be collapsed; it is rejected like any other structural event in the range.
 - Visual: a thick horizontal bar spanning the collapsed measures in every visible part's band, with the measure count above the top part's band; normal barlines remain at both edges of the block.
 - The cursor treats a collapsed block as a single navigation stop; any content-changing key pressed while on the block first expands it (its own undo step), then applies the edit normally.
 - MusicXML export: individual rest measures are written normally (or using `<measure-rest/>`).
@@ -683,8 +692,8 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"3.3"` (adds `ScoreDisplaySettings.lyricFontSize`; additive, no migration, older files read `null`). `"3.2"` (v33 — adds the optional `Annotation.bold`; additive, no migration, and absent means `false`). `"3.1"` (v32) added `Part.hideWhenEmpty` and `ScoreDisplaySettings.showAllPartsOnFirstSystem`; additive, no migration). `"3.0"` (v31) was the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
-- The app defines a single constant `CURRENT_VERSION = "3.3"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
+- Initial version: `"1.0"`. Current version: `"3.4"` (adds `MeasureProperty.partialLength`, a bar's own expected length — pickup and closing bars; additive, no migration, older files read `null`). `"3.3"` (adds `ScoreDisplaySettings.lyricFontSize`; additive, no migration, older files read `null`). `"3.2"` (v33 — adds the optional `Annotation.bold`; additive, no migration, and absent means `false`). `"3.1"` (v32) added `Part.hideWhenEmpty` and `ScoreDisplaySettings.showAllPartsOnFirstSystem`; additive, no migration). `"3.0"` (v31) was the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
+- The app defines a single constant `CURRENT_VERSION = "3.4"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
 - **The 1.4 → 2.0 migration (v30)** is the first registered MAJOR-bump step, moving `Measure.barlineEnd` / `.timeSignatureChange` / `.keyChange` / `.collapsed` / `.collapseGroupSize` and `.index` off every part's measures and into `Score.measureProperties` (§4.3). It also folds in the legacy bare-string `keyChange` normalization (previously a separate unconditional pre-pass) since this is the last point the pre-2.0 shape is in hand. Two conflicts a defective build's file could contain are handled without refusing the file: parts disagreeing on one of the five values resolve to `parts[0]`'s value, reported to the user as a soft-failure issue; parts with differing measure counts are padded — never truncated — up to the longest part's count with rest-filled measures.
 - **The 2.x → 3.0 migration (v31)** is matched by MAJOR version, so it applies uniformly to any pre-3.0 file. It coerces the retired `barlineEnd` values `"repeatOpen"`/`"repeatClose"` to `"normal"`, reporting one soft-failure issue per affected measure — neither the author's intent nor the rendered position is recoverable, since the value was never settable from the UI, so coercing rather than guessing a translation is the honest move (see decision-history.md). No repeat mark is ever inferred from the coerced value. Missing `Score.voltas` defaults to `[]`.
 
@@ -945,6 +954,7 @@ interface MeasureProperty {
   repeatStart: boolean;              // v31: opens a repeat at this measure's LEFT edge
   repeatEnd: boolean;                // v31: closes a repeat at this measure's RIGHT edge
   repetitionCount: number | null;    // v31: play count for a repeatEnd (e.g. 3 → "3x"); null = two passes, no label; inert unless repeatEnd is true
+  partialLength: { numerator: number; denominator: 2 | 4 | 8 | 16 | 32 } | null;  // v3.4: this bar's expected length when it isn't a full bar (e.g. {2,4} = two quarter beats); null = fill the time signature. Bar 0 non-null = the score has a pickup (anacrusis)
 }
 
 // A 1st/2nd-ending bracket (v31). Score-level span, like Slur/Annotation — not a
@@ -1220,7 +1230,7 @@ ReactElement[] (SVG)
 
 **Pass 1 — Layout engine**
 
-Computes per-measure **dynamic division**, assigns each note a `tickOffset`, builds `TickSlot[]` per measure, packs measures into rows, computes y-positions for all parts. Output: one shared `LayoutPlan` for all parts.
+Computes per-measure **dynamic division**, assigns each note a `tickOffset`, checks each bar's voice-1 total against its **expected length** (`expectedMeasureLength` = the bar's `partialLength`, else the effective time signature; pickup and closing bars aren't flagged), builds `TickSlot[]` per measure, packs measures into rows, computes y-positions for all parts. Output: one shared `LayoutPlan` for all parts.
 
 **Page-structured plan (print-pagination, v27).** `LayoutPlan` presents the score as an ordered `pages: PageLayout[]`, each owning the ordered `rows: RowLayout[]` placed on it — rows are never exposed as a single flat list independent of pages. Each `PageLayout` carries its `pageIndex`, its `y`/`height` extent in the score's absolute coordinate space, and its rows. **Pageless presentation is exactly one page** whose extent is the full height of the score's content, rather than a separate mode or a branch in any render pass — every consumer of the plan reads the same structure in both view modes.
 
@@ -1346,7 +1356,7 @@ For each note in each visible part (voice 1 only in M1), renders: numeral `<text
 
 **Pass 3 — Overline renderer**
 
-Groups notes into beam groups and draws overline `<line>` elements. Uses only pre-computed `NoteLayout` fields — does NOT recompute tick offsets. Dot notes (`type: "dot"`) participate in beam groups and receive overlines based on their `duration` field, following the same mapping as all other notes.
+Groups notes into beam groups and draws overline `<line>` elements. Pickup beats count from the bar's **end**: Pass 2 sets `beatOffsetTicks` (full bar − pickup) on `MeasureOverlineData`, added to each note's `tickOffset` before beat bucketing. This pass stays score-agnostic. Uses only pre-computed `NoteLayout` fields — does NOT recompute tick offsets. Dot notes (`type: "dot"`) participate in beam groups and receive overlines based on their `duration` field, following the same mapping as all other notes.
 
 **Stacking direction — top-down:** Level 1 (primary) is the **topmost** overline (furthest from numeral). Formula: `level_k_y = note_top_y − bottom_gap − (maxLevel − k) × (strokeWidth + interGap)`.
 
@@ -1549,6 +1559,7 @@ All resolved. This section is now a decision log — the outcome of each questio
 | **select-mode-editing-and-layout-fixes** | Select mode becomes the edit mode (§3.4.2): `1`–`7`/`0` replace the cursor note's pitch/rest in place, `Shift+1`–`6` re-place its duration, cursor never moves, cursor-note-only (no batch range edit). Toolbar is a two-way note inspector shared with the properties panel via one dispatch vocabulary (§3.9); pre-armed `activeAccidental`/`activeArticulations` entry state removed (§7.18) — every accidental/articulation gesture applies to an existing note in both modes. Three independent defects fixed: line-break toggle targeting a collapsed multi-rest block now maps to the block's head measure, not an interior index (§3.13); a key change's tonic mode is localized to that change (`Measure.keyChange: { key, tonicMode }`, §4.3) instead of rewriting `Score.tonicMode`; rows carrying a key-change or meter-change label reserve a conditional label band so labels never overlap tall overline stacks or tuplet brackets (§4.5). |
 | **editing-ergonomics-batch** | Seven editing-ergonomics fixes, no measure-model change; format 3.2 → 3.3 (additive): `ScoreDisplaySettings.lyricFontSize` (§3.10, §4.3, §4.5) with verse spacing and syllable widths scaling to it; lyrics-mode range selection (`Shift+←/→`), range clear and a separate lyric clipboard (`Ctrl+C/X/V`, §3.10, §3.8); range `Delete` over notes with attachment cleanup (§3.8); bar-number box shares height with the top bands (§3.12, §4.5 — `RowLayout.barNumberBoxBottom` replaced by `bandStackTop` / `barNumberBoxTop`); toolbar mode buttons via the shared `enterMode` (§3.9, §5.1); `B` opens measure properties (§3.8). |
 | **M8 — Import / Export** | MusicXML export (full, standard 4.0), MusicXML import (pitch → scale degree conversion), `.notangka` file format with versioning, PDF export via browser print. |
+| **Anacrusis** | Pickup bar via per-bar `MeasureProperty.partialLength` (format 3.4). Measure-panel "Partial bar" control (`setMeasurePartialLength`), New Score pickup field, 0-based bar numbers, bar 0 outside `measuresPerRow`, validation/beaming/entry/annotation offsets/new-part/collapse following each bar's own length, emergency `Ctrl+Alt+Shift+Delete`/`Insert` (§2.4, §3.1, §3.8, §3.12, §3.15, §4.3, §4.5). |
 | **M9 — Polish & release** | Keyboard shortcut overlay (`?`), error states, user feedback toasts, score setup dialog, print settings dialog. Deploy to Cloudflare Pages. |
 
 ### v2 — Playback + refinements

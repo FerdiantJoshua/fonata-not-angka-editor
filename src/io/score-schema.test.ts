@@ -64,3 +64,33 @@ describe("scoreSchema — voltas", () => {
     expect(scoreSchema.safeParse(score).success).toBe(true)
   })
 })
+
+describe("scoreSchema — partialLength (v3.4)", () => {
+  it("defaults a missing partialLength to null (3.3 file)", () => {
+    const score = validScore()
+    const legacy = {
+      ...score,
+      measureProperties: score.measureProperties.map((mp) => {
+        const { partialLength: _omitted, ...rest } = mp
+        return rest
+      }),
+    }
+    const result = scoreSchema.safeParse(legacy)
+    expect(result.success).toBe(true)
+    if (result.success) expect(result.data.measureProperties.every((mp) => mp.partialLength === null)).toBe(true)
+  })
+
+  it("accepts {2,4}", () => {
+    const score = validScore()
+    score.measureProperties[0] = { ...score.measureProperties[0], partialLength: { numerator: 2, denominator: 4 } }
+    const result = scoreSchema.safeParse(score)
+    expect(result.success).toBe(true)
+    if (result.success) expect(result.data.measureProperties[0].partialLength).toEqual({ numerator: 2, denominator: 4 })
+  })
+
+  it("rejects a denominator outside {2,4,8,16,32}", () => {
+    const score = validScore()
+    score.measureProperties[0] = { ...score.measureProperties[0], partialLength: { numerator: 2, denominator: 3 } as never }
+    expect(scoreSchema.safeParse(score).success).toBe(false)
+  })
+})

@@ -57,6 +57,8 @@ import {
 import { keySignatureToName, nameToKeySignature } from "@/src/model/key-mapping"
 import type { Score, ScoreDisplaySettings, PageSize, Duration, Accidental, ArticulationMark, Annotation, Slur, MeasureProperty, BarlineType, Volta } from "@/src/model"
 import { NAVIGATION_TEMPLATES, resolveLyricFontSize, ROW_SPACING_MAX } from "@/src/model"
+import { displayBarNumber, effectiveTimeSignatures, lengthToPickupBeats, pickupBeatsToLength } from "@/src/model/accessors"
+import { PickupControl } from "./pickup-control"
 
 type PanelMode = "none" | "score" | "note" | "slur" | "annotation" | "measure" | "volta"
 
@@ -112,6 +114,7 @@ interface PropertiesPanelProps {
   onSetMeasureRepeatEnd?: (value: boolean) => void
   onSetMeasureRepetitionCount?: (value: number | null) => void
   onSetMeasureBarline?: (value: BarlineType) => void
+  onSetMeasurePartialLength?: (length: { numerator: number; denominator: number } | null) => void
   selectedVolta?: Volta | null
   onVoltaTextChange?: (text: string) => void
   onVoltaRangeChange?: (startIndex: number, endIndex: number) => void
@@ -155,6 +158,7 @@ export function PropertiesPanel({
   onSetMeasureRepeatEnd,
   onSetMeasureRepetitionCount,
   onSetMeasureBarline,
+  onSetMeasurePartialLength,
   selectedVolta,
   onVoltaTextChange,
   onVoltaRangeChange,
@@ -249,6 +253,7 @@ export function PropertiesPanel({
           <MeasureForm
             key={selectedMeasureIndex ?? "none"}
             measureIndex={selectedMeasureIndex ?? null}
+            barNumber={selectedMeasureIndex !== null && selectedMeasureIndex !== undefined ? displayBarNumber(score, selectedMeasureIndex) : null}
             hasLineBreak={measureHasLineBreak ?? false}
             hasPageBreak={measurePageBreak ?? false}
             navigationValue={measureNavigationValue ?? null}
@@ -261,6 +266,8 @@ export function PropertiesPanel({
             onSetRepeatEnd={onSetMeasureRepeatEnd}
             onSetRepetitionCount={onSetMeasureRepetitionCount}
             onSetBarlineEnd={onSetMeasureBarline}
+            timeSignature={selectedMeasureIndex != null ? effectiveTimeSignatures(score)[selectedMeasureIndex] ?? score.timeSignature : score.timeSignature}
+            onSetPartialLength={onSetMeasurePartialLength}
           />
         )}
         {mode === "volta" && (
@@ -268,6 +275,7 @@ export function PropertiesPanel({
             key={selectedVolta?.id ?? "none"}
             volta={selectedVolta ?? null}
             measureCount={measureCount ?? 0}
+            barNumberOffset={displayBarNumber(score, 0)}
             onTextChange={onVoltaTextChange}
             onRangeChange={onVoltaRangeChange}
             onRemove={onRemoveVolta}
@@ -849,6 +857,7 @@ function SlurForm({
 // summaries or collapse-to-multi-rest — deliberately out for now.
 function MeasureForm({
   measureIndex,
+  barNumber,
   hasLineBreak,
   hasPageBreak,
   navigationValue,
@@ -861,8 +870,11 @@ function MeasureForm({
   onSetRepeatEnd,
   onSetRepetitionCount,
   onSetBarlineEnd,
+  timeSignature,
+  onSetPartialLength,
 }: {
   measureIndex: number | null
+  barNumber: number | null
   hasLineBreak: boolean
   hasPageBreak: boolean
   navigationValue: string | null
@@ -875,6 +887,8 @@ function MeasureForm({
   onSetRepeatEnd?: (value: boolean) => void
   onSetRepetitionCount?: (value: number | null) => void
   onSetBarlineEnd?: (value: BarlineType) => void
+  timeSignature: { numerator: number; denominator: number }
+  onSetPartialLength?: (length: { numerator: number; denominator: number } | null) => void
 }) {
   if (measureIndex === null) {
     return (
@@ -893,7 +907,7 @@ function MeasureForm({
     <div className="flex flex-col gap-3 p-3">
       <div className="rounded-md bg-secondary/50 p-3">
         <div className="text-xs text-muted-foreground">Bar number</div>
-        <div className="text-sm font-medium">{measureIndex + 1}</div>
+        <div className="text-sm font-medium">{barNumber}</div>
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -1017,6 +1031,15 @@ function MeasureForm({
                 </SelectContent>
               </Select>
             </div>
+            <PickupControl
+              idPrefix="measure"
+              label="Partial bar"
+              beats={measureProperty.partialLength ? lengthToPickupBeats(measureProperty.partialLength, timeSignature) : null}
+              timeSignature={timeSignature}
+              onChange={(beats) =>
+                onSetPartialLength?.(beats === null ? null : pickupBeatsToLength(beats, timeSignature))
+              }
+            />
           </div>
         </>
       )}
@@ -1027,12 +1050,14 @@ function MeasureForm({
 function VoltaForm({
   volta,
   measureCount,
+  barNumberOffset,
   onTextChange,
   onRangeChange,
   onRemove,
 }: {
   volta: Volta | null
   measureCount: number
+  barNumberOffset: number  // displayBarNumber of bar 0: 0 with a pickup, else 1
   onTextChange?: (text: string) => void
   onRangeChange?: (startIndex: number, endIndex: number) => void
   onRemove?: () => void
@@ -1063,27 +1088,27 @@ function VoltaForm({
         <div className="flex items-center gap-2">
           <Input
             type="number"
-            min={1}
-            max={measureCount}
+            min={barNumberOffset}
+            max={measureCount - 1 + barNumberOffset}
             className="h-8"
-            value={volta.startIndex + 1}
+            value={volta.startIndex + barNumberOffset}
             onChange={(e) => {
               const n = Number.parseInt(e.target.value, 10)
               if (Number.isNaN(n)) return
-              onRangeChange?.(n - 1, volta.endIndex)
+              onRangeChange?.(n - barNumberOffset, volta.endIndex)
             }}
           />
           <span className="text-xs text-muted-foreground">to</span>
           <Input
             type="number"
-            min={1}
-            max={measureCount}
+            min={barNumberOffset}
+            max={measureCount - 1 + barNumberOffset}
             className="h-8"
-            value={volta.endIndex + 1}
+            value={volta.endIndex + barNumberOffset}
             onChange={(e) => {
               const n = Number.parseInt(e.target.value, 10)
               if (Number.isNaN(n)) return
-              onRangeChange?.(volta.startIndex, n - 1)
+              onRangeChange?.(volta.startIndex, n - barNumberOffset)
             }}
           />
         </div>

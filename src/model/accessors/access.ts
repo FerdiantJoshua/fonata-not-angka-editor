@@ -1,5 +1,6 @@
 import type { Score, Part, Measure, Note, Annotation, TonicMode } from "../types"
 import type { CursorPosition } from "../../store/useEditorStore"
+import { DEFAULT_DIVISION } from "../constants"
 
 // Read-only lookup helpers. The inline chain
 // `score.parts.find((p) => p.id === pos.partId)?.measures[mi]?.notes[ni]`
@@ -60,4 +61,54 @@ export function effectiveTimeSignatures(score: Score): TimeSignature[] {
 // score.measureProperties.length is the authoritative measure count for the score.
 export function measureCount(score: Score): number {
   return score.measureProperties.length
+}
+
+// A bar's expected length: its partialLength, else the effective time signature.
+export function expectedMeasureLength(score: Score, measureIndex: number): TimeSignature {
+  return score.measureProperties[measureIndex]?.partialLength ?? effectiveTimeSignatures(score)[measureIndex]
+}
+
+// Pickup = bar 0 has a partialLength.
+export function hasPickup(score: Score): boolean {
+  return score.measureProperties[0]?.partialLength != null
+}
+
+// Bar number shown to the user: 0-based with a pickup, else 1-based.
+export function displayBarNumber(score: Score, measureIndex: number): number {
+  return hasPickup(score) ? measureIndex : measureIndex + 1
+}
+
+function greatestCommonDivisor(a: number, b: number): number {
+  return b === 0 ? a : greatestCommonDivisor(b, a % b)
+}
+
+// Beat count → stored fraction: 2 beats in 4/4 → {1,2}, 1.5 → {3,8}.
+export function pickupBeatsToLength(beats: number, timeSignature: TimeSignature): TimeSignature {
+  const numerator = Math.round(2 * beats)
+  const denominator = 2 * timeSignature.denominator
+  const divisor = greatestCommonDivisor(numerator, denominator)
+  return { numerator: numerator / divisor, denominator: denominator / divisor }
+}
+
+// Inverse of pickupBeatsToLength.
+export function lengthToPickupBeats(length: TimeSignature, timeSignature: TimeSignature): number {
+  return (length.numerator * timeSignature.denominator) / length.denominator
+}
+
+// Picker beat counts: half-beat steps below a full bar (0.5–3.5 in 4/4). /32 meters get whole
+// beats only (half-beats would need a /64 denominator).
+export function pickupBeatOptions(timeSignature: TimeSignature): number[] {
+  const step = timeSignature.denominator === 32 ? 1 : 0.5
+  const options: number[] = []
+  for (let beats = step; beats < timeSignature.numerator; beats += step) options.push(beats)
+  return options
+}
+
+// Pickup beats count from the bar's end, so bar 0 starts (full − pickup) ticks into a beat.
+// 0 for every other bar.
+export function pickupBeatOffsetTicks(score: Score, measureIndex: number, division: number = DEFAULT_DIVISION): number {
+  if (measureIndex !== 0 || !hasPickup(score)) return 0
+  const full = effectiveTimeSignatures(score)[0]
+  const partial = expectedMeasureLength(score, 0)
+  return Math.round((full.numerator / full.denominator - partial.numerator / partial.denominator) * 4 * division)
 }

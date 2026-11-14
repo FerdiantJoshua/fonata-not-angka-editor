@@ -71,3 +71,20 @@ describe("toggleHideWhenEmpty", () => {
     expect(result.score.parts[result.score.parts.length - 1].hideWhenEmpty).toBe(false)
   })
 })
+
+describe("addPart in a pickup score", () => {
+  it("creates partial bars where partialLength is set", () => {
+    const base = makeScore([makePart("s", "S", 3)])
+    const half = { numerator: 2, denominator: 4 }
+    const score = {
+      ...base,
+      measureProperties: base.measureProperties.map((mp, i) => (i === 0 || i === 2 ? { ...mp, partialLength: half } : mp)),
+    }
+    const { score: next, newPartId } = addPart(score)
+    const added = next.parts.find((p) => p.id === newPartId)!
+    expect(added.measures[0].notes).toHaveLength(2)
+    expect(added.measures[1].notes).toHaveLength(4)
+    expect(added.measures[2].notes).toHaveLength(2)
+    expect(added.measures[0].notes.every((n) => n.type === "rest" && n.duration === "quarter")).toBe(true)
+  })
+})

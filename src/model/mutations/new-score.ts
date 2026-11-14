@@ -3,6 +3,8 @@ import { CURRENT_VERSION, DEFAULT_DISPLAY_SETTINGS, PART_NAME_DEFAULTS, PART_COL
 import { nameToKeySignature } from "../key-mapping"
 import { createMeasure, createMeasureProperty } from "../accessors/factory"
 import { makeId } from "../accessors/id"
+import { pickupBeatsToLength } from "../accessors/access"
+import { setAnacrusis } from "./anacrusis"
 
 export interface NewScoreSettings {
   title: string
@@ -18,6 +20,8 @@ export interface NewScoreSettings {
   tempoBpm: number
   voiceCount: number
   measuresPerRow: number
+  // Pickup length in beats, or null.
+  pickupBeats: number | null
 }
 
 const NEW_SCORE_MEASURE_COUNT = 8
@@ -74,5 +78,10 @@ export function createNewScore(previousScore: Score, settings: NewScoreSettings)
     updatedAt: new Date().toISOString(),
   }
 
-  return { score, parts }
+  if (settings.pickupBeats === null) return { score, parts }
+
+  // New scores are all rests, so a reject is a bug.
+  const withPickup = setAnacrusis(score, pickupBeatsToLength(settings.pickupBeats, timeSignature))
+  if ("rejected" in withPickup) throw new Error(`New score pickup rejected: ${withPickup.detail}`)
+  return { score: withPickup.score, parts: withPickup.score.parts }
 }

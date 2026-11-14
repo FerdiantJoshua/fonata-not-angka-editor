@@ -1,5 +1,5 @@
 import type { Score, Note, Part, MeasureProperty, Annotation, LyricLine, PartShownLookup } from "@/src/model"
-import { computeNoteTicks, effectiveTimeSignatures, measureCount } from "@/src/model/accessors"
+import { computeNoteTicks, expectedMeasureLength, hasPickup, measureCount } from "@/src/model/accessors"
 import {
   DEFAULT_DIVISION,
   BASE_NOTE_WIDTH,
@@ -482,19 +482,18 @@ function buildPrelimMeasures(
 
 // ── Phase 1b: measure duration validation ───────────────────────────────────
 
-// Flags (part, measure) pairs whose voice-1 notes don't sum to the effective meter's expected tick total.
+// Flags (part, measure) pairs whose voice-1 total differs from expectedMeasureLength.
 function computeInvalidMeasures(
   score: Score,
   visibleParts: Part[],
   prelimMeasures: PrelimMeasure[],
 ): Set<string> {
   const invalid = new Set<string>()
-  const tsPerMeasure = effectiveTimeSignatures(score)
 
   for (const pm of prelimMeasures) {
-    const timeSignature = tsPerMeasure[pm.measureIndex] ?? score.timeSignature
     if (pm.isCollapsedBlock) continue  // all-rest by precondition — never worth flagging
-    const expectedTicks = timeSignature.numerator * (4 * pm.division / timeSignature.denominator)
+    const expectedLength = expectedMeasureLength(score, pm.measureIndex)
+    const expectedTicks = expectedLength.numerator * (4 * pm.division / expectedLength.denominator)
 
     for (const part of visibleParts) {
       const m = part.measures[pm.measureIndex]
@@ -531,6 +530,7 @@ function packMeasuresIntoRows(
   pageBreaks: number[],
   measuresPerRow: number,
   maxRowWidth: number,
+  pickupBar: boolean,
 ): RowGroup[] {
   const rowGroups: RowGroup[] = []
   let currentGroup: PrelimMeasure[] = []
@@ -548,8 +548,9 @@ function packMeasuresIntoRows(
       currentGroupWidth = 0
     }
 
-    // (a) Hard cap: before appending
-    if (currentGroup.length === measuresPerRow) {
+    // (a) Hard cap before appending. Pickup bar 0 gets one extra slot.
+    const rowCap = measuresPerRow + (pickupBar && currentGroup[0]?.measureIndex === 0 ? 1 : 0)
+    if (currentGroup.length === rowCap) {
       rowGroups.push({ measures: currentGroup })
       currentGroup = []
       currentGroupWidth = 0
@@ -1094,7 +1095,7 @@ export function computeLayout(
 
   const prelimMeasures = buildPrelimMeasures(visibleParts, score.measureProperties, numMeasures, displaySettings, measureText)
   const invalidMeasures = computeInvalidMeasures(score, visibleParts, prelimMeasures)
-  const rowGroups = packMeasuresIntoRows(prelimMeasures, score.lineBreaks, score.pageBreaks, score.measuresPerRow, maxRowWidth)
+  const rowGroups = packMeasuresIntoRows(prelimMeasures, score.lineBreaks, score.pageBreaks, score.measuresPerRow, maxRowWidth, hasPickup(score))
 
   // Whole-score noteId → order key, needed before Phase 4's pixel geometry exists.
   const noteOrderMap = new Map<string, number>()

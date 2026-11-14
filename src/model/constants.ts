@@ -1,6 +1,6 @@
 import type { Duration, PageSize, ScoreDisplaySettings } from "./types"
 
-export const CURRENT_VERSION = "3.3"
+export const CURRENT_VERSION = "3.4"
 
 // Page dimensions at 96dpi.
 export const PAGE_PIXEL_SIZES: Record<PageSize, { width: number; height: number }> = {
@@ -84,8 +84,16 @@ export const MAX_OCTAVE_SHIFT = 2
 // Toast reject messages
 export const COLLAPSE_REJECT_MESSAGE: Record<string, string> = {
   "not-all-rest": "Every part must be rest-only across the selected measures.",
-  "structural-event-in-range": "The range contains a key change, time signature change, or a non-final special barline.",
+  "structural-event-in-range": "The range contains a key change, time signature change, a pickup or closing bar, or a non-final special barline.",
   "invalid-range": "Select a range of complete measures first.",
+}
+
+// setAnacrusis reject toasts. "note-in-trimmed-region" is a lead-in; the mutation appends details.
+export const ANACRUSIS_REJECT_MESSAGE: Record<string, string> = {
+  "too-few-measures": "A pickup bar needs at least two bars.",
+  "invalid-length": "The pickup must be shorter than a full bar.",
+  "collapsed-end-bar": "Expand the multi-rest block at the start or end of the score first.",
+  "note-in-trimmed-region": "Clear the notes that overlap the pickup first",
 }
 
 // Navigation-mark template vocabulary. `renderedText` becomes Annotation.value: sign templates

@@ -1,6 +1,6 @@
 import type { Score, Note, ScoreDisplaySettings } from "@/src/model"
 import { OVERLINE_COUNT, SCORE_FONT } from "@/src/model"
-import { effectiveTimeSignatures } from "@/src/model/accessors"
+import { effectiveTimeSignatures, pickupBeatOffsetTicks } from "@/src/model/accessors"
 import type { LayoutPlan, NoteLayout } from "./layout"
 import { numeralCapH, flattenRows } from "./layout"
 
@@ -30,6 +30,8 @@ export interface MeasureOverlineData {
   parts: PartOverlineData[]
   division: number
   timeSignature: { numerator: number; denominator: number }
+  // Added to each note's tickOffset before beat bucketing (pickup bars only).
+  beatOffsetTicks: number
   partTops: Record<string, number>   // partId → absolute top y of that part
   voiceRowHeight: number
 }
@@ -339,13 +341,17 @@ export function renderNotes(
         overlineParts.push({ partId, notes: overlineNotes })
       }
 
+      const barTimeSignature = tsPerMeasure[measure.measureIndex] ?? score.timeSignature
+      const beatOffsetTicks = pickupBeatOffsetTicks(score, measure.measureIndex, measure.division)
+
       measureData.push({
         measureIndex: measure.measureIndex,
         rowIndex: row.rowIndex,
         pageIndex: row.pageIndex,
         parts: overlineParts,
         division: measure.division,
-        timeSignature: tsPerMeasure[measure.measureIndex] ?? score.timeSignature,
+        timeSignature: barTimeSignature,
+        beatOffsetTicks,
         partTops: row.partTops,
         voiceRowHeight: displaySettings.voiceRowHeight,
       })

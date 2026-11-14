@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { parseNotangka } from "./notangka-file"
+import { parseNotangka, serializeNotangka } from "./notangka-file"
+import { hasPickup, displayBarNumber } from "@/src/model/accessors"
+import { computeLayout } from "@/src/renderer/layout"
 
 const SAMPLE_DIR = resolve(__dirname, "../../sample")
 
@@ -78,5 +80,27 @@ describe("Score_001.notangka stays at v1.4 permanently", () => {
       expect(result.score.measureProperties.length).toBe(result.score.parts[0].measures.length)
       expect(result.issues.some((issue) => issue.includes("repeatOpen"))).toBe(true)
     }
+  })
+})
+
+describe("pickup-sample.json (anacrusis)", () => {
+  const text = readFileSync(resolve(SAMPLE_DIR, "pickup-sample.json"), "utf8")
+
+  it("loads with a 1-beat pickup numbered from 0", () => {
+    const result = parseNotangka(text)
+    expect(result.kind).toBe("success")
+    if (result.kind !== "success") return
+    expect(hasPickup(result.score)).toBe(true)
+    expect(displayBarNumber(result.score, 0)).toBe(0)
+    expect(result.score.parts[0].lyricLines[0].syllables["s0-0"].text).toBe("Hal-")
+  })
+
+  it("round-trips unchanged and renders with no invalid measures", () => {
+    const first = parseNotangka(text)
+    if (first.kind !== "success") throw new Error("sample failed to load")
+    const second = parseNotangka(serializeNotangka(first.score, {}))
+    expect(second.kind).toBe("success")
+    if (second.kind === "success") expect(second.score).toEqual(first.score)
+    expect(computeLayout(first.score, 1000).invalidMeasures.size).toBe(0)
   })
 })

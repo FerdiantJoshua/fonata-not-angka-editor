@@ -24,6 +24,7 @@ interface KeyChangeDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   measureIndex: number | null
+  barNumber: number | null
   currentKeyChange: KeyChange | null   // existing Measure.keyChange at the target measure
   effectiveTonicMode: TonicMode        // tonic mode in effect at the target measure (seeds the selector when there's no existing change)
   onConfirm: (keyName: string, tonicMode: TonicMode) => void
@@ -42,6 +43,7 @@ export function KeyChangeDialog({
   open,
   onOpenChange,
   measureIndex,
+  barNumber,
   currentKeyChange,
   effectiveTonicMode,
   onConfirm,
@@ -65,7 +67,7 @@ export function KeyChangeDialog({
           <DialogTitle>Key Change</DialogTitle>
           <DialogDescription>
             {measureIndex !== null
-              ? `Set the key change at measure ${measureIndex + 1}. It is stored on the measure (not as an annotation).`
+              ? `Set the key change at bar ${barNumber}. It is stored on the measure (not as an annotation).`
               : "Set a key change."}
           </DialogDescription>
         </DialogHeader>

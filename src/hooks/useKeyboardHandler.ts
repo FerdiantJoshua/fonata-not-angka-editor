@@ -43,6 +43,8 @@ import {
   copySyllables,
   pasteSyllables,
   duplicateMeasure,
+  forceDeleteNoteAtCursor,
+  forceInsertRestAtCursor,
   collapseMeasures,
   expandMeasures,
   resolveCollapseAction,
@@ -631,6 +633,19 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     if (firstPos && lastPos) {
       setEditorState({ selectionAnchor: firstPos, cursorPosition: lastPos, selection: seq, activePart: cursorPosition.partId })
     }
+    return
+  }
+
+  // ── Emergency force delete / insert (Ctrl+Alt+Shift+Delete / Insert) ──
+  if (e.ctrlKey && e.altKey && e.shiftKey && (e.key === "Delete" || e.key === "Insert")) {
+    e.preventDefault()
+    if (!cursorPosition) return
+    const result =
+      e.key === "Delete"
+        ? forceDeleteNoteAtCursor(score, cursorPosition)
+        : forceInsertRestAtCursor(score, cursorPosition, activeDuration)
+    if (result.score !== score) setScore(result.score)
+    setEditorState({ cursorPosition: result.newCursor })
     return
   }
 

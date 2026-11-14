@@ -6,6 +6,44 @@ Organized newest-first by change/milestone.
 
 ---
 
+## anacrusis (2026-11-13)
+
+Pickup bar support. Format 3.3→3.4, additive. Full reasoning: `openspec/explore/2026-11-11-anacrusis.md`, `openspec/changes/anacrusis/design.md`.
+
+- **The pickup is bar 0's `partialLength`, not a score flag.** `hasPickup` reads it, so the setting can't disagree with the data. `expectedMeasureLength` / `displayBarNumber` are the only places that do bar-length or bar-number math.
+- **`setAnacrusis` resizes bars in place** (rests only, all-or-nothing across parts, one undo step). The closing bar's fraction is stored in the meter's own denominator when it fits (`{2,4}` in 4/4), while the UI path stores the reduced form (`{1,2}`) for bar 0. Both mean the same thing.
+- **No auto re-sync after insert/delete.** Each bar is judged by its own stored length, so deleting an end bar needs no repair.
+- **Volta range inputs also use `displayBarNumber`.** Not in the task list, but the spec's rule is "every place that shows a bar number" and the volta panel is labelled "bar numbers".
+- **Reject toasts say "the first bar" / "the last bar"** when `setAnacrusis` turns the pickup on (New Score only): the bar still shows as "1" at that moment, so "bar 0" would confuse. The per-bar path names the bar by its display number.
+
+### Revision after first use (2026-11-13): per-bar setting, no global toggle
+
+- **Problem:** the global on/off resized only bar 0 and the last bar. After "insert measure after", the old closing bar was stranded at 2 beats with no way back.
+- **Now:** `partialLength` is set per bar in the measure panel (`setMeasurePartialLength`). It resizes that bar's rests so the bar stays valid: end first, start first for bar 0. A note in the way rejects. Matching the first and last bar is the user's job.
+- **Kept rule:** bar 0 non-null = pickup. Numbering starts at 0, and bar 0 doesn't count toward `measuresPerRow` (first row holds N+1 bars).
+- **`setAnacrusis`** survives only as the New Score dialog's convenience.
+
+### Why a non-integer pickup broke the display
+
+1. **Overline:** the pass dropped single-note groups, so a lone eighth at the pickup edge lost its overline and read as a quarter. Groups of one now keep it.
+2. **Note entry:** the beat-crossing split measured beats from the bar's start and ignored the bar's own length. A longer note replaced into a pickup or closing bar spilled past the barline and rewrote the next bar. It now offsets by `pickupBeatOffsetTicks` and caps at the bar's remaining ticks, so the edit is rejected like any other barline crossing.
+
+### Emergency shortcuts
+
+- **`Ctrl+Alt+Shift+Delete` / `Insert`** (`force-edit.ts`) remove/insert a note or rest in one bar without rewriting the rest. They are the only edits that change a bar's length. Delete keeps a bar's last note.
+- **Unverified:** nothing else bound those chords, but whether the OS or browser swallows them wasn't checked beyond a synthetic key event.
+
+### Browser QA (localhost:5173)
+
+- **Verified:**
+  - loaded `sample/pickup-sample.json`: box 0, no flagged bars, lyric under the pickup
+  - toggled the partial bar on and off in the panel
+  - reject toast on the demo score
+  - 10-bar score, 4 per row: row 0 holds bars 0–4, then rows start at 5 and 9
+- **Not verified in a browser:** New Score dialog pickup control (`new-score.test.ts` covers it), deleting end bars through the UI (`anacrusis.test.ts`), print preview, one-undo-per-change.
+
+---
+
 ## editing-ergonomics-batch (2026-11-12)
 
 Seven small editing fixes shipped together, ahead of anacrusis (which renumbers the bar-number box this batch rewires). Format 3.2→3.3, additive. Full reasoning: `openspec/changes/editing-ergonomics-batch/design.md`.

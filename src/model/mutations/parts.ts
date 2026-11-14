@@ -2,7 +2,7 @@ import type { Score, Part } from "../types"
 import { PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "../constants"
 import { createMeasure } from "../accessors/factory"
 import { makeId } from "../accessors/id"
-import { effectiveTimeSignatures, measureCount } from "../accessors/access"
+import { expectedMeasureLength, measureCount } from "../accessors/access"
 import type { CursorPosition, EditorState } from "../../store/useEditorStore"
 import { clamp } from "@/lib/utils"
 
@@ -26,9 +26,8 @@ export function addPart(score: Score): { score: Score; newPartId: string } {
   const name = nextPartName(score.parts.map((p) => p.name))
   const color = PART_COLOR_MAP[name] ?? PART_COLOR_FALLBACK
 
-  const tsPerMeasure = effectiveTimeSignatures(score)
   const measures = Array.from({ length: measureCount(score) }, (_, i) =>
-    createMeasure(tsPerMeasure[i] ?? score.timeSignature)
+    createMeasure(expectedMeasureLength(score, i))
   )
 
   const newPart: Part = {

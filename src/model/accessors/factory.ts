@@ -31,5 +31,6 @@ export function createMeasureProperty(barlineEnd: BarlineType = "normal"): Measu
     repeatStart: false,
     repeatEnd: false,
     repetitionCount: null,
+    partialLength: null,
   }
 }

@@ -3,6 +3,7 @@ import { makeTestPart as makePart, makeTestScore as makeScore } from "../test-he
 import { deleteMeasureAtCursor, insertMeasureAfterCursor, duplicateMeasure, collapseMeasures, toggleLineBreakAfterMeasure, togglePageBreakAfterMeasure } from "./measure-ops"
 import { insertNoteAtCursor } from "./entry"
 import type { Annotation, Slur } from "../types"
+import { computeLayout } from "@/src/renderer/layout"
 
 function annotationAt(measureIndex: number, patch: Partial<Annotation> = {}): Annotation {
   return {
@@ -350,5 +351,39 @@ describe("collapseMeasures rejects repeat marks and volta overlap", () => {
     const score = makeScore([makePart("p1", "S", 6)])
     const result = collapseMeasures(score, 1, 3)
     expect(result.rejected).toBeUndefined()
+  })
+})
+
+// ── anacrusis: partial bars ─────────────────────────────────────────────────
+
+describe("partial bars (anacrusis)", () => {
+  const HALF_BAR = { numerator: 2, denominator: 4 }
+
+  function pickupScore() {
+    const score = makeScore([makePart("p1", "S", 4)])
+    const part = { ...score.parts[0], measures: score.parts[0].measures.map((m, i) => (i === 0 ? { notes: m.notes.slice(0, 2) } : m)) }
+    return {
+      ...score,
+      parts: [part],
+      measureProperties: score.measureProperties.map((mp, i) => (i === 0 ? { ...mp, partialLength: HALF_BAR } : mp)),
+    }
+  }
+
+  it("collapse rejects a range containing a partial bar", () => {
+    const result = collapseMeasures(pickupScore(), 0, 2)
+    expect(result.rejected).toBe("structural-event-in-range")
+  })
+
+  it("collapse still accepts a range of full bars beside the pickup", () => {
+    expect(collapseMeasures(pickupScore(), 1, 2).rejected).toBeUndefined()
+  })
+
+  it("duplicating a partial bar does not copy partialLength", () => {
+    const score = pickupScore()
+    const result = duplicateMeasure(score, 0)
+    expect(result.score.measureProperties[1].partialLength).toBeNull()
+    expect(result.score.parts[0].measures[1].notes).toHaveLength(2)
+    const plan = computeLayout(result.score, 1000)
+    expect([...plan.invalidMeasures]).toEqual(["p1:1"])
   })
 })
