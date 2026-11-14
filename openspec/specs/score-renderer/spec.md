@@ -480,7 +480,7 @@ Bar number boxes:
   - The box SHALL sit at the top of that reserved region. So when the bands are at least as tall as the box, the box's top is level with the top of the highest band. When they are shorter, or absent, the box's bottom rests on the first part's note content.
   - The box SHALL never extend below the top of the first part's note content.
 - Style: `fill: white`, `stroke: #1a1a1a`, `stroke-width: 0.75`. Text inside: `fontSize × 0.7`, fill `#1a1a1a`.
-- Bar 1 is always shown. Subsequent system rows show their starting measure number (1-based).
+- The first row always shows its number. Every row shows its starting bar's display number: 1-based (`index + 1`) normally, 0-based (`index`) when the score has a pickup (bar 0 has a non-null `partialLength`). So with a pickup the first row shows 0. The same display number SHALL be used everywhere a bar number appears (see the anacrusis capability).
 - Bar number boxes SHALL be drawn only when `score.displaySettings.showBarNumbers` is true. When it is false, no bar number box is drawn on any row, and the horizontal space the boxes would have occupied SHALL be reclaimed by the score content rather than left blank — so turning bar numbers off widens the usable measure area rather than leaving a gap.
 - The setting applies identically on screen and in print, preserving WYSIWYG.
 
@@ -519,6 +519,10 @@ Bar number boxes:
 #### Scenario: Bar number box on first measure of each row
 - **WHEN** a new system row begins and `showBarNumbers` is true
 - **THEN** a `<rect>` + `<text>` combination appears at the left margin showing the measure number
+
+#### Scenario: Pickup shifts the numbering
+- **WHEN** bar 0 has a non-null `partialLength`, row 0 starts at bar 0, and row 1 starts at bar index 4
+- **THEN** row 0's box shows 0 and row 1's box shows 4
 
 #### Scenario: Bar numbers hidden when the setting is off
 - **WHEN** `score.displaySettings.showBarNumbers` is false

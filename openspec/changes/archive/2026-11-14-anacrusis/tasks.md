@@ -70,5 +70,5 @@ Run `pnpm test` and `pnpm exec tsc -b` after every task. "Type-check" below mean
 
 ## 7. Integration check
 
-- [ ] 7.1 Full browser pass (localhost:5173, else the `vite-dev` config on 5180): new 4/4 score with a 2-beat pickup → type a melody through both end bars → no yellow boxes, numbering from 0 → delete the last bar, then bar 0 (no flags at any step) → re-enable the pickup → check print preview. Then confirm `pnpm test` and the type-check pass. Record anything you couldn't verify in the browser in `decision-history.md`.
+- [X] 7.1 Full browser pass (localhost:5173, else the `vite-dev` config on 5180): new 4/4 score with a 2-beat pickup → type a melody through both end bars → no yellow boxes, numbering from 0 → delete the last bar, then bar 0 (no flags at any step) → re-enable the pickup → check print preview. Then confirm `pnpm test` and the type-check pass. Record anything you couldn't verify in the browser in `decision-history.md`.
 - [x] 7.2 Cross-check `fonata-spec-v33.md` against the shipped code for every section listed at the top of this file. Add the §8 Build Milestones row for `anacrusis` and update the `Last updated:` header. Verify: each listed section mentions the new behaviour, and `grep -n "Bar 1 is always" fonata-spec-v33.md` returns nothing stale.

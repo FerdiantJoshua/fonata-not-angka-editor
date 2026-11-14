@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change m1-data-model-renderer. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Overline level definition
 
 Each note duration SHALL have an **overline count** — the number of overlines drawn above the numeral:
@@ -48,6 +50,8 @@ Notes in a measure SHALL be partitioned into **beam groups** based on two rules.
 
 Notes with `tickOffset` in `[k × beat_ticks, (k+1) × beat_ticks)` belong to the same group.
 
+A pickup is the *end* of a bar, so in bar 0 when it has a non-null `partialLength`, beat boundaries SHALL be counted from the bar's end: each note's `tickOffset` is shifted by `fullBarTicks − partialTicks` before bucketing. Every other bar, including a closing partial bar (which is the *start* of a bar), counts from its start as before.
+
 **Rule 2 — Tuplet notes (tuplet !== null):** All notes whose tuplet sequence (start→middle→end) spans the same contiguous range form one beam group, regardless of beat boundaries. A septuplet spanning 3 beats has one group.
 
 **Priority:** Rule 2 takes precedence over Rule 1. Notes with `tuplet !== null` always use Rule 2.
@@ -60,6 +64,14 @@ Only notes with `overlineCount > 0` are included in any group. Notes without ove
 - **Slow when:** Not applicable. Even at N=64 notes/measure: negligible.
 - **Bottleneck:** None.
 - **Improvement (future):** Memoize beat boundary positions per (division, timeSignature) pair across measures — trivial cache.
+
+#### Scenario: Eighth-note pickup in 6/8 groups with the bar end
+- **WHEN** a 6/8 score has bar 0 with `partialLength: {1,8}` holding one eighth note
+- **THEN** that eighth is its own beam group, aligned as the last eighth of a compound beat
+
+#### Scenario: Whole-beat pickup groups unchanged
+- **WHEN** a 4/4 score has bar 0 with `partialLength: {2,4}` holding four eighth notes
+- **THEN** they form two beam groups of two, the same as in beats 3 and 4 of a full bar
 
 #### Scenario: Tuplet overline ignores beat boundary
 - **WHEN** a triplet spans across a beat boundary
@@ -77,8 +89,6 @@ Only notes with `overlineCount > 0` are included in any group. Notes without ove
 #### Scenario: Rest within a group is included
 - **WHEN** a beat group contains: eighth note, eighth rest, eighth note
 - **THEN** all three are in the same group and receive the primary overline
-
----
 
 ### Requirement: Overlines stack top-down (level 1 = topmost)
 
@@ -274,4 +284,3 @@ All notes in `MeasureOverlineData` SHALL have an entry in `articulationAnchors`,
 #### Scenario: Unbeamed note anchor is its topY
 - **WHEN** a quarter note (overlineCount=0, no tuplet) is processed
 - **THEN** its `articulationAnchors` entry equals `note.y` (the topY value from Pass 2, including octave-dot correction)
-

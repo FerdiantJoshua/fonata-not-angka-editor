@@ -636,7 +636,7 @@ Introducing `Score.pageBreaks` SHALL be an additive change under the `.notangka`
 
 ### Requirement: Format version constant and MINOR-bump semantics
 
-The application SHALL define a single current format version constant, and it SHALL be the only place the current `.notangka` format version is stated. Its value SHALL be `"3.1"`.
+The application SHALL define a single current format version constant, and it SHALL be the only place the current `.notangka` format version is stated. Its value SHALL be `"3.4"`.
 
 The `"MAJOR.MINOR"` convention (spec §3.18) SHALL have these enforceable consequences:
 
@@ -678,6 +678,11 @@ from a particular part.
 - `repeatEnd: boolean` — the repeat closes at this measure's right edge
 - `repetitionCount: number | null` — total passes when `repeatEnd` is true; `null` means the
   conventional two and renders no label
+- `partialLength: { numerator: number; denominator: number } | null` — this bar's expected
+  length as a fraction of a whole note (e.g. `{2,4}` = two quarter beats), for a bar that is
+  intentionally shorter than its time signature. `null` means the bar is expected to fill its
+  effective time signature. A pickup is bar 0 with a non-null `partialLength` (see the anacrusis
+  capability)
 
 Volta brackets are deliberately **not** among these fields: a volta covers a measure range rather
 than a single index, so it is stored as a span on the `Score` — see the "Volta spans are stored on
@@ -735,6 +740,14 @@ trusting `score.parts[0]`.
 #### Scenario: Adding a part copies no measure attributes
 - **WHEN** a new part is added to a score that has key changes, meter changes, repeat marks, and collapsed blocks
 - **THEN** the new part receives only rest-filled measures, and all attribute kinds continue to apply to it because they were never per-part
+
+#### Scenario: partialLength defaults to a full bar
+- **WHEN** a measure property entry is created by any mutation, New Score, or file load without the field
+- **THEN** its `partialLength` is `null`
+
+#### Scenario: partialLength travels with its bar
+- **WHEN** bar 0 has `partialLength: {2,4}` and the user inserts a measure after bar 3
+- **THEN** bar 0 still has `partialLength: {2,4}` and the inserted bar has `null`
 
 ### Requirement: Barline vocabulary carries no repeat values
 

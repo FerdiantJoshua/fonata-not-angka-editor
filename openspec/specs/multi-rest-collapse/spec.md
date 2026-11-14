@@ -11,6 +11,7 @@ TBD - created by archiving change m7-layout-editing-conveniences. Update Purpose
 - no measure in the range carries a `keyChange` or `timeSignatureChange`,
 - no measure in the range except the last has a non-`regular` `barlineEnd`,
 - no measure in the range carries `repeatStart` or `repeatEnd`,
+- no measure in the range has a non-null `partialLength`,
 - no volta in `Score.voltas` overlaps the range.
 
 Repeat marks and volta brackets are structural events for the same reason key and meter changes
@@ -41,6 +42,10 @@ If the precondition fails, the mutation SHALL be a no-op and the user SHALL be i
 #### Scenario: Range overlapping a volta is rejected
 - **WHEN** any volta in `Score.voltas` covers a measure inside the range
 - **THEN** the collapse is rejected with a toast reporting a structural event in the range
+
+#### Scenario: Range containing a partial bar is rejected
+- **WHEN** the range includes bar 0 and bar 0 has `partialLength: {2,4}`
+- **THEN** the collapse is rejected with a toast and the score is unchanged
 
 #### Scenario: Collapse writes no part data
 - **WHEN** a valid range is collapsed in a four-part score
