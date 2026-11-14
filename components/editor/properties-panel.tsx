@@ -394,7 +394,7 @@ function ScoreSettingsForm({
                 id="footer"
                 value={score.footerText ?? ""}
                 onChange={(e) => onChange({ footerText: e.target.value })}
-                placeholder="PS Efrata 1, GKI Kebonjati"
+                placeholder="Fonata Choir"
                 className="h-8"
               />
             </div>

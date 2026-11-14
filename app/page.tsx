@@ -505,7 +505,7 @@ const createDemoScore = (): { voices: Voice[]; settings: ScoreSettings } => {
       tempoLabel: "",
       measuresPerRow: 4,
       showBarNumbers: true,
-      footerText: "PS Efrata 1, GKI Kebonjati • Versi 11 August 2025, 13:47",
+      footerText: "Fonata Choir • Version 11 August 2025, 13:47",
       displaySettings: {
         lineSpacing: 6,
         voiceRowHeight: 32,
