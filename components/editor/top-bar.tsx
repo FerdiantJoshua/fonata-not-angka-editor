@@ -62,9 +62,9 @@ export function TopBar({
   onToggleViewMode,
 }: TopBarProps) {
   return (
-    <header className="flex h-12 items-center justify-between border-b border-border bg-card px-3">
+    <header className="relative flex h-12 items-center justify-between gap-2 overflow-x-auto border-b border-border bg-card px-3">
       {/* Left section: Logo + File menu */}
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1">
         {/* Logo */}
         <div className="flex items-center gap-2 px-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary">
@@ -80,7 +80,7 @@ export function TopBar({
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-sm">
               File
-              <ChevronDown className="h-3 w-3 opacity-60" />
+              <ChevronDown className="h-3 w-3 text-muted-foreground" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
@@ -122,7 +122,7 @@ export function TopBar({
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-sm">
               Edit
-              <ChevronDown className="h-3 w-3 opacity-60" />
+              <ChevronDown className="h-3 w-3 text-muted-foreground" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-48">
@@ -144,7 +144,7 @@ export function TopBar({
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-sm">
               View
-              <ChevronDown className="h-3 w-3 opacity-60" />
+              <ChevronDown className="h-3 w-3 text-muted-foreground" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-48">
@@ -162,8 +162,8 @@ export function TopBar({
       </div>
 
       {/* Center section: Filename */}
-      <div className="absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5">
-        <span className="text-sm text-muted-foreground">{filename}</span>
+      <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
+        <span className="truncate text-sm text-muted-foreground">{filename}</span>
         {isDirty && (
           <span
             className="h-1.5 w-1.5 rounded-full bg-muted-foreground"
@@ -174,7 +174,7 @@ export function TopBar({
       </div>
 
       {/* Right section: Export + Settings */}
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <Button
           variant="default"
           size="sm"

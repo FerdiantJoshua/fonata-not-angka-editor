@@ -534,7 +534,11 @@ Lyrics input is a dedicated **lyrics mode** (`editorState.mode === "lyrics"`), e
 
 **Connectors:**
 - **Hyphen** (`connector: "hyphen"`) draws hyphen glyph(s) on the lyric baseline in the gap to the next sung syllable. A narrow gap renders one centered `-`; a wide gap renders **multiple hyphens distributed evenly** across the gap (count scales with gap width via a tunable spacing constant).
-- **Extend / melisma** (`connector: "extend"`, empty-text continuation slots) draws a horizontal line from the sung syllable's right edge **running to just before the next sung syllable's left edge** (filling the whole held duration); a trailing melisma ends at the last extend slot.
+- **Extend / melisma** (`connector: "extend"`, empty-text continuation slots): one **dotted** line (round dots, never dashed or solid) per run of extend slots, per row.
+  - Starts at the sung syllable's right edge. Ends just before the part's next note.
+  - A note's extent is "own x → next note's x", not its tick column. Other parts' finer notes never split the line.
+  - Crossing a barline on one row stays unbroken. Crossing a row/page break splits it: row edge, then the next row's first extended note.
+  - A trailing melisma with no next note ends at the last extend slot's right edge.
 
 Multiple lyric lines (verse 1, verse 2) are supported — user adds, removes, and selects the active verse in Voice Settings (the voice panel). Verses stack vertically within the part's lyric band, verse 1 nearest the notes.
 
@@ -653,6 +657,13 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 | New score (`Ctrl+N`) | Opens setup panel. Prompts to save if unsaved changes. |
 | Recent files | Deferred (§6) — browser security still forces a file picker on re-open, so a recent-files list would be a reminder, not a shortcut. |
 
+**Unsaved-changes tracking.** `uiState.isDirty` is true after any score edit and false after Save or Open. While it is true:
+- New / Open ask before discarding (above).
+- Closing the tab, reloading or navigating away shows the browser's own "Leave site?" prompt (`beforeunload`). The text can't be customised.
+- The listener exists only while dirty, so clean pages keep the back/forward cache.
+- Best effort: some mobile browsers ignore it.
+- Autosaved work restored after a reload starts clean (`isDirty` false), so it isn't guarded.
+
 > **`.notangka` file** is UTF-8 JSON containing an envelope, not a bare `Score`:
 >
 > ```typescript
@@ -684,7 +695,15 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 >
 > New Score remains available and functional regardless of what was loaded, so a user who loads an invalid file always has a way out.
 >
-> **Hydration from localStorage** runs the identical parse → shape-recognition → version-gate → validate pipeline as file open, so the two paths cannot drift, but resolves outcomes without prompting: a hard failure falls back to the default starting score, and a soft failure loads anyway with a non-blocking warning (the alternative being silent loss of the user's only copy).
+> **Hydration from localStorage** runs the identical parse → shape-recognition → version-gate → validate pipeline as file open, so the two paths cannot drift. A failure is **not** resolved silently:
+>
+> 1. The exact stored string is copied to `not-angka-score-v1-recovery` before anything renders. No dialog choice clears it; only the next failed hydration replaces it.
+> 2. Autosave pauses (`uiState.storageRecovery !== null`) — for every store change, not only score edits.
+> 3. A blocking dialog (not dismissible by Escape or outside click) gives the reason and offers **Download raw data** (dialog stays open), **Start a new score** (New Score defaults) and, for a soft failure only, **Keep editing**. Either of the last two resumes autosave.
+>
+> - Hard failure: starts on the default score.
+> - Soft failure: loads the partly valid score behind the dialog.
+> - Reverses the old "soft failure loads with a non-blocking warning" rule. That rule was unsafe because autosave overwrote the stored copy. With autosave paused and a backup written, a blocking dialog loses nothing.
 
 #### `.notangka` versioning convention
 
@@ -745,6 +764,7 @@ interface Migration {
 ### 3.20 Pagination and PDF Export
 
 - File → Export → PDF renders the score to a print-ready PDF.
+- **PDF filename:** while printing, `document.title` is replaced by the trimmed score title (fallback `Fonata`) so the browser suggests `<title>.pdf`; it is restored on `afterprint` (`usePrintDocumentTitle`). Not verified in Safari.
 - **v1:** Browser Print API with a print-specific CSS stylesheet. The score SVG renders identically in print mode — same layout engine, same visual output, differing only in what surrounding interface chrome is shown. Interface chrome (top bar, toolbar, side panels), editing affordances (cursor, selection highlight, active-part indicator) and any open dialog/popover/toast are suppressed in print; hidden parts stay hidden.
 - **Architecture note:** The rendering layer is kept **decoupled from the print mechanism** from the start — the SVG renderer produces a self-contained SVG document that can be passed to any output pipeline. This makes it straightforward to add a PDF library (jsPDF, PDFKit) or a server-side Puppeteer pipeline in v2 without restructuring the renderer.
 - Page settings (v1): page size (A4/Letter/A3), margins, font size, measures per row override, bar numbers on/off.
@@ -1385,7 +1405,7 @@ Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]`
 
 **Pass 6 — Header renderer**
 
-Renders title, subtitle, lyricist, composer+composerLabel, arranger, key+time+tempo line, part labels, inline key change and meter change labels. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.) — the score header always formats with `Score.tonicMode`, while `renderKeyChangeLabels` formats each inline key-change label with **that change's own** `tonicMode` (v24, `Score.measureProperties[i].keyChange.tonicMode` — moved off `Measure` in v30, see §4.3), so one key change's tonic mode never leaks into the header or into any other key change's own label.
+Renders title, subtitle, lyricist, composer+composerLabel, arranger, the key block (two lines, left: line 1 `Do = G    4/4`, line 2 `♩ = 120  Moderato`, no `|` separators; `estimateHeaderHeight` reserves both), part labels, inline key change and meter change labels. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.) — the score header always formats with `Score.tonicMode`, while `renderKeyChangeLabels` formats each inline key-change label with **that change's own** `tonicMode` (v24, `Score.measureProperties[i].keyChange.tonicMode` — moved off `Measure` in v30, see §4.3), so one key change's tonic mode never leaks into the header or into any other key change's own label.
 
 **Page furniture (print-pagination, v27).** The full title block (`renderHeader`) draws on page 0 only. Pages after the first instead draw a **running head** — a short one-line heading distinct from the full title block. `renderFooter` takes a page index rather than `canvasHeight` and draws the footer text plus a page number at the bottom of every page's own band, not only the last page's. `renderKeyChangeLabels` and `renderPartLabels` bucket their output by the page each row belongs to.
 
@@ -1491,6 +1511,10 @@ All gestures below resolve through the hit-testing pipeline (§4.5) and dispatch
 ### 5.3 Keyboard Shortcut Reference
 
 Pressing `?` opens a modal overlay with all shortcuts organized by category.
+
+- **Essentials** comes first: the ~10 most-used bindings in a blue (info-tinted) box. It is a quick reference that repeats entries from the sections below, and it is always open (no collapse control).
+- Everything else is grouped into collapsible **sections** (Writing notes, Moving & selecting, Editing & measures, Marks, Lyrics, File & help), each open by default. A section's groups sit in columns: three on wide screens, then two, then one, with no horizontal scroll.
+- The two bar-length-changing bindings (`Ctrl+Alt+Shift+Delete` / `Insert`, §3.8) live in their own **Emergency** section, not under Editing. It is always last, warning-tinted, and **collapsed by default**.
 
 ---
 

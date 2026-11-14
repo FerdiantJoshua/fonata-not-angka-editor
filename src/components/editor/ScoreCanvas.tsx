@@ -298,7 +298,7 @@ export function ScoreCanvas({
   }
 
   return (
-    <div className="score-canvas-container flex-1 overflow-auto bg-[var(--score-canvas-workspace)] select-none">
+    <div className="score-canvas-container min-w-0 flex-1 overflow-auto bg-[var(--score-canvas-workspace)] select-none">
       {createPortal(
         <style>{`@page { size: ${pageSizeCssKeyword[score.displaySettings.pageSize]}; margin: 0; }`}</style>,
         document.head,

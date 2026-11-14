@@ -47,7 +47,7 @@ function DebouncedSlider({ value, onCommit, min, max, step, className }: {
   )
 }
 import { Switch } from "@/components/ui/switch"
-import { ChevronRight, Music2, FileText, Settings2, Type, MousePointer2 } from "lucide-react"
+import { ChevronRight, Music2, FileText, Settings2, SlidersHorizontal, Type, MousePointer2 } from "lucide-react"
 import {
   Accordion,
   AccordionContent,
@@ -177,10 +177,12 @@ export function PropertiesPanel({
       <div className="flex w-10 flex-col items-center border-l border-border bg-sidebar py-3">
         <Button
           variant="ghost"
-          size="icon"
-          className="h-8 w-8"
+          className="h-auto w-8 flex-col gap-1 px-0 py-1.5"
           onClick={onToggleCollapse}
+          aria-label="Show properties"
+          title="Show properties"
         >
+          <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
           <ChevronRight className="h-4 w-4 rotate-180" />
         </Button>
       </div>
@@ -210,6 +212,8 @@ export function PropertiesPanel({
           size="icon"
           className="h-6 w-6"
           onClick={onToggleCollapse}
+          aria-label="Hide properties"
+          title="Hide properties"
         >
           <ChevronRight className="h-4 w-4" />
         </Button>

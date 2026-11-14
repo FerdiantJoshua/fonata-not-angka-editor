@@ -6,6 +6,19 @@ Organized newest-first by change/milestone.
 
 ---
 
+## polish-mobile-deploy-batch (2026-11-14)
+
+Ten small fixes. Full reasoning: `openspec/changes/polish-mobile-deploy-batch/design.md`.
+
+### Hydration failure now blocks (reverses "non-blocking")
+
+- **Before:** a soft failure loaded anyway with a toast; a hard failure silently loaded the demo score. Autosave then overwrote the stored copy 2s later.
+- **Why it was wrong:** the toast was the only warning, and autosave destroyed the data it warned about.
+- **Now:** backup key first, autosave paused, blocking dialog (Download / Start new / Keep editing, soft only). Nothing can be lost while it is open.
+- **Guard placement:** inside the debounce timer callback too, so a timer already in flight can't write.
+
+---
+
 ## anacrusis (2026-11-13)
 
 Pickup bar support. Format 3.3→3.4, additive. Full reasoning: `openspec/explore/2026-11-11-anacrusis.md`, `openspec/changes/anacrusis/design.md`.

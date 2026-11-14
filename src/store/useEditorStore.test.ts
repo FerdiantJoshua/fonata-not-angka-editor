@@ -3,6 +3,7 @@ import { parseNotangka } from "@/src/io/notangka-file"
 import { DEMO_SCORE } from "@/src/model/demo-score"
 
 const LOCALSTORAGE_KEY = "not-angka-score-v1"
+const RECOVERY_KEY = `${LOCALSTORAGE_KEY}-recovery`
 
 class MemoryStorage implements Storage {
   private store = new Map<string, string>()
@@ -44,6 +45,80 @@ describe("useEditorStore hydration", () => {
 
     const { useEditorStore } = await import("./useEditorStore")
     expect(useEditorStore.getState().score).toEqual(DEMO_SCORE)
+  })
+})
+
+describe("useEditorStore hydration recovery", () => {
+  it("success: no recovery state, no backup key", async () => {
+    localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify(DEMO_SCORE))
+    const { useEditorStore } = await import("./useEditorStore")
+    expect(useEditorStore.getState().uiState.storageRecovery).toBeNull()
+    expect(localStorage.getItem(RECOVERY_KEY)).toBeNull()
+  })
+
+  it("hard failure: demo score, kind 'hard', raw string backed up", async () => {
+    localStorage.setItem(LOCALSTORAGE_KEY, "{ not valid json")
+    const { useEditorStore } = await import("./useEditorStore")
+    const { score, uiState } = useEditorStore.getState()
+    expect(score).toEqual(DEMO_SCORE)
+    expect(uiState.storageRecovery).toEqual(expect.objectContaining({ kind: "hard", raw: "{ not valid json" }))
+    expect(localStorage.getItem(RECOVERY_KEY)).toBe("{ not valid json")
+  })
+
+  it("soft failure: partial score kept, kind 'soft', raw string backed up", async () => {
+    const raw = JSON.stringify({ ...DEMO_SCORE, title: 123 })
+    localStorage.setItem(LOCALSTORAGE_KEY, raw)
+    const { useEditorStore } = await import("./useEditorStore")
+    const { score, uiState } = useEditorStore.getState()
+    expect(uiState.storageRecovery).toEqual(expect.objectContaining({ kind: "soft", raw }))
+    expect(score.parts.length).toBe(DEMO_SCORE.parts.length)
+    expect(localStorage.getItem(RECOVERY_KEY)).toBe(raw)
+  })
+})
+
+describe("useEditorStore initial panel state", () => {
+  const stubMatchMedia = (matches: boolean) =>
+    vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches, media: query }) })
+
+  it("starts with both panels collapsed on a mobile viewport", async () => {
+    stubMatchMedia(true)
+    const { useEditorStore } = await import("./useEditorStore")
+    const { uiState } = useEditorStore.getState()
+    expect(uiState.leftPanelCollapsed).toBe(true)
+    expect(uiState.rightPanelCollapsed).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
+  it("starts with both panels open on a desktop viewport", async () => {
+    stubMatchMedia(false)
+    const { useEditorStore } = await import("./useEditorStore")
+    const { uiState } = useEditorStore.getState()
+    expect(uiState.leftPanelCollapsed).toBe(false)
+    expect(uiState.rightPanelCollapsed).toBe(false)
+    vi.unstubAllGlobals()
+  })
+})
+
+describe("useEditorStore autosave guard", () => {
+  it("never writes the main key while recovery is pending; writes again once cleared", async () => {
+    vi.useFakeTimers()
+    try {
+      localStorage.setItem(LOCALSTORAGE_KEY, "{ not valid json")
+      const { useEditorStore } = await import("./useEditorStore")
+      const { setUiState, setScore } = useEditorStore.getState()
+
+      setUiState({ zoom: 1.5 })
+      setScore({ ...DEMO_SCORE, title: "Edited" })
+      vi.advanceTimersByTime(5000)
+      expect(localStorage.getItem(LOCALSTORAGE_KEY)).toBe("{ not valid json")
+
+      setUiState({ storageRecovery: null })
+      setScore({ ...DEMO_SCORE, title: "After choice" })
+      vi.advanceTimersByTime(2500)
+      expect(JSON.parse(localStorage.getItem(LOCALSTORAGE_KEY)!).title).toBe("After choice")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

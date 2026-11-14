@@ -252,6 +252,9 @@ const HEADER_SUBTITLE_GAP = 6
 const HEADER_ATTRIBUTION_FONT_SCALE = 0.9  // composer/lyricist/arranger line
 const HEADER_KEYLINE_FONT_SCALE = 1.2      // key/time/tempo line
 const HEADER_KEYLINE_GAP = 8
+// Tempo line (line 2 of the key block) — header-renderer.tsx positions it from these same two values.
+export const HEADER_TEMPO_LINE_FONT_SCALE = 0.9
+export const HEADER_TEMPO_LINE_GAP = 4
 const HEADER_BOTTOM_GAP = 10             // px — gap before the first row
 
 function estimateHeaderHeight(score: Score): number {
@@ -260,6 +263,7 @@ function estimateHeaderHeight(score: Score): number {
   if (score.subtitle) h += fontSize * HEADER_SUBTITLE_FONT_SCALE + HEADER_SUBTITLE_GAP
   if (score.lyricist || score.composer || score.arranger) h += fontSize * HEADER_ATTRIBUTION_FONT_SCALE
   h += fontSize * HEADER_KEYLINE_FONT_SCALE + HEADER_KEYLINE_GAP
+  h += fontSize * HEADER_TEMPO_LINE_FONT_SCALE + HEADER_TEMPO_LINE_GAP
   h += HEADER_BOTTOM_GAP
   return Math.ceil(h)
 }

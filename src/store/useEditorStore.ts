@@ -3,9 +3,11 @@ import { temporal } from "zundo"
 import { DEMO_SCORE } from "@/src/model/demo-score"
 import { parseNotangka, type ExportPrefs } from "@/src/io/notangka-file"
 import { CURRENT_VERSION, type Score, type Duration } from "@/src/model"
-import { toast } from "@/hooks/use-toast"
+
+import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile"
 
 const LOCALSTORAGE_KEY = "not-angka-score-v1"
+const RECOVERY_LOCALSTORAGE_KEY = `${LOCALSTORAGE_KEY}-recovery`
 const VIEW_STATE_LOCALSTORAGE_KEY = "not-angka-view-state-v1"
 
 // Per-user, never part of Score or the .notangka envelope — its own localStorage key.
@@ -28,37 +30,64 @@ function saveViewMode(viewMode: "page" | "pageless") {
   }
 }
 
-// Same pipeline as file open, but resolves outcomes without prompting — storage
-// content isn't user-selected. Hard failure -> default score. Soft failure -> loads
-// anyway with a non-blocking warning (decision 1).
-function loadScore(): Score {
+export interface StorageRecovery {
+  kind: "hard" | "soft"
+  reason: string
+  raw: string   // the exact stored string, also backed up under RECOVERY_LOCALSTORAGE_KEY
+}
+
+// Same pipeline as file open. On failure: back up the raw string, return a StorageRecovery.
+// The store pauses autosave until the recovery dialog is resolved (spec §3.18).
+function loadScore(): { score: Score; recovery: StorageRecovery | null } {
   try {
     const raw = localStorage.getItem(LOCALSTORAGE_KEY)
-    if (!raw) return DEMO_SCORE
+    if (!raw) return { score: DEMO_SCORE, recovery: null }
 
     const result = parseNotangka(raw)
-    switch (result.kind) {
-      case "success":
-        return result.score
-      case "soft-failure":
-        toast({
-          title: "Saved score has issues",
-          description: `The score in local storage doesn't fully match the expected format (${result.issues.length} field${result.issues.length === 1 ? "" : "s"} affected). It was loaded anyway.`,
-          variant: "destructive",
-        })
-        return result.score
-      case "hard-failure":
-        return DEMO_SCORE
+    if (result.kind === "success") return { score: result.score, recovery: null }
+
+    backUpRawStorage(raw)
+    if (result.kind === "soft-failure") {
+      const count = result.issues.length
+      return {
+        score: result.score,
+        recovery: { kind: "soft", reason: count === 1 ? "1 field doesn't match the expected format." : `${count} fields don't match the expected format.`, raw },
+      }
     }
+    return { score: DEMO_SCORE, recovery: { kind: "hard", reason: result.message, raw } }
   } catch {
-    return DEMO_SCORE
+    return { score: DEMO_SCORE, recovery: null }
   }
 }
 
+function backUpRawStorage(raw: string) {
+  try {
+    localStorage.setItem(RECOVERY_LOCALSTORAGE_KEY, raw)
+  } catch {
+    // localStorage may be unavailable (private mode quota)
+  }
+}
+
+const hydration = loadScore()
+
+// Panels start collapsed on a phone-width viewport. Read here, not via useIsMobile (undefined
+// on first render), so they never flash open. Initial state only.
+function startsOnMobileViewport(): boolean {
+  try {
+    return window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`).matches
+  } catch {
+    return false
+  }
+}
+const initialPanelsCollapsed = startsOnMobileViewport()
+
 let _debounceTimer: ReturnType<typeof setTimeout> | null = null
+const isRecoveryPending = () => useEditorStore.getState().uiState.storageRecovery !== null
 function debouncedSaveScore(score: Score) {
   if (_debounceTimer) clearTimeout(_debounceTimer)
+  if (isRecoveryPending()) return
   _debounceTimer = setTimeout(() => {
+    if (isRecoveryPending()) return   // a timer already in flight must not write either
     try {
       // Every write stamps CURRENT_VERSION — an edited score is never mistaken for
       // an older one on the next load (spec §3.18).
@@ -107,6 +136,7 @@ export interface UiState {
   currentFilename: string
   isDirty: boolean
   validationWarningOpen: boolean
+  storageRecovery: StorageRecovery | null   // set by a failed hydration; autosave is paused while non-null
 }
 
 export interface EditorStore {
@@ -123,7 +153,7 @@ export interface EditorStore {
 export const useEditorStore = create<EditorStore>()(
   temporal(
     (set) => ({
-      score: loadScore() ?? DEMO_SCORE,
+      score: hydration.score,
       editorState: {
         mode: "select",
         cursorPosition: null,
@@ -141,8 +171,8 @@ export const useEditorStore = create<EditorStore>()(
         selectedVoltaId: null,
       },
       uiState: {
-        leftPanelCollapsed: false,
-        rightPanelCollapsed: false,
+        leftPanelCollapsed: initialPanelsCollapsed,
+        rightPanelCollapsed: initialPanelsCollapsed,
         panelMode: "score",
         shortcutsModalOpen: false,
         newScoreDialogOpen: false,
@@ -155,6 +185,7 @@ export const useEditorStore = create<EditorStore>()(
         currentFilename: "",
         isDirty: false,
         validationWarningOpen: false,
+        storageRecovery: hydration.recovery,
       },
       exportPrefs: {},
       // Every call marks the score dirty. Open/save follow up with their own

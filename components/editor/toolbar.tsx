@@ -102,7 +102,7 @@ function ToolbarButton({
             className={cn(
               "toolbar-btn h-8 w-8 text-sm font-medium",
               active && "active",
-              disabled && "opacity-40 pointer-events-none",
+              disabled && "opacity-60 pointer-events-none",
               className
             )}
           >
@@ -163,9 +163,9 @@ export function Toolbar({
   const durationDisabled = isSelectMode && !noteState
 
   return (
-    <div className="editor-toolbar flex h-11 items-center gap-1 border-b border-border bg-[var(--toolbar-bg)] px-3">
+    <div className="editor-toolbar relative flex h-11 items-center gap-1 overflow-x-auto border-b border-border bg-[var(--toolbar-bg)] px-3">
       {/* Duration Section */}
-      <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
+      <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         {durations.map(({ value, label, tooltip, shortcut }) => (
           <ToolbarButton
             key={value}
@@ -195,7 +195,7 @@ export function Toolbar({
       <Separator orientation="vertical" className="mx-2 h-6" />
 
       {/* Octave Controls */}
-      <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
+      <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
           disabled={pitchDisabled}
           onClick={onOctaveUp}
@@ -223,7 +223,7 @@ export function Toolbar({
       </div>
 
       {/* Accidentals */}
-      <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
+      <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
           disabled={pitchDisabled}
           active={noteState?.accidental === "sharp"}
@@ -256,7 +256,7 @@ export function Toolbar({
       <Separator orientation="vertical" className="mx-2 h-6" />
 
       {/* Articulations */}
-      <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
+      <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
           disabled={pitchDisabled}
           active={noteState?.articulations.includes("accent") ?? false}
@@ -304,7 +304,7 @@ export function Toolbar({
       <Separator orientation="vertical" className="mx-2 h-6" />
 
       {/* Annotations — dynamics palette + text group (active in annotation mode) */}
-      <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
+      <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         {DYNAMIC_VALUES.map((value) => (
           <ToolbarButton
             key={value}
@@ -317,7 +317,7 @@ export function Toolbar({
           </ToolbarButton>
         ))}
       </div>
-      <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
+      <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
           disabled={editorMode!="annotation"}
           onClick={onAddHairpin}
@@ -329,7 +329,7 @@ export function Toolbar({
           </svg>
         </ToolbarButton>
       </div>
-      <div className="flex items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
+      <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
         <ToolbarButton
           disabled={editorMode!="annotation"}
           onClick={() => onAddTextAnnotation("text", "cresc.")}
@@ -379,7 +379,7 @@ export function Toolbar({
       </ToolbarButton>
 
       {/* Mode buttons — each does exactly what its keyboard entry does */}
-      <div className="ml-auto flex items-center gap-1" role="group" aria-label="Editor mode">
+      <div className="ml-auto flex shrink-0 items-center gap-1" role="group" aria-label="Editor mode">
         {MODE_BUTTONS.map(({ mode, tooltip, shortcut }) => (
           <ToolbarButton
             key={mode}

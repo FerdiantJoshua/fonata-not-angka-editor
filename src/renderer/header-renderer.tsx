@@ -1,7 +1,7 @@
 import type { Score, KeySignature, TonicMode } from "@/src/model"
 import { SCORE_FONT, keySignatureToName, relativeMinorName, nameToKeySignature } from "@/src/model"
 import type { LayoutPlan } from "./layout"
-import { KEY_CHANGE_FONT_SCALE, flattenRows } from "./layout"
+import { KEY_CHANGE_FONT_SCALE, HEADER_TEMPO_LINE_FONT_SCALE, HEADER_TEMPO_LINE_GAP, flattenRows } from "./layout"
 
 // ── Module constants ─────────────────────────────────────────────────────────
 
@@ -14,7 +14,9 @@ const ATTR_FONT_SCALE = 0.9         // font scale for composer / lyricist / info
 const ATTR_BOTTOM_GAP = 4           // px below attribute line
 const ARRANGER_FONT_SCALE = 0.85
 const ARRANGER_BOTTOM_GAP = 2       // px below arranger line
-const KEY_TIME_BOTTOM_GAP = 6       // px below key/time/tempo line
+const KEY_TIME_BOTTOM_GAP = 6       // px gap above the key/meter line
+const KEY_METER_GAP = 24            // px between the key label and the meter on line 1 (tspan dx — SVG collapses spaces)
+const TEMPO_LABEL_GAP = 12          // px between ♩ = <bpm> and the tempo label on line 2
 // KEY_CHANGE_FONT_SCALE imported from layout.ts so the reserved band size can't drift from the rendered label.
 const KEY_CHANGE_X_INSET = 4        // px inset from measure left edge for key change label
 const FOOTER_FONT_SCALE = 0.75
@@ -186,24 +188,36 @@ export function renderHeader(score: Score, plan: LayoutPlan): React.ReactElement
     )
   }
 
-  // Key / Time / Tempo line (left)
+  // Key + meter (line 1) and tempo (line 2), left. No "|" — in a numeral score it reads as a barline.
   y += fs * ATTR_FONT_SCALE + KEY_TIME_BOTTOM_GAP
   const keyLabel = formatKeyLabel(score.keySignature, score.tonicMode)
   const timeSig = `${score.timeSignature.numerator}/${score.timeSignature.denominator}`
-  const tempoStr = score.tempo.label
-    ? `♩= ${score.tempo.bpm} ${score.tempo.label}`
-    : `♩= ${score.tempo.bpm}`
-  const infoLine = `${keyLabel}  |  ${timeSig}  |  ${tempoStr}`
   elements.push(
     <text
-      key="hdr-info"
+      key="hdr-key-meter"
       x={marginL} y={y}
       textAnchor="start" dominantBaseline="auto"
       fontFamily={SCORE_FONT}
-      fontSize={fs * 0.9}
+      fontSize={fs * ATTR_FONT_SCALE}
       fill="#1a1a1a"
     >
-      {infoLine}
+      {keyLabel}
+      <tspan dx={KEY_METER_GAP}>{timeSig}</tspan>
+    </text>
+  )
+
+  y += fs * HEADER_TEMPO_LINE_FONT_SCALE + HEADER_TEMPO_LINE_GAP
+  elements.push(
+    <text
+      key="hdr-tempo"
+      x={marginL} y={y}
+      textAnchor="start" dominantBaseline="auto"
+      fontFamily={SCORE_FONT}
+      fontSize={fs * ATTR_FONT_SCALE}
+      fill="#1a1a1a"
+    >
+      {`♩ = ${score.tempo.bpm}`}
+      {score.tempo.label ? <tspan dx={TEMPO_LABEL_GAP}>{score.tempo.label}</tspan> : null}
     </text>
   )
 

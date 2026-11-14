@@ -32,12 +32,15 @@ import {
   insertMeasureAfterCursor, deleteMeasureAtCursor, duplicateMeasure, measureHasNonRest,
   replaceInPlaceAtCursor, replaceDurationAtCursor, shiftOctaveOnNote, toggleAccidentalOnNote,
   toggleArticulationOnNote, toggleTiedOnNote,
-  createNewScore, type NewScoreSettings,
+  createNewScore, DEFAULT_NEW_SCORE_SETTINGS, type NewScoreSettings,
   setRepeatStart, setRepeatEnd, setRepetitionCount,
   removeVolta, setVoltaText, setVoltaRange, resolveVoltaAction, applyVoltaAction,
   setBarlineEnd, setMeasurePartialLength, enterMode, commitLyricDraft, deselectAll, findAnnotationAtSlot,
 } from "@/src/model/mutations"
 import type { HitRegion } from "@/src/renderer/hit-testing"
+import { Button } from "@/components/ui/button"
+import { useUnsavedChangesGuard } from "@/src/hooks/useUnsavedChangesGuard"
+import { usePrintDocumentTitle } from "@/src/hooks/usePrintDocumentTitle"
 import { Toaster } from "@/components/ui/toaster"
 import { toast } from "@/hooks/use-toast"
 import { COLLAPSE_REJECT_MESSAGE } from "@/src/model"
@@ -47,6 +50,8 @@ import { parseNotangka, serializeNotangka, type ExportPrefs } from "@/src/io/not
 export default function NotAngkaEditor() {
   const { score, editorState, uiState, exportPrefs, setScore, setEditorState, setUiState, setExportPrefs } = useEditorStore()
   const { undo, redo, canUndo, canRedo } = useTemporalStore()
+  useUnsavedChangesGuard(uiState.isDirty)
+  usePrintDocumentTitle(score.title)
 
   // Pass 1 runs here (not in ScoreCanvas) so the canvas and keyboard navigation read the
   // same plan — row membership for Part.hideWhenEmpty only exists after row packing.
@@ -75,9 +80,7 @@ export default function NotAngkaEditor() {
     return base.toLowerCase().endsWith(".fonata") ? base : `${base}.fonata`
   }
 
-  const handleSaveFile = () => {
-    const filename = suggestedFilename()
-    const contents = serializeNotangka(score, exportPrefs)
+  const downloadTextFile = (filename: string, contents: string) => {
     const blob = new Blob([contents], { type: "application/json" })
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
@@ -87,8 +90,29 @@ export default function NotAngkaEditor() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
+  }
+
+  const handleSaveFile = () => {
+    const filename = suggestedFilename()
+    downloadTextFile(filename, serializeNotangka(score, exportPrefs))
     setUiState({ currentFilename: filename, isDirty: false })
   }
+
+  // Saved-score recovery (spec §3.18): the raw string is already backed up in storage and
+  // autosave is paused; each choice below ends the pause.
+  const storageRecovery = uiState.storageRecovery
+  const handleDownloadRecoveryData = () => {
+    if (!storageRecovery) return
+    downloadTextFile(`fonata-recovery-${new Date().toISOString().replace(/[:.]/g, "-")}.json`, storageRecovery.raw)
+  }
+  const handleRecoveryStartNew = () => {
+    const { score: newScore, parts } = createNewScore(score, DEFAULT_NEW_SCORE_SETTINGS)
+    setScore(newScore)
+    setEditorState({ activePart: parts[0]?.id ?? null, cursorPosition: null, selection: null, mode: "select" })
+    setUiState({ storageRecovery: null, currentFilename: "" })
+    setExportPrefs({})
+  }
+  const handleRecoveryKeepEditing = () => setUiState({ storageRecovery: null })
 
   const openFilePicker = () => fileInputRef.current?.click()
 
@@ -1007,7 +1031,7 @@ export default function NotAngkaEditor() {
         onVoltaToggle={handleVoltaToggle}
       />
 
-      <div className="editor-body flex flex-1 overflow-hidden">
+      <div className="editor-body flex min-w-0 flex-1 overflow-hidden">
         <VoicePanel
           parts={score.parts}
           activePartId={editorState.activePart ?? ""}
@@ -1204,6 +1228,23 @@ export default function NotAngkaEditor() {
           <AlertDialogFooter>
             <AlertDialogCancel onClick={handleCancelInvalidFile}>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={handleLoadInvalidFileAnyway}>Load anyway</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={storageRecovery !== null}>
+        <AlertDialogContent onEscapeKeyDown={(e) => e.preventDefault()}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Your saved score couldn&apos;t be fully loaded</AlertDialogTitle>
+            <AlertDialogDescription>
+              {storageRecovery?.reason} Nothing has been overwritten: a copy of the saved data is kept in this browser.
+              Download it before you continue if you may want it back.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button variant="outline" onClick={handleDownloadRecoveryData}>Download raw data</Button>
+            <Button variant="outline" onClick={handleRecoveryStartNew}>Start a new score</Button>
+            {storageRecovery?.kind === "soft" && <Button onClick={handleRecoveryKeepEditing}>Keep editing</Button>}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

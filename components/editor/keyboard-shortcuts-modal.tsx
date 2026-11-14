@@ -7,6 +7,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { ChevronRight } from "lucide-react"
+import { cn } from "@/lib/utils"
 
 interface KeyboardShortcutsModalProps {
   open: boolean
@@ -126,8 +129,6 @@ const shortcutGroups: ShortcutGroup[] = [
       { keys: ["Ctrl", "Enter"], description: "Insert measure after cursor" },
       { keys: ["Ctrl", "Backspace"], description: "Delete current measure" },
       { keys: ["Ctrl", "Shift", "Enter"], description: "Force line break after this bar" },
-      { keys: ["Ctrl", "Alt", "Shift", "Delete"], description: "Emergency: remove the cursor's note from its bar (bar gets shorter)" },
-      { keys: ["Ctrl", "Alt", "Shift", "Insert"], description: "Emergency: insert a rest of the current duration before the cursor (bar gets longer)" },
     ],
   },
   {
@@ -158,11 +159,125 @@ const shortcutGroups: ShortcutGroup[] = [
   },
 ]
 
+// Most-used bindings. Repeats entries from the sections on purpose: quick reference, always open.
+const essentialsGroup: ShortcutGroup = {
+  title: "Essentials",
+  shortcuts: [
+    { keys: ["1", "–", "7"], description: "Enter note (scale degree)" },
+    { keys: ["0"], description: "Enter rest" },
+    { keys: ["Shift", "1–6"], description: "Set duration (whole … 32nd)" },
+    { keys: ["."], description: "Insert a dot (sustain) note" },
+    { keys: ["←", "→"], description: "Move cursor left/right" },
+    { keys: ["Tab"], description: "Next measure" },
+    { keys: ["Enter"], description: "Enter input mode at the cursor" },
+    { keys: ["Escape"], description: "Step back: range → single → no cursor → select mode" },
+    { keys: ["Ctrl", "Z"], description: "Undo" },
+    { keys: ["Ctrl", "S"], description: "Save file" },
+  ],
+}
+
+// Bar-length-changing bindings: own section, last, warning-tinted, collapsed by default.
+const emergencyGroup: ShortcutGroup = {
+  title: "Emergency",
+  shortcuts: [
+    { keys: ["Ctrl", "Alt", "Shift", "Delete"], description: "Remove the cursor's note from its bar (bar gets shorter)" },
+    { keys: ["Ctrl", "Alt", "Shift", "Insert"], description: "Insert a rest of the current duration before the cursor (bar gets longer)" },
+  ],
+}
+
+interface ShortcutSection {
+  title: string
+  groupTitles: string[]   // titles from shortcutGroups, in display order
+}
+
+const sections: ShortcutSection[] = [
+  { title: "Writing notes", groupTitles: ["Pitch Entry", "Duration", "Articulation", "Tuplets"] },
+  { title: "Moving & selecting", groupTitles: ["Navigation"] },
+  { title: "Editing & measures", groupTitles: ["Editing", "Measure & Score"] },
+  { title: "Marks", groupTitles: ["Slur", "Repeats & Voltas", "Annotations"] },
+  { title: "Lyrics", groupTitles: ["Lyrics"] },
+  { title: "File & help", groupTitles: ["File"] },
+]
+
+type Tone = "default" | "info" | "warning"
+
+const TONE_BOX: Record<Tone, string> = {
+  default: "",
+  info: "rounded-lg border border-sky-500/40 bg-sky-500/10 p-3",
+  warning: "rounded-lg border border-amber-500/40 bg-amber-500/10 p-3",
+}
+const TONE_HEADING: Record<Tone, string> = {
+  default: "text-muted-foreground",
+  info: "text-sky-400",
+  warning: "text-amber-400",
+}
+
 function Kbd({ children }: { children: React.ReactNode }) {
   return (
-    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-muted px-1.5 text-[10px] font-medium text-muted-foreground">
+    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-muted px-1.5 text-xs font-medium text-muted-foreground">
       {children}
     </kbd>
+  )
+}
+
+function ShortcutRows({ shortcuts }: { shortcuts: ShortcutGroup["shortcuts"] }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      {shortcuts.map((shortcut, i) => (
+        <div
+          key={i}
+          className="flex items-center justify-between gap-4 rounded-md px-2 py-1.5 hover:bg-muted/50"
+        >
+          <span className="text-sm text-foreground">
+            {shortcut.description}
+          </span>
+          <div className="flex items-center gap-0.5">
+            {shortcut.keys.map((key, j) => (
+              <span key={j} className="flex items-center">
+                {j > 0 && (
+                  <span className="mx-0.5 text-xs text-muted-foreground">
+                    +
+                  </span>
+                )}
+                <Kbd>{key}</Kbd>
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// Titled block. `defaultOpen` applies only when `collapsible`.
+function Section({
+  title, tone = "default", collapsible = true, defaultOpen = true, children,
+}: {
+  title: string
+  tone?: Tone
+  collapsible?: boolean
+  defaultOpen?: boolean
+  children: React.ReactNode
+}) {
+  const headingClass = cn("text-xs font-semibold uppercase tracking-wider", TONE_HEADING[tone])
+  if (!collapsible) {
+    return (
+      <section className={cn("flex flex-col gap-2", TONE_BOX[tone])}>
+        <h3 className={headingClass}>{title}</h3>
+        {children}
+      </section>
+    )
+  }
+  return (
+    <Collapsible defaultOpen={defaultOpen} asChild>
+      <section className={cn("flex flex-col gap-2", TONE_BOX[tone])}>
+        <CollapsibleTrigger className="group flex items-center gap-1.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <ChevronRight className={cn("h-4 w-4 shrink-0 transition-transform group-data-[state=open]:rotate-90", TONE_HEADING[tone])} />
+          <h3 className={headingClass}>{title}</h3>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="pt-1">{children}</CollapsibleContent>
+      </section>
+    </Collapsible>
   )
 }
 
@@ -172,43 +287,40 @@ export function KeyboardShortcutsModal({
 }: KeyboardShortcutsModalProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-5xl" onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle className="text-lg">Keyboard Shortcuts</DialogTitle>
         </DialogHeader>
         <ScrollArea className="max-h-[70vh]">
-          <div className="grid grid-cols-2 gap-6 p-1">
-            {shortcutGroups.map((group) => (
-              <div key={group.title} className="flex flex-col gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  {group.title}
-                </h3>
-                <div className="flex flex-col gap-1.5">
-                  {group.shortcuts.map((shortcut, i) => (
-                    <div
-                      key={i}
-                      className="flex items-center justify-between gap-4 rounded-md px-2 py-1.5 hover:bg-muted/50"
-                    >
-                      <span className="text-sm text-foreground">
-                        {shortcut.description}
-                      </span>
-                      <div className="flex items-center gap-0.5">
-                        {shortcut.keys.map((key, j) => (
-                          <span key={j} className="flex items-center">
-                            {j > 0 && (
-                              <span className="mx-0.5 text-[10px] text-muted-foreground">
-                                +
-                              </span>
-                            )}
-                            <Kbd>{key}</Kbd>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+          <div className="flex flex-col gap-5 p-1">
+            <Section title={essentialsGroup.title} tone="info" collapsible={false}>
+              <div className="grid grid-cols-1 gap-x-6 md:grid-cols-2">
+                <ShortcutRows shortcuts={essentialsGroup.shortcuts.slice(0, 5)} />
+                <ShortcutRows shortcuts={essentialsGroup.shortcuts.slice(5)} />
               </div>
-            ))}
+            </Section>
+
+            {sections.map((section) => {
+              const groups = section.groupTitles.map((title) => shortcutGroups.find((group) => group.title === title)!)
+              return (
+                <Section key={section.title} title={section.title}>
+                  <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                    {groups.map((group) => (
+                      <div key={group.title} className="flex flex-col gap-2">
+                        {groups.length > 1 && (
+                          <h4 className="px-2 text-xs font-medium text-muted-foreground">{group.title}</h4>
+                        )}
+                        <ShortcutRows shortcuts={group.shortcuts} />
+                      </div>
+                    ))}
+                  </div>
+                </Section>
+              )
+            })}
+
+            <Section title={emergencyGroup.title} tone="warning" defaultOpen={false}>
+              <ShortcutRows shortcuts={emergencyGroup.shortcuts} />
+            </Section>
           </div>
         </ScrollArea>
       </DialogContent>

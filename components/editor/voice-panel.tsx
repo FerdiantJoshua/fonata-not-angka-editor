@@ -12,6 +12,7 @@ import {
   Settings2,
   ChevronUp,
   ChevronDown,
+  ListMusic,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -118,11 +119,13 @@ export function VoicePanel({
       <div className="flex w-10 flex-col items-center border-r border-border bg-sidebar py-3">
         <Button
           variant="ghost"
-          size="icon"
-          className="h-8 w-8 rotate-180"
+          className="h-auto w-8 flex-col gap-1 px-0 py-1.5"
           onClick={onToggleCollapse}
+          aria-label="Show voices"
+          title="Show voices"
         >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <ListMusic className="h-4 w-4 text-muted-foreground" />
+          <svg className="rotate-180" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
             <path d="M10 4L6 8L10 12" />
           </svg>
         </Button>
@@ -153,14 +156,19 @@ export function VoicePanel({
     <div className="flex w-48 flex-col border-r border-border bg-sidebar panel-transition">
       {/* Header */}
       <div className="flex h-10 items-center justify-between border-b border-sidebar-border px-3">
-        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Voices
-        </span>
+        <div className="flex items-center gap-2">
+          <ListMusic className="h-4 w-4 text-muted-foreground" />
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Voices
+          </span>
+        </div>
         <Button
           variant="ghost"
           size="icon"
           className="h-6 w-6"
           onClick={onToggleCollapse}
+          aria-label="Hide voices"
+          title="Hide voices"
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
             <path d="M10 4L6 8L10 12" />
@@ -260,7 +268,7 @@ export function VoicePanel({
                 {part.visible ? (
                   <Eye className="h-3.5 w-3.5" />
                 ) : (
-                  <EyeOff className="h-3.5 w-3.5 opacity-50" />
+                  <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
                 )}
               </button>
 
@@ -304,11 +312,11 @@ export function VoicePanel({
 
             {activePartId === part.id && (
               <div className="ml-5 mt-1 flex flex-col gap-1 border-l border-sidebar-border pl-2">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Lyrics
                 </span>
                 {part.lyricLines.length === 0 ? (
-                  <span className="text-[11px] text-muted-foreground">No verses yet</span>
+                  <span className="text-xs text-muted-foreground">No verses yet</span>
                 ) : (
                   part.lyricLines.map((line, vi) => (
                     <div key={line.verseNumber} className="group/verse flex items-center gap-1">

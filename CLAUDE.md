@@ -78,6 +78,8 @@ src/components/editor/ScoreCanvas.tsx   composes passes 2–11 (Pass 1's plan ar
 src/store/useEditorStore.ts             Zustand store: score/editorState/uiState; zundo; localStorage autosave
 src/hooks/useKeyboardHandler.ts         global keydown — module-level per-mode handlers over KeyContext
 src/hooks/useLayoutPlan.ts              runs Pass 1 (computeLayout) + print detection for App; plan/isPrinting go to ScoreCanvas as props, and buildPartShownLookup(plan) feeds navigation (isPartShownAt)
+src/hooks/useUnsavedChangesGuard.ts   beforeunload listener, attached only while uiState.isDirty
+src/hooks/usePrintDocumentTitle.ts     swaps document.title to the score title during print (PDF filename)
 ```
 
 ### Root-level (old, still active — do NOT move)

@@ -13,7 +13,9 @@ const LYRIC_SELECTION_PAD_BOTTOM = 4                     // px — highlight ext
 const HYPHEN_GAP_SPACING = 26          // px — target gap per distributed hyphen
 const HYPHEN_MAX = 8                   // cap on distributed hyphens per gap
 const EXTEND_LINE_OFFSET = 2           // px below the lyric baseline
-const EXTEND_LINE_THICKNESS = 1
+const EXTEND_DOT_DIAMETER = 1.2        // px — stroke width; with round caps and a 0-length dash, one dot's diameter
+const EXTEND_DOT_GAP = 4.5             // px — dot centre to dot centre
+const EXTEND_EDGE_GAP = 3              // px — breathing room between a melisma line and the text/note it meets
 const CARET_WIDTH = 1
 
 // ── Cached canvas text measurement ──────────────────────────────────────────────
@@ -268,39 +270,75 @@ export function renderLyrics(
       }
 
       // ── Extend / melisma lines ──
-      for (let i = 0; i < entries.length; i++) {
-        const entry = entries[i]
-        if (!entry || sylOf(i)?.connector !== "extend") continue
-        if ((sylOf(i)?.text ?? "") !== "") continue
-
+      // One dotted <line> per row segment of a run of extend slots. A note ends where the part's
+      // next note begins, not at its tick column (shared with other parts, so possibly split).
+      const isExtendSlot = (i: number): boolean => {
+        if (!entries[i] || sylOf(i)?.connector !== "extend" || (sylOf(i)?.text ?? "") !== "") return false
         // Orphaned extends (no prior non-empty syllable in the chain) are skipped.
-        let inChain = false
         for (let k = i - 1; k >= 0; k--) {
           const prevSyl = sylOf(k)
-          if (!prevSyl) break
-          if (prevSyl.text !== "") { inChain = true; break }
-          if (prevSyl.connector !== "extend") break
+          if (!prevSyl) return false
+          if (prevSyl.text !== "") return true
+          if (prevSyl.connector !== "extend") return false
         }
-        if (!inChain) continue
+        return false
+      }
 
-        const baseline = baselineOf(entry, v)
-        if (baseline === null) continue
-        const y = baseline + EXTEND_LINE_OFFSET
-        const startX = entry.nl.slotX
-        const endX = entry.nl.slotX + entry.nl.slotWidth
+      for (let i = 0; i < entries.length; i++) {
+        if (!isExtendSlot(i) || (i > 0 && isExtendSlot(i - 1))) continue
 
-        elements[entry.row.pageIndex].push(
-          <line
-            key={`lyrext-${part.id}-${v}-${entry.id}`}
-            x1={startX}
-            y1={y}
-            x2={endX}
-            y2={y}
-            stroke={LYRIC_TEXT_FILL}
-            strokeWidth={EXTEND_LINE_THICKNESS}
-            pointerEvents="none"
-          />
-        )
+        let runEnd = i
+        while (runEnd + 1 < entries.length && isExtendSlot(runEnd + 1)) runEnd++
+
+        let segmentStart = i
+        while (segmentStart <= runEnd) {
+          const first = entries[segmentStart]!
+          let segmentEnd = segmentStart
+          while (segmentEnd + 1 <= runEnd && entries[segmentEnd + 1]!.row.rowIndex === first.row.rowIndex) segmentEnd++
+          const last = entries[segmentEnd]!
+
+          const baseline = baselineOf(first, v)
+          if (baseline !== null) {
+            // Start: right edge of the sung syllable when it sits on this row, else the first extended note.
+            const sung = segmentStart === i ? entries[i - 1] : null
+            const startX = sung && sung.row.rowIndex === first.row.rowIndex
+              ? sung.nl.x + measureText(textOf(i - 1), fontSize) / 2 + EXTEND_EDGE_GAP
+              : first.nl.slotX
+
+            // End: next note on this row, else the row's right content edge; no next note at all
+            // → the last slot's right edge.
+            const next = segmentEnd + 1 < entries.length ? entries[segmentEnd + 1] : undefined
+            let endX: number
+            if (segmentEnd + 1 >= entries.length) {
+              endX = last.nl.slotX + last.nl.slotWidth
+            } else if (next && next.row.rowIndex === last.row.rowIndex) {
+              endX = next.nl.slotX - EXTEND_EDGE_GAP
+            } else {
+              const lastMeasure = last.row.measures[last.row.measures.length - 1]
+              endX = lastMeasure.x + lastMeasure.width
+            }
+
+            if (endX > startX) {
+              const y = baseline + EXTEND_LINE_OFFSET
+              elements[first.row.pageIndex].push(
+                <line
+                  key={`lyrext-${part.id}-${v}-${first.id}`}
+                  x1={startX}
+                  y1={y}
+                  x2={endX}
+                  y2={y}
+                  stroke={LYRIC_TEXT_FILL}
+                  strokeWidth={EXTEND_DOT_DIAMETER}
+                  strokeLinecap="round"
+                  strokeDasharray={`0 ${EXTEND_DOT_GAP}`}
+                  pointerEvents="none"
+                />
+              )
+            }
+          }
+          segmentStart = segmentEnd + 1
+        }
+        i = runEnd
       }
     }
   }

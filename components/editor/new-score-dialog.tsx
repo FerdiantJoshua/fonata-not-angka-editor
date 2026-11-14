@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { MAX_MEASURES_PER_ROW, MAX_TEMPO } from "@/src/model/constants"
-import type { NewScoreSettings } from "@/src/model/mutations"
+import { DEFAULT_NEW_SCORE_SETTINGS, type NewScoreSettings } from "@/src/model/mutations"
 import { PickupControl } from "./pickup-control"
 
 interface NewScoreDialogProps {
@@ -39,44 +39,14 @@ export function NewScoreDialog({
   onOpenChange,
   onCreateScore,
 }: NewScoreDialogProps) {
-  const [settings, setSettings] = useState<NewScoreSettings>({
-    title: "Untitled Score",
-    subtitle: "",
-    composer: "",
-    composerLabel: "",
-    lyricist: "",
-    arranger: "",
-    footerText: "",
-    key: "C",
-    tonicMode: "do",
-    timeSignature: "4/4",
-    tempoBpm: 120,
-    voiceCount: 4,
-    measuresPerRow: 4,
-    pickupBeats: null,
-  })
+  const [settings, setSettings] = useState<NewScoreSettings>({ ...DEFAULT_NEW_SCORE_SETTINGS })
 
   const [timeSignatureNumerator, timeSignatureDenominator] = settings.timeSignature.split("/").map(Number)
   const newScoreTimeSignature = { numerator: timeSignatureNumerator, denominator: timeSignatureDenominator }
 
   const handleCreate = () => {
     onCreateScore(settings)
-    setSettings({
-      title: "Untitled Score",
-      subtitle: "",
-      composer: "",
-      composerLabel: "",
-      lyricist: "",
-      arranger: "",
-      footerText: "",
-      key: "C",
-      tonicMode: "do",
-      timeSignature: "4/4",
-      tempoBpm: 120,
-      voiceCount: 4,
-      measuresPerRow: 4,
-      pickupBeats: null,
-    })
+    setSettings({ ...DEFAULT_NEW_SCORE_SETTINGS })
   }
 
   return (

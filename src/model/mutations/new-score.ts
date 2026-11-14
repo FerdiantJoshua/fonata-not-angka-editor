@@ -24,6 +24,24 @@ export interface NewScoreSettings {
   pickupBeats: number | null
 }
 
+// The New Score dialog's initial values; also what the recovery dialog's "Start a new score" uses.
+export const DEFAULT_NEW_SCORE_SETTINGS: NewScoreSettings = {
+  title: "Untitled Score",
+  subtitle: "",
+  composer: "",
+  composerLabel: "",
+  lyricist: "",
+  arranger: "",
+  footerText: "",
+  key: "C",
+  tonicMode: "do",
+  timeSignature: "4/4",
+  tempoBpm: 120,
+  voiceCount: 4,
+  measuresPerRow: 4,
+  pickupBeats: null,
+}
+
 const NEW_SCORE_MEASURE_COUNT = 8
 
 // Builds the replacement Score for the New Score dialog. `...previousScore` is spread first
