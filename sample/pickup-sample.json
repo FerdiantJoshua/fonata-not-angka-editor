@@ -1,0 +1,446 @@
+{
+  "format": "notangka",
+  "version": "3.4",
+  "score": {
+    "id": "pickup-sample-001",
+    "version": "3.4",
+    "title": "Pickup Sample",
+    "subtitle": "3/4 with a 1-beat pickup (anacrusis)",
+    "composer": null,
+    "composerLabel": null,
+    "lyricist": null,
+    "arranger": null,
+    "footerText": null,
+    "keySignature": {
+      "type": null,
+      "value": 0
+    },
+    "tonicMode": "do",
+    "timeSignature": {
+      "numerator": 3,
+      "denominator": 4
+    },
+    "tempo": {
+      "bpm": 90,
+      "label": null
+    },
+    "parts": [
+      {
+        "id": "part-soprano",
+        "name": "Soprano",
+        "color": "var(--voice-soprano)",
+        "visible": true,
+        "measures": [
+          {
+            "notes": [
+              {
+                "id": "s0-0",
+                "type": "note",
+                "degree": 5,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              }
+            ]
+          },
+          {
+            "notes": [
+              {
+                "id": "s1-0",
+                "type": "note",
+                "degree": 1,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              },
+              {
+                "id": "s1-1",
+                "type": "note",
+                "degree": 3,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              },
+              {
+                "id": "s1-2",
+                "type": "note",
+                "degree": 5,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              }
+            ]
+          },
+          {
+            "notes": [
+              {
+                "id": "s2-0",
+                "type": "note",
+                "degree": 6,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              },
+              {
+                "id": "s2-1",
+                "type": "note",
+                "degree": 5,
+                "octave": 0,
+                "accidental": null,
+                "duration": "eighth",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              },
+              {
+                "id": "s2-2",
+                "type": "note",
+                "degree": 3,
+                "octave": 0,
+                "accidental": null,
+                "duration": "eighth",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              },
+              {
+                "id": "s2-3",
+                "type": "note",
+                "degree": 1,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              }
+            ]
+          },
+          {
+            "notes": [
+              {
+                "id": "s3-0",
+                "type": "note",
+                "degree": 2,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              },
+              {
+                "id": "s3-1",
+                "type": "note",
+                "degree": 1,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              }
+            ]
+          }
+        ],
+        "lyricLines": [
+          {
+            "verseNumber": 1,
+            "syllables": {
+              "s0-0": {
+                "text": "Hal-",
+                "connector": "hyphen"
+              },
+              "s1-0": {
+                "text": "le-",
+                "connector": "hyphen"
+              },
+              "s1-1": {
+                "text": "lu-",
+                "connector": "hyphen"
+              },
+              "s1-2": {
+                "text": "jah",
+                "connector": "none"
+              },
+              "s2-0": {
+                "text": "Hal-",
+                "connector": "hyphen"
+              },
+              "s2-1": {
+                "text": "le-",
+                "connector": "hyphen"
+              },
+              "s2-2": {
+                "text": "lu-",
+                "connector": "hyphen"
+              },
+              "s2-3": {
+                "text": "jah",
+                "connector": "none"
+              },
+              "s3-0": {
+                "text": "A-",
+                "connector": "hyphen"
+              },
+              "s3-1": {
+                "text": "men",
+                "connector": "none"
+              }
+            }
+          }
+        ],
+        "hideEmptyVerses": false,
+        "hideWhenEmpty": false
+      },
+      {
+        "id": "part-alto",
+        "name": "Alto",
+        "color": "var(--voice-alto)",
+        "visible": true,
+        "measures": [
+          {
+            "notes": [
+              {
+                "id": "a0-0",
+                "type": "note",
+                "degree": 3,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              }
+            ]
+          },
+          {
+            "notes": [
+              {
+                "id": "a1-0",
+                "type": "note",
+                "degree": 5,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              },
+              {
+                "id": "a1-1",
+                "type": "note",
+                "degree": 1,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              },
+              {
+                "id": "a1-2",
+                "type": "note",
+                "degree": 3,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              }
+            ]
+          },
+          {
+            "notes": [
+              {
+                "id": "a2-0",
+                "type": "note",
+                "degree": 4,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              },
+              {
+                "id": "a2-1",
+                "type": "note",
+                "degree": 3,
+                "octave": 0,
+                "accidental": null,
+                "duration": "eighth",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              },
+              {
+                "id": "a2-2",
+                "type": "note",
+                "degree": 1,
+                "octave": 0,
+                "accidental": null,
+                "duration": "eighth",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              },
+              {
+                "id": "a2-3",
+                "type": "note",
+                "degree": 5,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              }
+            ]
+          },
+          {
+            "notes": [
+              {
+                "id": "a3-0",
+                "type": "note",
+                "degree": 7,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              },
+              {
+                "id": "a3-1",
+                "type": "note",
+                "degree": 1,
+                "octave": 0,
+                "accidental": null,
+                "duration": "quarter",
+                "voice": 1,
+                "tuplet": null,
+                "tied": false,
+                "articulations": []
+              }
+            ]
+          }
+        ],
+        "lyricLines": [],
+        "hideEmptyVerses": false,
+        "hideWhenEmpty": false
+      }
+    ],
+    "measureProperties": [
+      {
+        "barlineEnd": "normal",
+        "timeSignatureChange": null,
+        "keyChange": null,
+        "collapsed": false,
+        "collapseGroupSize": null,
+        "repeatStart": false,
+        "repeatEnd": false,
+        "repetitionCount": null,
+        "partialLength": {
+          "numerator": 1,
+          "denominator": 4
+        }
+      },
+      {
+        "barlineEnd": "normal",
+        "timeSignatureChange": null,
+        "keyChange": null,
+        "collapsed": false,
+        "collapseGroupSize": null,
+        "repeatStart": false,
+        "repeatEnd": false,
+        "repetitionCount": null,
+        "partialLength": null
+      },
+      {
+        "barlineEnd": "normal",
+        "timeSignatureChange": null,
+        "keyChange": null,
+        "collapsed": false,
+        "collapseGroupSize": null,
+        "repeatStart": false,
+        "repeatEnd": false,
+        "repetitionCount": null,
+        "partialLength": null
+      },
+      {
+        "barlineEnd": "final",
+        "timeSignatureChange": null,
+        "keyChange": null,
+        "collapsed": false,
+        "collapseGroupSize": null,
+        "repeatStart": false,
+        "repeatEnd": false,
+        "repetitionCount": null,
+        "partialLength": {
+          "numerator": 2,
+          "denominator": 4
+        }
+      }
+    ],
+    "layoutMode": "onePerRow",
+    "measuresPerRow": 4,
+    "lineBreaks": [],
+    "pageBreaks": [],
+    "slurs": [],
+    "annotations": [],
+    "voltas": [],
+    "displaySettings": {
+      "fontSize": 16,
+      "lineSpacing": 6,
+      "voiceRowHeight": 32,
+      "voiceLabelWidth": 28,
+      "margins": {
+        "top": 15,
+        "right": 15,
+        "bottom": 15,
+        "left": 15
+      },
+      "pageSize": "A4",
+      "showBarNumbers": true,
+      "lyricFontSize": null
+    },
+    "createdAt": "2026-11-13T00:00:00.000Z",
+    "updatedAt": "2026-11-13T00:00:00.000Z"
+  }
+}
