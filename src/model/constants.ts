@@ -1,6 +1,6 @@
 import type { Duration, PageSize, ScoreDisplaySettings } from "./types"
 
-export const CURRENT_VERSION = "3.4"
+export const CURRENT_VERSION = "3.5"
 
 // Page dimensions at 96dpi.
 export const PAGE_PIXEL_SIZES: Record<PageSize, { width: number; height: number }> = {
@@ -27,10 +27,14 @@ export const DEFAULT_DISPLAY_SETTINGS: ScoreDisplaySettings = {
   showAllPartsOnFirstSystem: false,
   rowSpacing: 0,
   lyricFontSize: null,
+  lyricSyllableMargin: 1,
 }
 
 // Upper bound for the Row Spacing slider (px) — keeps rows on a page, not a page apart.
 export const ROW_SPACING_MAX = 80
+
+// Bounds for the Syllable Gap slider (px per side).
+export const LYRIC_SYLLABLE_MARGIN_MAX = 6
 
 // Lyric text size relative to the score font when ScoreDisplaySettings.lyricFontSize is null.
 export const LYRIC_FONT_SCALE = 0.82

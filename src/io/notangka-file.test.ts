@@ -180,6 +180,24 @@ describe("parseNotangka — lyricFontSize (v3.3)", () => {
   })
 })
 
+describe("parseNotangka — lyricSyllableMargin (v3.5)", () => {
+  it("loads a 3.4 file without lyricSyllableMargin, defaulting to 1.5", () => {
+    const raw = JSON.parse(JSON.stringify(makeScore({ version: "3.4" })))
+    delete raw.displaySettings.lyricSyllableMargin
+    const result = parseNotangka(JSON.stringify(raw))
+    expect(result.kind).toBe("success")
+    if (result.kind === "success") expect(result.score.displaySettings.lyricSyllableMargin).toBe(1.5)
+  })
+
+  it("preserves lyricSyllableMargin 4 through a round trip", () => {
+    const base = makeScore()
+    const score: Score = { ...base, displaySettings: { ...base.displaySettings, lyricSyllableMargin: 4 } }
+    const result = parseNotangka(serializeNotangka(score, {}))
+    expect(result.kind).toBe("success")
+    if (result.kind === "success") expect(result.score.displaySettings.lyricSyllableMargin).toBe(4)
+  })
+})
+
 describe("parseNotangka — part-hiding fields (v3.1)", () => {
   function make30Json() {
     const score = makeScore({ version: "3.0" })
@@ -210,7 +228,7 @@ describe("parseNotangka — part-hiding fields (v3.1)", () => {
     if (result.kind === "success") {
       expect(result.score.parts[0].hideWhenEmpty).toBe(true)
       expect(result.score.displaySettings.showAllPartsOnFirstSystem).toBe(true)
-      expect(result.score.version).toBe("3.4")
+      expect(result.score.version).toBe("3.5")
     }
   })
 

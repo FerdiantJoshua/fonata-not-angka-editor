@@ -367,6 +367,12 @@ describe("computeLayout — lyric font size (Pass 1)", () => {
     expect(tops[1] - tops[0]).toBe(14)
   })
 
+  it("widens the measure when lyricSyllableMargin grows", () => {
+    const measureWidth = (lyricSyllableMargin: number) =>
+      computeLayout(lyricScore({ lyricSyllableMargin }), 794).pages[0].rows[0].measures[0].width
+    expect(measureWidth(6)).toBeGreaterThan(measureWidth(0))
+  })
+
   it("widens verse spacing when lyricFontSize is large", () => {
     expect(verseSpacing(lyricScore({ lyricFontSize: 20 }))).toBeGreaterThan(14)
   })

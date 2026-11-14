@@ -127,6 +127,7 @@ Other docs: `fonata-spec-v33.md` (source of truth), `decision-history.md` (why),
 - `Annotation.bold?: boolean` — optional, absent = false (format v3.2). The schema keeps it absent rather than defaulting, so older files round-trip unchanged. `dynamic`/`navigation` always render bold regardless.
 - Saved files use the `.fonata` extension; Open also accepts legacy `.notangka` and `.json`. The file contents are still the `notangka` envelope.
 - `ScoreDisplaySettings.lyricFontSize: number | null` — `null` = follow `fontSize × LYRIC_FONT_SCALE`. Always read it through `resolveLyricFontSize()` (format v3.3).
+- `ScoreDisplaySettings.lyricSyllableMargin: number` — min clearance in px on each side of a lyric syllable in slot-width layout (default 1.5, Syllable Gap slider in Score settings, format v3.5).
 - `Score.voltas: Volta[]` — 1st/2nd-ending brackets as score-level spans (`{ id, startIndex, endIndex, text }`), same pattern as `slurs`/`annotations`, never per-measure flags. Ranges never overlap.
 
 ## Out of Scope for v1

@@ -55,6 +55,7 @@ export {
   NAVIGATION_TEMPLATES,
   LYRIC_FONT_SCALE,
   ROW_SPACING_MAX,
+  LYRIC_SYLLABLE_MARGIN_MAX,
   resolveLyricFontSize,
 } from "./constants"
 export type { NavigationTemplate } from "./constants"

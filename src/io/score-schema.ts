@@ -131,6 +131,7 @@ const displaySettingsSchema = z.object({
   showAllPartsOnFirstSystem: z.boolean().default(false),   // added in v3.1
   rowSpacing: z.number().default(0),                      // added in v3.3
   lyricFontSize: z.number().nullable().default(null),      // added in v3.3
+  lyricSyllableMargin: z.number().default(1.5),            // added in v3.5
 })
 
 export const scoreSchema = z.object({

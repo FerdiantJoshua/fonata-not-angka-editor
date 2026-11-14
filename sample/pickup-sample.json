@@ -1,9 +1,9 @@
 {
   "format": "notangka",
-  "version": "3.4",
+  "version": "3.5",
   "score": {
     "id": "pickup-sample-001",
-    "version": "3.4",
+    "version": "3.5",
     "title": "Pickup Sample",
     "subtitle": "3/4 with a 1-beat pickup (anacrusis)",
     "composer": null,
@@ -438,7 +438,8 @@
       },
       "pageSize": "A4",
       "showBarNumbers": true,
-      "lyricFontSize": null
+      "lyricFontSize": null,
+      "lyricSyllableMargin": 1.5
     },
     "createdAt": "2026-11-13T00:00:00.000Z",
     "updatedAt": "2026-11-13T00:00:00.000Z"

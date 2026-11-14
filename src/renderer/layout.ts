@@ -9,6 +9,7 @@ import {
   BAR_NUMBER_BOX_HEIGHT_EXTRA,
   OVERLINE_COUNT,
   resolveLyricFontSize,
+  SCORE_FONT,
   PAGE_PIXEL_SIZES,
   PX_PER_MM,
 } from "@/src/model"
@@ -214,7 +215,6 @@ export function computeDivision(notes: Note[]): number {
 
 export type MeasureTextFn = (text: string, fontSize: number) => number
 
-const CANVAS_MEASURE_FONT_SCALE = 0.85  // font size fraction for canvas text width measurement
 const CHAR_WIDTH_ESTIMATE_RATIO = 0.55  // fallback char-width estimate as fraction of fontSize
 
 function defaultMeasureText(text: string, fontSize: number): number {
@@ -223,7 +223,7 @@ function defaultMeasureText(text: string, fontSize: number): number {
       const canvas = document.createElement("canvas")
       const ctx = canvas.getContext("2d")
       if (ctx) {
-        ctx.font = `${Math.round(fontSize * CANVAS_MEASURE_FONT_SCALE)}px sans-serif`
+        ctx.font = `${fontSize}px ${SCORE_FONT}`  // same size + font the lyric renderer draws with
         return ctx.measureText(text).width
       }
     } catch {
@@ -314,7 +314,6 @@ export function lyricFirstBaselineGap(lyricFontSize: number): number {
 }
 const LYRIC_BAND_BOTTOM_PAD = 4           // px — descender pad below the last verse of a part
 const LYRIC_BOTTOM_PAD = 8                // px — inter-row padding at the bottom of each row
-const LYRIC_SYLLABLE_SIDE_MARGIN = 1      // px — min clearance on each side of a syllable, so neighbours never touch
 
 export const OVERLINE_BOTTOM_GAP = 3   // px gap between note-y to the bottom-most overline
 export const OVERLINE_STROKE_WIDTH = 1
@@ -450,7 +449,7 @@ function buildPrelimMeasures(
           if (!syl?.text) continue
           const info = noteTickMap.get(note.id)
           if (!info) continue
-          const w = getSyllableWidth(syl.text) + 2 * LYRIC_SYLLABLE_SIDE_MARGIN
+          const w = getSyllableWidth(syl.text) + 2 * displaySettings.lyricSyllableMargin
           const existing = lyricWidthAtTick.get(info.tickOffset) ?? 0
           lyricWidthAtTick.set(info.tickOffset, Math.max(existing, w))
         }

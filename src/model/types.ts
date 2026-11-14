@@ -172,6 +172,7 @@ export interface ScoreDisplaySettings {
   showAllPartsOnFirstSystem: boolean   // default false — row 0 ignores hideWhenEmpty; introduced in format v3.1
   rowSpacing: number        // extra gap between system rows in px, default 0 — unlike lineSpacing (between parts) — introduced in format v3.3
   lyricFontSize: number | null         // lyric text size in px; null = follow fontSize × LYRIC_FONT_SCALE — introduced in format v3.3
+  lyricSyllableMargin: number          // min clearance in px on each side of a lyric syllable, so neighbours never read as one word, default 1.5 — introduced in format v3.5
 }
 
 // Is this part drawn in this measure's row? Built from the layout plan; omitted = all shown.

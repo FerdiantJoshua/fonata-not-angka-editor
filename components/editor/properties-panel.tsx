@@ -56,7 +56,7 @@ import {
 } from "@/components/ui/accordion"
 import { keySignatureToName, nameToKeySignature } from "@/src/model/key-mapping"
 import type { Score, ScoreDisplaySettings, PageSize, Duration, Accidental, ArticulationMark, Annotation, Slur, MeasureProperty, BarlineType, Volta } from "@/src/model"
-import { NAVIGATION_TEMPLATES, resolveLyricFontSize, ROW_SPACING_MAX } from "@/src/model"
+import { NAVIGATION_TEMPLATES, resolveLyricFontSize, ROW_SPACING_MAX, LYRIC_SYLLABLE_MARGIN_MAX } from "@/src/model"
 import { displayBarNumber, effectiveTimeSignatures, lengthToPickupBeats, pickupBeatsToLength } from "@/src/model/accessors"
 import { PickupControl } from "./pickup-control"
 
@@ -537,6 +537,15 @@ function ScoreSettingsForm({
                   <DebouncedSlider value={displaySettings.lyricFontSize} onCommit={(v) => onDisplayChange({ lyricFontSize: v })} min={8} max={28} step={1} className="w-full" />
                 </>
               )}
+            </div>
+
+            {/* Syllable Gap — min clearance each side of a lyric syllable */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs text-muted-foreground">Syllable Gap</Label>
+                <span className="text-xs text-muted-foreground">{displaySettings.lyricSyllableMargin}px</span>
+              </div>
+              <DebouncedSlider value={displaySettings.lyricSyllableMargin} onCommit={(v) => onDisplayChange({ lyricSyllableMargin: v })} min={0} max={LYRIC_SYLLABLE_MARGIN_MAX} step={0.5} className="w-full" />
             </div>
 
             {/* Row Spacing — gap between system rows only */}
