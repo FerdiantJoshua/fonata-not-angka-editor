@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import {
-  Music,
+  Info,
   File,
   FileText,
   Download,
@@ -23,6 +23,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { AboutDialog } from "@/components/editor/about-dialog"
 
 interface TopBarProps {
   filename: string
@@ -61,15 +62,14 @@ export function TopBar({
   viewMode,
   onToggleViewMode,
 }: TopBarProps) {
+  const [aboutOpen, setAboutOpen] = useState(false)
   return (
     <header className="relative flex h-12 items-center justify-between gap-2 overflow-x-auto border-b border-border bg-card px-3">
       {/* Left section: Logo + File menu */}
       <div className="flex shrink-0 items-center gap-1">
         {/* Logo */}
         <div className="flex items-center gap-2 px-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary">
-            <Music className="h-4 w-4 text-primary-foreground" />
-          </div>
+          <img src="/apple-touch-icon.png" alt="" className="h-7 w-7 rounded-md" />
           <span className="text-sm font-semibold tracking-tight">Fonata</span>
         </div>
 
@@ -151,11 +151,27 @@ export function TopBar({
             <DropdownMenuItem onClick={onToggleViewMode}>
               {viewMode === "page" ? "Switch to Pageless View" : "Switch to Page View"}
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {/* Help Menu */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-sm">
+              Help
+              <ChevronDown className="h-3 w-3 text-muted-foreground" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
             <DropdownMenuItem onClick={onShowShortcuts}>
               <HelpCircle className="mr-2 h-4 w-4" />
               Keyboard Shortcuts
               <DropdownMenuShortcut>?</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setAboutOpen(true)}>
+              <Info className="mr-2 h-4 w-4" />
+              About Fonata
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -194,6 +210,7 @@ export function TopBar({
           <span className="sr-only">Settings</span>
         </Button>
       </div>
+      <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
     </header>
   )
 }
