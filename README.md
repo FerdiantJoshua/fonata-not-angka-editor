@@ -3,6 +3,13 @@
 **A keyboard-first web editor for *not angka*, the Indonesian numeral music notation (1–7).**
 Type a score, see exactly what will print, and export it. No account, no install, works offline.
 
+Live at **[fonata.justquarter.com](https://fonata.justquarter.com)**.
+
+- **Free forever:** 100% free, and it will always be free.
+- **MuseScore-style:** modeled after MuseScore's workflow and conventions.
+- **Runs entirely in your browser:** no account, no online sync. your scores stay on your device.
+- **Open source:** licensed under AGPL-3.0.
+
 > Status: early development (v0.1). The v1 goal is a print-ready WYSIWYG score editor.
 
 ## Why
@@ -68,4 +75,10 @@ The project was formerly "Not Angka Editor". Some internal names (repo folder, `
 
 ## License
 
-No license has been specified yet. All rights reserved until one is added.
+Fonata's source code is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). If you modify Fonata and run it as a network service, you must make your modified source available to its users under the same license.
+
+Copyright (c) Fonata contributors.
+
+## Trademark
+
+"Fonata" and the Fonata logo are trademarks of the project owner. The AGPL-3.0 license covers the source code only and does not grant any right to use the Fonata name or logo. Forks and derivative works must use a different name and branding, and must not suggest they are the official Fonata.
