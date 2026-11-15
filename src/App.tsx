@@ -405,12 +405,20 @@ export default function NotAngkaEditor() {
     if (anchorIdx < 0 || clickIdx < 0) return
     const from = Math.min(anchorIdx, clickIdx)
     const to = Math.max(anchorIdx, clickIdx)
-    setEditorState({
+    const patch: Partial<EditorState> = {
       selectionAnchor: anchor,
       cursorPosition: { partId: region.partId, measureIndex: region.measureIndex, noteIndex: region.noteIndex },
       selection: seq.slice(from, to + 1),
       activePart: region.partId,
-    })
+    }
+    if (editorState.mode === "lyrics") {
+      // The draft belongs to the note the cursor is leaving: commit it there, then load the
+      // clicked note's own syllable. Otherwise the stale draft is committed onto the clicked note.
+      const committed = commitLyricDraft(score, editorState, "preserve")
+      if (committed !== score) setScore(committed)
+      patch.lyricDraft = partById(committed, region.partId)?.lyricLines[editorState.activeLyricLine]?.syllables[clickNote.id]?.text ?? ""
+    }
+    setEditorState(patch)
     setUiState({ panelMode: "note" })
   }
 
