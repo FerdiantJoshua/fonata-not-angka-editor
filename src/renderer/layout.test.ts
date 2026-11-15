@@ -4,7 +4,7 @@ import { DEMO_SCORE } from "@/src/model/demo-score"
 import { makeTestPart as makePart, makeTestScore as makeScore } from "@/src/model/test-helpers"
 import { collapseMeasures } from "@/src/model/mutations"
 import type { Score, LyricLine } from "@/src/model/types"
-import { computeLayout, flattenRows, packSpanLevels, ANNOTATION_BAND_BOTTOM_GAP, VOLTA_BAND_HEIGHT, barNumberBoxHeight } from "./layout"
+import { computeLayout, flattenRows, packSpanLevels, ANNOTATION_BAND_BOTTOM_GAP, CUE_LOW_DOT_EXTENT, VOLTA_BAND_HEIGHT, creditColumns, creditLineStep, barNumberBoxHeight } from "./layout"
 import type { Annotation } from "@/src/model/types"
 
 describe("packSpanLevels — interval-overlap packing", () => {
@@ -505,5 +505,59 @@ describe("computeLayout — pickup bar and row packing", () => {
       measureProperties: score.measureProperties.map((mp, i) => (i === 9 ? { ...mp, partialLength: HALF_BAR } : mp)),
     }
     expect(rowStarts(closing)).toEqual([0, 4, 8])
+  })
+})
+
+describe("computeLayout — modulation cue low dots (Pass 1)", () => {
+  function rowHeightFor(value: string, partId: string | null) {
+    const part = makePart("s", "S", 1)
+    const annotation: Annotation = { id: "c1", partId, measureIndex: 0, noteId: null, endNoteId: null, type: "modulationCue", value, italic: true }
+    const row = flattenRows(computeLayout(makeScore([part], { annotations: [annotation] }), 794))[0]
+    return row.rowContentBottom - row.y
+  }
+
+  it.each([["system band", null], ["part band", "s"]])("a cue with low dots makes its %s taller by exactly CUE_LOW_DOT_EXTENT", (_label, partId) => {
+    expect(rowHeightFor(".5/", partId) - rowHeightFor("5/", partId)).toBe(CUE_LOW_DOT_EXTENT)
+  })
+
+  it("a cue without low dots is laid out like any other text", () => {
+    expect(rowHeightFor("[5=3]", null)).toBe(rowHeightFor("5..", null))
+  })
+})
+
+describe("creditColumns / header height (Pass 1)", () => {
+  const baseScore = (overrides: Partial<Score>) => makeScore([makePart("s", "S", 2)], overrides)
+  const firstRowY = (score: Score) => flattenRows(computeLayout(score, 794))[0].y
+  const fontSize = DEFAULT_DISPLAY_SETTINGS.fontSize
+
+  it("no credits means no lines", () => {
+    expect(creditColumns(baseScore({}))).toMatchObject({ left: [], right: [] })
+  })
+
+  it("composer + arranger make two right-hand lines, with their prefixes on the first line only", () => {
+    const columns = creditColumns(baseScore({ composer: "Bach", composerLabel: "Music", arranger: "Me" }))
+    expect(columns.right).toEqual(["Music: Bach", "Arr. Me"])
+    expect(columns.arrangerStart).toBe(1)
+  })
+
+  it("prefixes only the first line of a multi-line credit", () => {
+    const columns = creditColumns(baseScore({ composer: "A\nB", arranger: "C\nD" }))
+    expect(columns.right).toEqual(["A", "B", "Arr. C", "D"])
+  })
+
+  it("drops trailing empty lines and keeps inner ones", () => {
+    expect(creditColumns(baseScore({ lyricist: "a\n\nb\n\n" })).left).toEqual(["a", "", "b"])
+  })
+
+  it("the taller column sets the header height", () => {
+    const oneLine = firstRowY(baseScore({ lyricist: "a", composer: "b" }))
+    const threeLeft = firstRowY(baseScore({ lyricist: "a\nb\nc", composer: "d" }))
+    expect(Math.abs(threeLeft - oneLine - 2 * creditLineStep(fontSize))).toBeLessThanOrEqual(1)
+  })
+
+  it("an arranger under a composer adds exactly one line", () => {
+    const composerOnly = firstRowY(baseScore({ composer: "b" }))
+    const withArranger = firstRowY(baseScore({ composer: "b", arranger: "c" }))
+    expect(Math.abs(withArranger - composerOnly - creditLineStep(fontSize))).toBeLessThanOrEqual(1)
   })
 })

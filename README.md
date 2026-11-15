@@ -52,7 +52,7 @@ Vite 6, React 19, TypeScript (strict), Tailwind v4, Radix UI / shadcn, Zustand +
 
 ## Documentation
 
-- [`fonata-spec-v33.md`](fonata-spec-v33.md): the product spec (source of truth)
+- [`fonata-spec-v34.md`](fonata-spec-v34.md): the product spec (source of truth)
 - [`decision-history.md`](decision-history.md): why things are the way they are
 - [`CLAUDE.md`](CLAUDE.md): current-state architecture notes for contributors
 

@@ -6,6 +6,23 @@ Organized newest-first by change/milestone.
 
 ---
 
+## notation-polish-batch (2026-11-15)
+
+Six small fixes, spec v34, format 3.5 → 3.6 (additive). Full reasoning: `openspec/changes/notation-polish-batch/design.md`.
+
+- **Cue marks are cue-only, and the value stays raw text.**
+  - Why cue-only: `text` annotations hold free prose, and `5. rit` must stay literal.
+  - Why raw text: no format change, and the panel's text field stays the editor.
+  - Cost: a saved cue with `.` or `/` next to a `1`–`7` now draws marks. None in the samples or demo score.
+- **Change-label style is per change, optional, never defaulted in the schema.** Old files round-trip with no added fields. The resolver holds the defaults. Meter math strips the style at the accessor.
+- **Headers with an arranger grow by one line.** The arranger line was always drawn but never budgeted, so it could overlap the first row. Credits are now multi-line, and one helper gives both the estimate and the drawing.
+- **Split slurs are half of the in-row dome.** The old piece pushed its open end 6px out and never sampled the notes it passed. A full dome ending on the baseline was rejected: it reads as a slur to a phantom note at the barline.
+- **Header region is every page's top and bottom.** No new hit kind. The panel is the same, so a second kind would only add a branch.
+- **Help dialog: Modes section.** Mode keys moved there (Essentials keeps its copies), and each section shows which modes it works in.
+- **Version note:** this change must be archived before `divisi-split-pitch`, which builds on `"3.6"`.
+
+---
+
 ## polish-mobile-deploy-batch (2026-11-14)
 
 Ten small fixes. Full reasoning: `openspec/changes/polish-mobile-deploy-batch/design.md`.

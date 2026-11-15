@@ -1,7 +1,8 @@
 import type { Score, KeySignature, TonicMode } from "@/src/model"
 import { SCORE_FONT, keySignatureToName, relativeMinorName, nameToKeySignature } from "@/src/model"
+import { resolveChangeLabelStyle } from "@/src/model/accessors"
 import type { LayoutPlan } from "./layout"
-import { KEY_CHANGE_FONT_SCALE, HEADER_TEMPO_LINE_FONT_SCALE, HEADER_TEMPO_LINE_GAP, flattenRows } from "./layout"
+import { KEY_CHANGE_FONT_SCALE, HEADER_TEMPO_LINE_FONT_SCALE, HEADER_TEMPO_LINE_GAP, creditColumns, creditLineStep, flattenRows } from "./layout"
 
 // ── Module constants ─────────────────────────────────────────────────────────
 
@@ -13,7 +14,6 @@ const SUBTITLE_BOTTOM_GAP = 4       // px below subtitle before next element
 const ATTR_FONT_SCALE = 0.9         // font scale for composer / lyricist / info lines
 const ATTR_BOTTOM_GAP = 4           // px below attribute line
 const ARRANGER_FONT_SCALE = 0.85
-const ARRANGER_BOTTOM_GAP = 2       // px below arranger line
 const KEY_TIME_BOTTOM_GAP = 6       // px gap above the key/meter line
 const KEY_METER_GAP = 24            // px between the key label and the meter on line 1 (tspan dx — SVG collapses spaces)
 const TEMPO_LABEL_GAP = 12          // px between ♩ = <bpm> and the tempo label on line 2
@@ -136,56 +136,44 @@ export function renderHeader(score: Score, plan: LayoutPlan): React.ReactElement
     y += SUBTITLE_BOTTOM_GAP
   }
 
-  // Lyricist (left) and composer + composerLabel (right) on same line
-  const attrY = y + fs * ATTR_FONT_SCALE + ATTR_BOTTOM_GAP
-  if (score.lyricist) {
-    elements.push(
-      <text
-        key="hdr-lyricist"
-        x={marginL} y={attrY}
-        textAnchor="start" dominantBaseline="auto"
-        fontFamily={SCORE_FONT}
-        fontSize={fs * ATTR_FONT_SCALE}
-        fill="#1a1a1a"
-      >
-        {score.lyricist}
-      </text>
-    )
-  }
-  if (score.composer) {
-    const composerText = score.composerLabel
-      ? `${score.composerLabel}: ${score.composer}`
-      : score.composer
-    elements.push(
-      <text
-        key="hdr-composer"
-        x={canvasWidth - marginR} y={attrY}
-        textAnchor="end" dominantBaseline="auto"
-        fontFamily={SCORE_FONT}
-        fontSize={fs * ATTR_FONT_SCALE}
-        fill="#1a1a1a"
-      >
-        {composerText}
-      </text>
-    )
-  }
-  if (score.lyricist || score.composer) y = attrY + ATTR_BOTTOM_GAP
-
-  // Arranger (right, below composer)
-  if (score.arranger) {
-    y += fs * ATTR_FONT_SCALE + ARRANGER_BOTTOM_GAP
-    elements.push(
-      <text
-        key="hdr-arranger"
-        x={canvasWidth - marginR} y={y}
-        textAnchor="end" dominantBaseline="auto"
-        fontFamily={SCORE_FONT}
-        fontSize={fs * ARRANGER_FONT_SCALE}
-        fill="#1a1a1a"
-      >
-        {`Arr. ${score.arranger}`}
-      </text>
-    )
+  // Credits: lyricist left, composer then arranger right. One <text> per line, stepping down by creditLineStep.
+  const { left, right, arrangerStart } = creditColumns(score)
+  const creditLineCount = Math.max(left.length, right.length)
+  if (creditLineCount > 0) {
+    const firstCreditY = y + fs * ATTR_FONT_SCALE + ATTR_BOTTOM_GAP
+    const lineStep = creditLineStep(fs)
+    left.forEach((line, lineIndex) => {
+      if (line === "") return
+      elements.push(
+        <text
+          key={`hdr-lyricist-${lineIndex}`}
+          x={marginL} y={firstCreditY + lineIndex * lineStep}
+          textAnchor="start" dominantBaseline="auto"
+          fontFamily={SCORE_FONT}
+          fontSize={fs * ATTR_FONT_SCALE}
+          fill="#1a1a1a"
+        >
+          {line}
+        </text>
+      )
+    })
+    right.forEach((line, lineIndex) => {
+      if (line === "") return
+      const isArrangerLine = lineIndex >= arrangerStart
+      elements.push(
+        <text
+          key={isArrangerLine ? `hdr-arranger-${lineIndex - arrangerStart}` : `hdr-composer-${lineIndex}`}
+          x={canvasWidth - marginR} y={firstCreditY + lineIndex * lineStep}
+          textAnchor="end" dominantBaseline="auto"
+          fontFamily={SCORE_FONT}
+          fontSize={fs * (isArrangerLine ? ARRANGER_FONT_SCALE : ATTR_FONT_SCALE)}
+          fill="#1a1a1a"
+        >
+          {line}
+        </text>
+      )
+    })
+    y = firstCreditY + (creditLineCount - 1) * lineStep + ATTR_BOTTOM_GAP
   }
 
   // Key + meter (line 1) and tempo (line 2), left. No "|" — in a numeral score it reads as a barline.
@@ -310,9 +298,9 @@ export function renderFooter(score: Score, plan: LayoutPlan, pageIndex: number):
 
 // ── Cached canvas text measurement (for side-by-side key + meter label stacking) ────
 const _measureCache = new Map<string, number>()
-function measureText(text: string, size: number): number {
+function measureText(text: string, size: number, bold: boolean, italic: boolean): number {
   if (text === "") return 0
-  const key = `${size}:${text}`
+  const key = `${size}:${bold ? "b" : "n"}:${italic ? "i" : "u"}:${text}`
   const hit = _measureCache.get(key)
   if (hit !== undefined) return hit
   let w = text.length * size * 0.5  // fallback estimate
@@ -320,7 +308,7 @@ function measureText(text: string, size: number): number {
     const canvas = document.createElement("canvas")
     const ctx = canvas.getContext("2d")
     if (ctx) {
-      ctx.font = `italic ${size}px serif`
+      ctx.font = `${bold ? "bold " : ""}${italic ? "italic " : ""}${size}px serif`
       w = ctx.measureText(text).width
     }
   } catch {
@@ -360,6 +348,8 @@ export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.Rea
         ? `${measureProperty.timeSignatureChange.numerator}/${measureProperty.timeSignatureChange.denominator}`
         : null
       if (!keyLabelText && !meterLabelText) continue
+      const keyStyle = resolveChangeLabelStyle("key", measureProperty.keyChange)
+      const meterStyle = resolveChangeLabelStyle("meter", measureProperty.timeSignatureChange)
 
       const y = row.bandStackTop + labelFontSize   // label band is the top band of the stack; text hangs from its top
       let x = measure.x + KEY_CHANGE_X_INSET
@@ -373,13 +363,14 @@ export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.Rea
             textAnchor="start" dominantBaseline="auto"
             fontFamily={SCORE_FONT}
             fontSize={labelFontSize}
-            fontStyle="italic"
+            fontStyle={keyStyle.italic ? "italic" : "normal"}
+            fontWeight={keyStyle.bold ? "bold" : "normal"}
             fill="#1a1a1a"
           >
             {keyLabelText}
           </text>
         )
-        x += measureText(keyLabelText, labelFontSize) + METER_LABEL_GAP
+        x += measureText(keyLabelText, labelFontSize, keyStyle.bold, keyStyle.italic) + METER_LABEL_GAP
       }
 
       if (meterLabelText) {
@@ -391,8 +382,8 @@ export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.Rea
             textAnchor="start" dominantBaseline="auto"
             fontFamily={SCORE_FONT}
             fontSize={labelFontSize}
-            fontStyle="italic"
-            fontWeight="bold"
+            fontStyle={meterStyle.italic ? "italic" : "normal"}
+            fontWeight={meterStyle.bold ? "bold" : "normal"}
             fill="#1a1a1a"
           >
             {meterLabelText}

@@ -97,8 +97,14 @@ export function parseDataHit(value: string): HitRegion | null {
 // Fallback only — the caller checks closest("[data-hit]") first and calls this on a miss.
 export function hitTest(x: number, y: number, plan: LayoutPlan, score: Score): HitRegion {
   const rows = flattenRows(plan)
-  const firstRow = rows[0]
-  if (!firstRow || y < firstRow.y) {
+
+  // Header region, every page: inside the margins, above the first row or below the last row.
+  // Row gaps and out-of-margin clicks stay dead space.
+  const page = plan.pages.find((p) => y >= p.y && y < p.y + p.height) ?? (y < 0 ? plan.pages[0] : undefined)
+  if (!page || page.rows.length === 0) return { kind: "deadSpace" }
+  const firstRowOnPage = page.rows[0]
+  const lastRowOnPage = page.rows[page.rows.length - 1]
+  if (y < firstRowOnPage.y || y >= lastRowOnPage.y + lastRowOnPage.height) {
     const left = plan.marginsPx.left
     const right = plan.canvasWidth - plan.marginsPx.right
     if (x >= left && x <= right) return { kind: "header" }

@@ -2,8 +2,11 @@ import type { Score, Annotation } from "@/src/model"
 import { SCORE_FONT, MEASURE_LEFT_PAD } from "@/src/model"
 import { expectedMeasureLength } from "@/src/model/accessors"
 import type { LayoutPlan, RowLayout, NoteLayout, MeasureLayout, SpanInterval } from "./layout"
-import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA, annotationAlignment, isRightAlignedNavigation, noteOrderKey, packSpanLevels, flattenRows } from "./layout"
+import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA, CUE_LOW_DOT_EXTENT, annotationAlignment, isRightAlignedNavigation, noteOrderKey, packSpanLevels, flattenRows, numeralCapH } from "./layout"
 import { annotationHitValue } from "./hit-testing"
+import { parseCue, cueHasDotsBelow } from "./cue-syntax"
+import type { CueSegment } from "./cue-syntax"
+import { numeralHalfW, OCTAVE_DOT_RADIUS, OCTAVE_DOT_SPACING, OCTAVE_DOT_GLYPH_GAP, ACCIDENTAL_STROKE_WIDTH } from "./note-renderer"
 import type { EditorState } from "@/src/store/useEditorStore"
 
 // ── Tunable visual constants ───────────────────────────────────────────────────
@@ -58,6 +61,120 @@ function displayText(annotation: Annotation): string {
   if (annotation.type === "tempoChange") return `♩=${annotation.value}`
   if (annotation.type === "navigation") return NAVIGATION_SIGN_GLYPHS[annotation.value]?.text ?? annotation.value
   return annotation.value
+}
+
+// Segment drawing only when the cue has a marked numeral. Plain cues keep the one-<text> path.
+function hasMarkedNumeral(segments: CueSegment[]): boolean {
+  return segments.some((segment) => segment.kind === "numeral")
+}
+
+interface CueDrawInput {
+  annotation: Annotation
+  segments: CueSegment[]
+  x: number
+  baseline: number
+  fontSize: number          // annotation font size
+  scoreFontSize: number     // note-pass font size, the proportions' reference
+  bold: boolean
+  italic: boolean
+}
+
+function cueNumeralAdvance(segment: CueSegment & { kind: "numeral" }, fontSize: number, bold: boolean, italic: boolean): number {
+  return measureText(segment.digit, fontSize, bold, italic)
+}
+
+function segmentAdvance(segment: CueSegment, fontSize: number, bold: boolean, italic: boolean): number {
+  return segment.kind === "text" ? measureText(segment.text, fontSize, bold, italic) : cueNumeralAdvance(segment, fontSize, bold, italic)
+}
+
+function cueWidth(segments: CueSegment[], fontSize: number, bold: boolean, italic: boolean): number {
+  return segments.reduce((sum, segment) => sum + segmentAdvance(segment, fontSize, bold, italic), 0)
+}
+
+// Same shapes as the note pass (sharp/flat stroke, octave dots), scaled to the annotation size.
+function renderCueSegments({ annotation, segments, x, baseline, fontSize, scoreFontSize, bold, italic }: CueDrawInput): React.ReactElement[] {
+  const elements: React.ReactElement[] = []
+  const hitValue = annotationHitValue(annotation.id)
+  const scale = fontSize / scoreFontSize
+  const dotRadius = OCTAVE_DOT_RADIUS * scale
+  const dotStep = dotRadius * 2 + OCTAVE_DOT_SPACING * scale
+  const dotGap = OCTAVE_DOT_GLYPH_GAP * scale
+  const halfWidth = numeralHalfW(fontSize)
+  const capTop = baseline - numeralCapH(fontSize)
+
+  let cursorX = x
+  segments.forEach((segment, segmentIndex) => {
+    const key = `ann-${annotation.id}-s${segmentIndex}`
+    const advance = segmentAdvance(segment, fontSize, bold, italic)
+    const digitText = segment.kind === "text" ? segment.text : segment.digit
+    elements.push(
+      <text
+        key={key}
+        x={cursorX}
+        y={baseline}
+        textAnchor="start"
+        dominantBaseline="auto"
+        fontFamily={SCORE_FONT}
+        fontSize={fontSize}
+        fontWeight={bold ? "bold" : "normal"}
+        fontStyle={italic ? "italic" : "normal"}
+        fill={ANNOTATION_TEXT_FILL}
+        data-hit={hitValue}
+        style={{ cursor: "pointer" }}
+      >
+        {digitText}
+      </text>,
+    )
+
+    if (segment.kind === "numeral") {
+      const centerX = cursorX + advance / 2
+      if (segment.stroke !== null) {
+        const sharp = segment.stroke === "sharp"
+        elements.push(
+          <line
+            key={`${key}-stroke`}
+            x1={centerX - halfWidth}
+            y1={sharp ? baseline : capTop}
+            x2={centerX + halfWidth}
+            y2={sharp ? capTop : baseline}
+            stroke={ANNOTATION_TEXT_FILL}
+            strokeWidth={ACCIDENTAL_STROKE_WIDTH}
+            strokeLinecap="round"
+            data-hit={hitValue}
+            style={{ cursor: "pointer" }}
+          />,
+        )
+      }
+      for (let dotIndex = 0; dotIndex < segment.dotsAbove; dotIndex++) {
+        elements.push(
+          <circle
+            key={`${key}-above-${dotIndex}`}
+            cx={centerX}
+            cy={capTop - dotRadius - dotGap - dotIndex * dotStep}
+            r={dotRadius}
+            fill={ANNOTATION_TEXT_FILL}
+            data-hit={hitValue}
+            style={{ cursor: "pointer" }}
+          />,
+        )
+      }
+      for (let dotIndex = 0; dotIndex < segment.dotsBelow; dotIndex++) {
+        elements.push(
+          <circle
+            key={`${key}-below-${dotIndex}`}
+            cx={centerX}
+            cy={baseline + dotRadius + dotGap + dotIndex * dotStep}
+            r={dotRadius}
+            fill={ANNOTATION_TEXT_FILL}
+            data-hit={hitValue}
+            style={{ cursor: "pointer" }}
+          />,
+        )
+      }
+    }
+    cursorX += advance
+  })
+  return elements
 }
 
 interface AnchorHit { nl: NoteLayout; row: RowLayout }
@@ -234,8 +351,11 @@ export function renderAnnotations(
     const bold = a.type === "dynamic" || isNavigation || (a.bold ?? false)
     const italic = isNavigation ? false : a.type === "dynamic" ? true : a.italic
     const textAnchor = isRightAligned ? "end" : "start"
-    const w = measureText(text, annotationFontSize, bold, italic)
+    const cueSegments = a.type === "modulationCue" ? parseCue(a.value) : null
+    const drawCueSegments = cueSegments !== null && hasMarkedNumeral(cueSegments)
+    const w = drawCueSegments ? cueWidth(cueSegments, annotationFontSize, bold, italic) : measureText(text, annotationFontSize, bold, italic)
     const boxX = isRightAligned ? anchor.x - w : anchor.x
+    const boxHeight = annotationFontSize + SELECTION_PAD + (drawCueSegments && cueHasDotsBelow(cueSegments) ? CUE_LOW_DOT_EXTENT : 0)
 
     if (inAnnotationMode && a.id === editorState.selectedAnnotationId) {
       pageElements.push(
@@ -244,7 +364,7 @@ export function renderAnnotations(
           x={boxX - SELECTION_PAD}
           y={stackedBaseline - annotationFontSize + SELECTION_PAD / 2}
           width={w + SELECTION_PAD * 2}
-          height={annotationFontSize + SELECTION_PAD}
+          height={boxHeight}
           rx={2}
           ry={2}
           fill={SELECTION_FILL}
@@ -261,12 +381,26 @@ export function renderAnnotations(
         x={boxX - SELECTION_PAD}
         y={stackedBaseline - annotationFontSize + SELECTION_PAD / 2}
         width={w + SELECTION_PAD * 2}
-        height={annotationFontSize + SELECTION_PAD}
+        height={boxHeight}
         fill="transparent"
         data-hit={annotationHitValue(a.id)}
         style={{ cursor: "pointer" }}
       />,
     )
+
+    if (drawCueSegments) {
+      pageElements.push(...renderCueSegments({
+        annotation: a,
+        segments: cueSegments,
+        x: anchor.x,
+        baseline: stackedBaseline,
+        fontSize: annotationFontSize,
+        scoreFontSize: ds.fontSize,
+        bold,
+        italic: italic ?? false,
+      }))
+      continue
+    }
 
     pageElements.push(
       <text

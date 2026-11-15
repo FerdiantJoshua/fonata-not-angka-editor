@@ -11,6 +11,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
+import { Toggle } from "@/components/ui/toggle"
+import { Bold, Italic } from "lucide-react"
 import {
   Select,
   SelectContent,
@@ -19,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import type { KeyChange, TonicMode } from "@/src/model"
+import { resolveChangeLabelStyle } from "@/src/model/accessors"
 
 interface KeyChangeDialogProps {
   open: boolean
@@ -27,7 +30,7 @@ interface KeyChangeDialogProps {
   barNumber: number | null
   currentKeyChange: KeyChange | null   // existing Measure.keyChange at the target measure
   effectiveTonicMode: TonicMode        // tonic mode in effect at the target measure (seeds the selector when there's no existing change)
-  onConfirm: (keyName: string, tonicMode: TonicMode) => void
+  onConfirm: (keyName: string, tonicMode: TonicMode, style: { italic: boolean; bold: boolean }) => void
   onClear: () => void
 }
 
@@ -51,12 +54,17 @@ export function KeyChangeDialog({
 }: KeyChangeDialogProps) {
   const [keyName, setKeyName] = useState<string>(currentKeyChange?.key ?? "C")
   const [mode, setMode] = useState<TonicMode>(currentKeyChange?.tonicMode ?? effectiveTonicMode)
+  const [italic, setItalic] = useState<boolean>(resolveChangeLabelStyle("key", currentKeyChange).italic)
+  const [bold, setBold] = useState<boolean>(resolveChangeLabelStyle("key", currentKeyChange).bold)
 
   // Re-seed the selectors each time the dialog opens for a (possibly different) measure.
   useEffect(() => {
     if (open) {
       setKeyName(currentKeyChange?.key ?? "C")
       setMode(currentKeyChange?.tonicMode ?? effectiveTonicMode)
+      const style = resolveChangeLabelStyle("key", currentKeyChange)
+      setItalic(style.italic)
+      setBold(style.bold)
     }
   }, [open, currentKeyChange, effectiveTonicMode])
 
@@ -95,6 +103,17 @@ export function KeyChangeDialog({
             </Select>
           </div>
         </div>
+        <div className="flex flex-col gap-2 pb-4">
+          <Label>Label style</Label>
+          <div className="flex gap-2">
+            <Toggle variant="outline" aria-label="Italic" pressed={italic} onPressedChange={setItalic} className="italic">
+              <Italic className="h-4 w-4" /> Italic
+            </Toggle>
+            <Toggle variant="outline" aria-label="Bold" pressed={bold} onPressedChange={setBold} className="font-bold">
+              <Bold className="h-4 w-4" /> Bold
+            </Toggle>
+          </div>
+        </div>
         <DialogFooter className="flex-row justify-between sm:justify-between">
           <Button
             variant="ghost"
@@ -106,7 +125,7 @@ export function KeyChangeDialog({
           </Button>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button onClick={() => onConfirm(keyName, mode)}>Apply</Button>
+            <Button onClick={() => onConfirm(keyName, mode, { italic, bold })}>Apply</Button>
           </div>
         </DialogFooter>
       </DialogContent>

@@ -11,6 +11,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
+import { Toggle } from "@/components/ui/toggle"
+import { Bold, Italic } from "lucide-react"
+import { resolveChangeLabelStyle } from "@/src/model/accessors"
 import {
   Select,
   SelectContent,
@@ -24,9 +27,9 @@ interface TimeSignatureDialogProps {
   onOpenChange: (open: boolean) => void
   measureIndex: number | null
   barNumber: number | null
-  currentTimeSignatureChange: { numerator: number; denominator: number } | null // existing Measure.timeSignatureChange at the target measure
+  currentTimeSignatureChange: { numerator: number; denominator: number; italic?: boolean; bold?: boolean } | null // existing Measure.timeSignatureChange at the target measure
   effectiveTimeSignature: { numerator: number; denominator: number }            // meter in effect at the target measure (seeds the selectors when there's no existing change)
-  onConfirm: (ts: { numerator: number; denominator: number }) => void
+  onConfirm: (ts: { numerator: number; denominator: number; italic: boolean; bold: boolean }) => void
   onClear: () => void
 }
 
@@ -46,6 +49,8 @@ export function TimeSignatureDialog({
   const seed = currentTimeSignatureChange ?? effectiveTimeSignature
   const [numerator, setNumerator] = useState<number>(seed.numerator)
   const [denominator, setDenominator] = useState<number>(seed.denominator)
+  const [italic, setItalic] = useState<boolean>(resolveChangeLabelStyle("meter", currentTimeSignatureChange).italic)
+  const [bold, setBold] = useState<boolean>(resolveChangeLabelStyle("meter", currentTimeSignatureChange).bold)
 
   // Re-seed the selectors each time the dialog opens for a (possibly different) measure.
   useEffect(() => {
@@ -53,6 +58,9 @@ export function TimeSignatureDialog({
       const s = currentTimeSignatureChange ?? effectiveTimeSignature
       setNumerator(s.numerator)
       setDenominator(s.denominator)
+      const style = resolveChangeLabelStyle("meter", currentTimeSignatureChange)
+      setItalic(style.italic)
+      setBold(style.bold)
     }
   }, [open, currentTimeSignatureChange, effectiveTimeSignature])
 
@@ -91,6 +99,17 @@ export function TimeSignatureDialog({
             </Select>
           </div>
         </div>
+        <div className="flex flex-col gap-2 pb-4">
+          <Label>Label style</Label>
+          <div className="flex gap-2">
+            <Toggle variant="outline" aria-label="Italic" pressed={italic} onPressedChange={setItalic} className="italic">
+              <Italic className="h-4 w-4" /> Italic
+            </Toggle>
+            <Toggle variant="outline" aria-label="Bold" pressed={bold} onPressedChange={setBold} className="font-bold">
+              <Bold className="h-4 w-4" /> Bold
+            </Toggle>
+          </div>
+        </div>
         <DialogFooter className="flex-row justify-between sm:justify-between">
           <Button
             variant="ghost"
@@ -102,7 +121,7 @@ export function TimeSignatureDialog({
           </Button>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button onClick={() => onConfirm({ numerator, denominator })}>Apply</Button>
+            <Button onClick={() => onConfirm({ numerator, denominator, italic, bold })}>Apply</Button>
           </div>
         </DialogFooter>
       </DialogContent>

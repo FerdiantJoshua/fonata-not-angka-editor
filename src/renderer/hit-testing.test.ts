@@ -74,12 +74,12 @@ describe("hitTest", () => {
     expect(region).toEqual({ kind: "deadSpace" })
   })
 
-  it("resolves dead space below the last row", () => {
+  it("resolves the empty area under the last row of a short last page as header", () => {
     const part = makePart("s", "Soprano", 1)
     const score = makeScore([part])
     const plan = computeLayout(score, 794)
     const region = hitTest(400, plan.canvasHeight - 1, plan, score)
-    expect(region).toEqual({ kind: "deadSpace" })
+    expect(region).toEqual({ kind: "header" })
   })
 
   it("resolves dead space left of the row content (bar-number box column)", () => {
@@ -137,5 +137,51 @@ describe("data-hit attribute round-trip", () => {
   it("returns null for unrecognized values", () => {
     expect(parseDataHit("bogus")).toBeNull()
     expect(parseDataHit("unknown:1")).toBeNull()
+  })
+})
+
+describe("hitTest — header region on every page", () => {
+  const part = makePart("s", "Soprano", 60)
+  const score = makeScore([part], { measuresPerRow: 1 })
+  const plan = computeLayout(score, 794)
+  const { left, right } = plan.marginsPx
+  const midX = plan.canvasWidth / 2
+
+  it("fixture spans at least three pages", () => {
+    expect(plan.pages.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it("keeps the page-1 title block as header", () => {
+    expect(hitTest(midX, plan.marginsPx.top + 2, plan, score)).toEqual({ kind: "header" })
+  })
+
+  it("resolves a continuation page's running head as header", () => {
+    const page = plan.pages[2]
+    expect(hitTest(midX, page.y + plan.marginsPx.top + 5, plan, score)).toEqual({ kind: "header" })
+  })
+
+  it("resolves the footer of a full page as header", () => {
+    const page = plan.pages[1]
+    expect(hitTest(midX, page.y + page.height - 5, plan, score)).toEqual({ kind: "header" })
+  })
+
+  it("resolves a gap between two rows as dead space", () => {
+    const [first, second] = plan.pages[1].rows
+    const gapY = (first.y + first.height + second.y) / 2
+    if (second.y > first.y + first.height) {
+      expect(hitTest(midX, gapY, plan, score)).toEqual({ kind: "deadSpace" })
+    }
+  })
+
+  it("resolves a click outside the margins as dead space, above the first row and below the last", () => {
+    const page = plan.pages[2]
+    expect(hitTest(left - 5, page.y + plan.marginsPx.top + 5, plan, score)).toEqual({ kind: "deadSpace" })
+    expect(hitTest(plan.canvasWidth - right + 5, page.y + page.height - 5, plan, score)).toEqual({ kind: "deadSpace" })
+  })
+
+  it("still resolves a note click on a continuation page", () => {
+    const row = plan.pages[2].rows[0]
+    const note = Object.values(row.measures[0].noteLayouts)[0]
+    expect(hitTest(note.x, note.y - 2, plan, score)).toMatchObject({ kind: "note", partId: "s" })
   })
 })

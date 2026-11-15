@@ -15,7 +15,7 @@ context: |
     - Score canvas is a pure SVG renderer — takes props, outputs SVG, no internal state
     - Canonical data model lives in src/model/ — Score, Part, Measure, Note, etc.
     - State managed via Zustand (useEditorStore) + zundo for undo/redo; M2a migration complete
-    - Definitive model is in fonata-spec-v33.md
+    - Definitive model is in fonata-spec-v34.md
     - Custom rendering pipeline: layout engine → note renderer → overline renderer → articulation renderer → barline renderer → header renderer → cursor+selection overlay → slur renderer → (future: annotation, lyric)
 
   Domain knowledge:
@@ -28,7 +28,7 @@ context: |
     - Key is expressed as "<mode> = <tonic>" (e.g. "Do = C" for major, "La = A" for natural minor); mode is set per score via the TonicMode field ("do", "la", others reserved)
     - SATB choral layout: one voice per row (Mode A); no shared-lyrics mechanism — when voices share text, the user enters lyrics under the preferred carrier part only (M6 decision)
 
-  Source of truth: fonata-spec-v33.md
+  Source of truth: fonata-spec-v34.md
 
 rules:
   proposal:
@@ -38,6 +38,6 @@ rules:
     - Keep proposals under 600 words
   tasks:
     - Each task must be independently implementable
-    - Tasks touching the data model must also update fonata-spec-v33.md to stay in sync
+    - Tasks touching the data model must also update fonata-spec-v34.md to stay in sync
     - Tasks touching the renderer must reference the rendering pass they belong to (§4.5)
     - Break tasks into chunks of max 2–3 hours of implementation work

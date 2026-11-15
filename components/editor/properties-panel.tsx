@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -132,6 +133,12 @@ interface PropertiesPanelProps {
 const keys = ["C", "Db", "D", "Eb", "E", "F", "F#", "Gb", "G", "Ab", "A", "Bb", "B"]
 const timeSignatures = ["2/4", "3/4", "4/4", "5/4", "6/8", "9/8", "12/8"]
 const pageSizes: PageSize[] = ["A4", "Letter", "A3"]
+
+// Credit fields grow by line count. No resize handle.
+const CREDIT_TEXTAREA_CLASS = "min-h-0 resize-none px-3 py-1.5"
+function creditRows(credit: string | null): number {
+  return Math.max(1, (credit ?? "").split("\n").length)
+}
 
 export function PropertiesPanel({
   mode,
@@ -350,22 +357,24 @@ function ScoreSettingsForm({
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="lyricist" className="text-xs text-muted-foreground">Lyricist (left)</Label>
-              <Input
+              <Textarea
                 id="lyricist"
                 value={score.lyricist ?? ""}
                 onChange={(e) => onChange({ lyricist: e.target.value })}
+                rows={creditRows(score.lyricist)}
                 placeholder="Words by..."
-                className="h-8"
+                className={CREDIT_TEXTAREA_CLASS}
               />
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="composer" className="text-xs text-muted-foreground">Composer (right)</Label>
-              <Input
+              <Textarea
                 id="composer"
                 value={score.composer ?? ""}
                 onChange={(e) => onChange({ composer: e.target.value })}
+                rows={creditRows(score.composer)}
                 placeholder="NAME"
-                className="h-8"
+                className={CREDIT_TEXTAREA_CLASS}
               />
             </div>
             <div className="flex flex-col gap-1">
@@ -380,12 +389,13 @@ function ScoreSettingsForm({
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="arranger" className="text-xs text-muted-foreground">Arranger (right, below)</Label>
-              <Input
+              <Textarea
                 id="arranger"
                 value={score.arranger ?? ""}
                 onChange={(e) => onChange({ arranger: e.target.value })}
+                rows={creditRows(score.arranger)}
                 placeholder="SATB & Piano by..."
-                className="h-8"
+                className={CREDIT_TEXTAREA_CLASS}
               />
             </div>
             <div className="flex flex-col gap-1">

@@ -182,7 +182,7 @@ export function setMeasureKeyChange(
 export function setMeasureTimeSignatureChange(
   score: Score,
   measureIndex: number,
-  ts: { numerator: number; denominator: number } | null,
+  ts: { numerator: number; denominator: number; italic?: boolean; bold?: boolean } | null,
 ): { score: Score } {
   return {
     score: {

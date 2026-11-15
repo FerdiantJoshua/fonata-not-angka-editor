@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import {
   Dialog,
   DialogContent,
@@ -10,16 +11,47 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { ChevronRight } from "lucide-react"
 import { cn } from "@/lib/utils"
+import type { EditorState } from "@/src/store/useEditorStore"
 
 interface KeyboardShortcutsModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
+type EditorMode = EditorState["mode"]
+
 interface ShortcutGroup {
   title: string
   shortcuts: { keys: string[]; description: string }[]
+  // Typed text, not key bindings (cue syntax). Drawn under the group's rows.
+  typedText?: { title: string; note: string; examples: { keys: string[]; description: string }[] }
 }
+
+const MODE_LABELS: Record<EditorMode, string> = { select: "Select", input: "Input", lyrics: "Lyrics", annotation: "Annotation" }
+
+// Same colours as the toolbar's mode buttons (green / yellow / blue / purple), so a chip matches the button at a glance.
+// Section boxes avoid them: Essentials is cyan, Modes is neutral.
+const MODE_COLORS: Record<EditorMode, { chip: string; text: string; border: string }> = {
+  select: { chip: "border-green-500/50 bg-green-500/15 text-green-300", text: "text-green-300", border: "border-l-green-500" },
+  input: { chip: "border-yellow-500/50 bg-yellow-500/15 text-yellow-300", text: "text-yellow-300", border: "border-l-yellow-500" },
+  lyrics: { chip: "border-purple-500/50 bg-purple-500/15 text-purple-300", text: "text-purple-300", border: "border-l-purple-500" },
+  annotation: { chip: "border-blue-500/50 bg-blue-500/15 text-blue-300", text: "text-blue-300", border: "border-l-blue-500" },
+}
+
+// One row per editor mode in the Modes section. Enter keys live ONLY here (plus Essentials).
+interface ModeRow {
+  mode: EditorMode
+  purpose: string
+  enterKeys: string[][]
+  sectionTitle: string   // section to read for this mode's keys
+}
+
+const modeRows: ModeRow[] = [
+  { mode: "select", purpose: "Pick notes and ranges, then edit them", enterKeys: [["Ctrl", "Alt", "S"]], sectionTitle: "Moving & selecting" },
+  { mode: "input", purpose: "Type notes, rests and durations", enterKeys: [["Enter"], ["Ctrl", "Alt", "I"]], sectionTitle: "Writing notes" },
+  { mode: "lyrics", purpose: "Type syllables under the notes", enterKeys: [["Ctrl", "Alt", "L"]], sectionTitle: "Lyrics" },
+  { mode: "annotation", purpose: "Place dynamics, text, hairpins and other marks", enterKeys: [["Ctrl", "Alt", "K"]], sectionTitle: "Marks" },
+]
 
 const shortcutGroups: ShortcutGroup[] = [
   {
@@ -85,10 +117,22 @@ const shortcutGroups: ShortcutGroup[] = [
   {
     title: "Annotations",
     shortcuts: [
-      { keys: ["Ctrl", "Alt", "K"], description: "Enter annotation mode" },
       { keys: ["Ctrl", "Shift", "H"], description: "Add a crescendo hairpin over the selection" },
       { keys: ["Alt", "↑", "↓"], description: "Cycle co-located (stacked) annotations" },
+      { keys: ["←", "→"], description: "Move the annotation cursor to the previous/next slot (annotation mode)" },
+      { keys: ["↑", "↓"], description: "Move between bands: the all-parts band and each part's band (annotation mode)" },
+      { keys: ["Delete"], description: "Remove the selected annotation (annotation mode)" },
     ],
+    typedText: {
+      title: "Modulation cue text",
+      note: "Typed into a modulation cue's text, not key bindings. A numeral 1–7 takes the marks.",
+      examples: [
+        { keys: ["5/"], description: "Sharp stroke through the 5" },
+        { keys: ["5\\"], description: "Flat stroke through the 5" },
+        { keys: ["5."], description: "Dot above the 5 (5.. for two)" },
+        { keys: [".5"], description: "Dot below the 5 (..5 for two)" },
+      ],
+    },
   },
   {
     title: "Measure & Score",
@@ -108,10 +152,6 @@ const shortcutGroups: ShortcutGroup[] = [
       { keys: ["Shift", "←", "→"], description: "Extend selection" },
       { keys: ["Shift", "↑", "↓"], description: "Extend selection to the part above/below" },
       { keys: ["Ctrl", "A"], description: "Select all in current voice" },
-      { keys: ["Enter"], description: "Enter input mode at the cursor" },
-      { keys: ["Ctrl", "Alt", "I"], description: "Enter input mode" },
-      { keys: ["Ctrl", "Alt", "S"], description: "Enter select mode" },
-      { keys: ["Escape"], description: "Step back: range → single → no cursor → select mode" },
     ],
   },
   {
@@ -134,7 +174,6 @@ const shortcutGroups: ShortcutGroup[] = [
   {
     title: "Lyrics",
     shortcuts: [
-      { keys: ["Ctrl", "Alt", "L"], description: "Enter lyrics mode" },
       { keys: ["Space"], description: "Advance to next note (in lyrics mode)" },
       { keys: ["-"], description: "Syllable break within word (hyphen)" },
       { keys: ["_"], description: "Melisma — extend the syllable across notes" },
@@ -146,7 +185,6 @@ const shortcutGroups: ShortcutGroup[] = [
       { keys: ["Ctrl", "V"], description: "Paste syllables from the cursor slot, 1:1" },
       { keys: ["Tab"], description: "Switch to the next part's lyrics" },
       { keys: ["Shift", "Tab"], description: "Switch to the previous part's lyrics" },
-      { keys: ["Enter"], description: "Exit lyrics mode" },
     ],
   },
   {
@@ -188,39 +226,57 @@ const emergencyGroup: ShortcutGroup = {
 interface ShortcutSection {
   title: string
   groupTitles: string[]   // titles from shortcutGroups, in display order
+  modes: EditorMode[]     // modes the section's bindings work in, shown as chips on the heading
 }
 
+const ALL_MODES: EditorMode[] = ["select", "input", "lyrics", "annotation"]
+
 const sections: ShortcutSection[] = [
-  { title: "Writing notes", groupTitles: ["Pitch Entry", "Duration", "Articulation", "Tuplets"] },
-  { title: "Moving & selecting", groupTitles: ["Navigation"] },
-  { title: "Editing & measures", groupTitles: ["Editing", "Measure & Score"] },
-  { title: "Marks", groupTitles: ["Slur", "Repeats & Voltas", "Annotations"] },
-  { title: "Lyrics", groupTitles: ["Lyrics"] },
-  { title: "File & help", groupTitles: ["File"] },
+  { title: "Writing notes", groupTitles: ["Pitch Entry", "Duration", "Articulation", "Tuplets"], modes: ["input", "select"] },
+  { title: "Moving & selecting", groupTitles: ["Navigation"], modes: ["select", "input"] },
+  { title: "Editing & measures", groupTitles: ["Editing", "Measure & Score"], modes: ["select", "input"] },
+  { title: "Marks", groupTitles: ["Slur", "Repeats & Voltas", "Annotations"], modes: ["select", "input", "annotation"] },
+  { title: "Lyrics", groupTitles: ["Lyrics"], modes: ["lyrics"] },
+  { title: "File & help", groupTitles: ["File"], modes: ALL_MODES },
 ]
 
-type Tone = "default" | "info" | "warning"
+// Sections that start collapsed. Every other collapsible section starts open.
+const COLLAPSED_BY_DEFAULT = new Set([emergencyGroup.title])
+
+// Stable DOM id for a section, so a Modes row can scroll to it.
+function sectionDomId(title: string): string {
+  return `shortcut-section-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
+}
+
+type Tone = "default" | "neutral" | "essential" | "warning"
 
 const TONE_BOX: Record<Tone, string> = {
   default: "",
-  info: "rounded-lg border border-sky-500/40 bg-sky-500/10 p-3",
+  neutral: "rounded-lg border border-border bg-muted/30 p-3",
+  essential: "rounded-lg border border-cyan-500/40 bg-cyan-500/10 p-3",
   warning: "rounded-lg border border-amber-500/40 bg-amber-500/10 p-3",
 }
 const TONE_HEADING: Record<Tone, string> = {
   default: "text-muted-foreground",
-  info: "text-sky-400",
+  neutral: "text-foreground",
+  essential: "text-cyan-400",
   warning: "text-amber-400",
 }
 
-function Kbd({ children }: { children: React.ReactNode }) {
+function Kbd({ children, typed = false }: { children: React.ReactNode; typed?: boolean }) {
   return (
-    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-muted px-1.5 text-xs font-medium text-muted-foreground">
+    <kbd
+      className={cn(
+        "inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-muted px-1.5 text-xs font-medium text-muted-foreground",
+        typed && "border-dashed font-mono",
+      )}
+    >
       {children}
     </kbd>
   )
 }
 
-function ShortcutRows({ shortcuts }: { shortcuts: ShortcutGroup["shortcuts"] }) {
+function ShortcutRows({ shortcuts, typed = false }: { shortcuts: ShortcutGroup["shortcuts"]; typed?: boolean }) {
   return (
     <div className="flex flex-col gap-1.5">
       {shortcuts.map((shortcut, i) => (
@@ -239,7 +295,7 @@ function ShortcutRows({ shortcuts }: { shortcuts: ShortcutGroup["shortcuts"] }) 
                     +
                   </span>
                 )}
-                <Kbd>{key}</Kbd>
+                <Kbd typed={typed}>{key}</Kbd>
               </span>
             ))}
           </div>
@@ -249,31 +305,50 @@ function ShortcutRows({ shortcuts }: { shortcuts: ShortcutGroup["shortcuts"] }) 
   )
 }
 
-// Titled block. `defaultOpen` applies only when `collapsible`.
+function ModeChips({ modes }: { modes: EditorMode[] }) {
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {modes.map((mode) => (
+        <span
+          key={mode}
+          className={cn("rounded border px-1.5 text-xs font-medium normal-case tracking-normal", MODE_COLORS[mode].chip)}
+        >
+          {MODE_LABELS[mode]}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+// Titled block. The modal owns open state so a Modes row can open it.
 function Section({
-  title, tone = "default", collapsible = true, defaultOpen = true, children,
+  title, tone = "default", collapsible = true, open = true, onOpenChange, modes, children,
 }: {
   title: string
   tone?: Tone
   collapsible?: boolean
-  defaultOpen?: boolean
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  modes?: EditorMode[]
   children: React.ReactNode
 }) {
   const headingClass = cn("text-xs font-semibold uppercase tracking-wider", TONE_HEADING[tone])
+  const id = sectionDomId(title)
   if (!collapsible) {
     return (
-      <section className={cn("flex flex-col gap-2", TONE_BOX[tone])}>
+      <section id={id} className={cn("flex flex-col gap-2", TONE_BOX[tone])}>
         <h3 className={headingClass}>{title}</h3>
         {children}
       </section>
     )
   }
   return (
-    <Collapsible defaultOpen={defaultOpen} asChild>
-      <section className={cn("flex flex-col gap-2", TONE_BOX[tone])}>
-        <CollapsibleTrigger className="group flex items-center gap-1.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <Collapsible open={open} onOpenChange={onOpenChange} asChild>
+      <section id={id} className={cn("flex flex-col gap-2", TONE_BOX[tone])}>
+        <CollapsibleTrigger className="group flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <ChevronRight className={cn("h-4 w-4 shrink-0 transition-transform group-data-[state=open]:rotate-90", TONE_HEADING[tone])} />
           <h3 className={headingClass}>{title}</h3>
+          {modes && <ModeChips modes={modes} />}
         </CollapsibleTrigger>
         <CollapsibleContent className="pt-1">{children}</CollapsibleContent>
       </section>
@@ -281,10 +356,67 @@ function Section({
   )
 }
 
+// Alternative key combos for one action, e.g. "Enter  or  Ctrl + Alt + I".
+function KeyCombos({ combos }: { combos: string[][] }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {combos.map((combo, comboIndex) => (
+        <span key={comboIndex} className="flex items-center gap-0.5">
+          {comboIndex > 0 && <span className="mr-1 text-xs text-muted-foreground">or</span>}
+          {combo.map((key, keyIndex) => (
+            <span key={keyIndex} className="flex items-center">
+              {keyIndex > 0 && <span className="mx-0.5 text-xs text-muted-foreground">+</span>}
+              <Kbd>{key}</Kbd>
+            </span>
+          ))}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+function ModesSection({ onGoToSection }: { onGoToSection: (title: string) => void }) {
+  return (
+    <Section title="Modes" tone="neutral" collapsible={false}>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {modeRows.map((row) => (
+          <div key={row.mode} className={cn("flex flex-col gap-1.5 rounded-md border border-l-4 border-border/60 px-3 py-2", MODE_COLORS[row.mode].border)}>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className={cn("text-sm font-semibold", MODE_COLORS[row.mode].text)}>{MODE_LABELS[row.mode]}</span>
+              <button
+                type="button"
+                aria-label={`Go to the ${row.sectionTitle} shortcuts for ${MODE_LABELS[row.mode]} mode`}
+                onClick={() => onGoToSection(row.sectionTitle)}
+                className="rounded text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {row.sectionTitle} →
+              </button>
+            </div>
+            <p className="text-sm text-muted-foreground">{row.purpose}</p>
+            <div className="flex flex-col gap-1">
+              <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">Shortcut: <KeyCombos combos={row.enterKeys} /></span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Section>
+  )
+}
+
 export function KeyboardShortcutsModal({
   open,
   onOpenChange,
 }: KeyboardShortcutsModalProps) {
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({})
+  const isSectionOpen = (title: string) => openSections[title] ?? !COLLAPSED_BY_DEFAULT.has(title)
+  const setSectionOpen = (title: string, value: boolean) => setOpenSections((current) => ({ ...current, [title]: value }))
+
+  // Opens the section if it is collapsed, then scrolls to it once it has rendered.
+  const goToSection = (title: string) => {
+    setSectionOpen(title, true)
+    requestAnimationFrame(() => document.getElementById(sectionDomId(title))?.scrollIntoView({ behavior: "smooth", block: "start" }))
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-5xl" onOpenAutoFocus={(e) => e.preventDefault()}>
@@ -293,17 +425,25 @@ export function KeyboardShortcutsModal({
         </DialogHeader>
         <ScrollArea className="max-h-[70vh]">
           <div className="flex flex-col gap-5 p-1">
-            <Section title={essentialsGroup.title} tone="info" collapsible={false}>
+            <Section title={essentialsGroup.title} tone="essential" collapsible={false}>
               <div className="grid grid-cols-1 gap-x-6 md:grid-cols-2">
                 <ShortcutRows shortcuts={essentialsGroup.shortcuts.slice(0, 5)} />
                 <ShortcutRows shortcuts={essentialsGroup.shortcuts.slice(5)} />
               </div>
             </Section>
 
+            <ModesSection onGoToSection={goToSection} />
+
             {sections.map((section) => {
               const groups = section.groupTitles.map((title) => shortcutGroups.find((group) => group.title === title)!)
               return (
-                <Section key={section.title} title={section.title}>
+                <Section
+                  key={section.title}
+                  title={section.title}
+                  modes={section.modes}
+                  open={isSectionOpen(section.title)}
+                  onOpenChange={(value) => setSectionOpen(section.title, value)}
+                >
                   <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
                     {groups.map((group) => (
                       <div key={group.title} className="flex flex-col gap-2">
@@ -311,6 +451,13 @@ export function KeyboardShortcutsModal({
                           <h4 className="px-2 text-xs font-medium text-muted-foreground">{group.title}</h4>
                         )}
                         <ShortcutRows shortcuts={group.shortcuts} />
+                        {group.typedText && (
+                          <div className="mt-2 flex flex-col gap-1 border-t border-border/60 pt-2">
+                            <h5 className="px-2 text-xs font-medium text-muted-foreground">{group.typedText.title}</h5>
+                            <p className="px-2 text-xs text-muted-foreground">{group.typedText.note}</p>
+                            <ShortcutRows shortcuts={group.typedText.examples} typed />
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -318,7 +465,12 @@ export function KeyboardShortcutsModal({
               )
             })}
 
-            <Section title={emergencyGroup.title} tone="warning" defaultOpen={false}>
+            <Section
+              title={emergencyGroup.title}
+              tone="warning"
+              open={isSectionOpen(emergencyGroup.title)}
+              onOpenChange={(value) => setSectionOpen(emergencyGroup.title, value)}
+            >
               <ShortcutRows shortcuts={emergencyGroup.shortcuts} />
             </Section>
           </div>

@@ -636,7 +636,7 @@ Introducing `Score.pageBreaks` SHALL be an additive change under the `.notangka`
 
 ### Requirement: Format version constant and MINOR-bump semantics
 
-The application SHALL define a single current format version constant, and it SHALL be the only place the current `.notangka` format version is stated. Its value SHALL be `"3.4"`.
+The application SHALL define a single current format version constant, and it SHALL be the only place the current `.notangka` format version is stated. Its value SHALL be `"3.6"`.
 
 The `"MAJOR.MINOR"` convention (spec §3.18) SHALL have these enforceable consequences:
 
@@ -663,6 +663,11 @@ The `"MAJOR.MINOR"` convention (spec §3.18) SHALL have these enforceable conseq
 
 - **WHEN** `Part.hideWhenEmpty` and `displaySettings.showAllPartsOnFirstSystem` are introduced
 - **THEN** the version moves from `"3.0"` to `"3.1"` and no migration step is registered
+
+#### Scenario: Change-label style fields are a MINOR bump
+
+- **WHEN** the optional `italic` / `bold` fields on key changes and time signature changes are introduced
+- **THEN** the version moves from `"3.5"` to `"3.6"` and no migration step is registered
 
 ### Requirement: Measure properties are a score-wide single source
 
@@ -819,3 +824,25 @@ score.
 
 - **WHEN** a part has `visible: false` and `hideWhenEmpty: true`
 - **THEN** the part is omitted everywhere because it is not visible, and its `hideWhenEmpty` value is preserved unchanged for when it is made visible again
+
+### Requirement: Key and meter changes carry an optional label style
+
+A key change and a time signature change SHALL each accept two optional boolean fields, `italic` and `bold`, describing how that change's label is drawn. The fields SHALL be optional and SHALL stay absent when a file does not have them: loading and saving an older score SHALL NOT add them. Readers SHALL resolve an absent value through one shared rule with these defaults:
+
+- key change: `italic` true, `bold` false
+- time signature change: `italic` true, `bold` true
+
+#### Scenario: Absent fields stay absent
+
+- **WHEN** a score whose key change has no `italic` or `bold` is loaded and saved again
+- **THEN** the saved key change still has neither field
+
+#### Scenario: Defaults differ per kind
+
+- **WHEN** a time signature change has no `bold` value
+- **THEN** it resolves to bold, while a key change with no `bold` value resolves to not bold
+
+#### Scenario: Stored values win
+
+- **WHEN** a time signature change carries `bold: false`
+- **THEN** it resolves to not bold

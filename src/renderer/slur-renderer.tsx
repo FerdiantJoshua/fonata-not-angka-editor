@@ -21,7 +21,7 @@ const ARC_HEIGHT_MIN = 6    // px minimum arc height
 const ARC_HEIGHT_MAX = 20   // px maximum arc height
 const ARC_HEIGHT_SCALE = 0.08  // scales linearly with horizontal span
 const SLUR_ANCHOR_GAP = 2   // px clearance above the topmost overline (or numeral cap if no overlines) — mirrored below for "below" slurs
-const SLUR_RISE = 6         // px the arc rises (or descends, for "below") at the row edge for split slurs
+const SPLIT_SEGMENT_MIN_WIDTH = 24  // px — min width of a row-crossing piece; the open end moves past the row edge to reach it
 
 // Leans INWARD (opposite of hairpin's outward lean in annotation-renderer.tsx). Don't merge
 // the two helpers — would break both.
@@ -55,13 +55,16 @@ function buildArcPath(x1: number, x2: number, baselineY: number, spanWidth: numb
   return `M ${x1} ${baselineY} Q ${midX} ${apexY} ${x2} ${baselineY}`
 }
 
-// Asymmetric dome arc: apex goes beyond whichever endpoint is more extreme in `direction`.
-function buildAsymmetricArcPath(x1: number, y1: number, x2: number, y2: number, direction: "above" | "below"): string {
-  const span = Math.abs(x2 - x1)
-  const apex = arcHeight(span)
-  const midX = (x1 + x2) / 2
-  const apexY = direction === "above" ? Math.min(y1, y2) - apex : Math.max(y1, y2) + apex
-  return `M ${x1} ${y1} Q ${midX} ${apexY} ${x2} ${y2}`
+// Half a dome: de Casteljau at t = 0.5 of an in-row arc twice this wide.
+// Note end: same start tangent as in-row. Open end: flat, at the apex. No hook.
+function buildHalfDomePath(noteX: number, openX: number, baselineY: number, direction: "above" | "below", openEndIsRight: boolean): string {
+  const apex = arcHeight(2 * Math.abs(openX - noteX))
+  const controlY = direction === "above" ? baselineY - apex : baselineY + apex
+  const openY = (baselineY + controlY) / 2
+  const midX = (noteX + openX) / 2
+  return openEndIsRight
+    ? `M ${noteX} ${baselineY} Q ${midX} ${openY} ${openX} ${openY}`
+    : `M ${openX} ${openY} Q ${midX} ${openY} ${noteX} ${baselineY}`
 }
 
 function resolveNote(
@@ -176,6 +179,19 @@ export function renderSlurs(
   return elements
 }
 
+// Top above-anchor (or lowest below-anchor) over `notes`, so a tall note can't poke through. null if no notes.
+function sampledBaselineY(notes: NoteLayout[], score: Score, partId: string, direction: "above" | "below", fontSize: number): number | null {
+  if (notes.length === 0) return null
+  return direction === "above"
+    ? Math.min(...notes.map((nl) => noteAboveAnchorY(nl)))
+    : Math.max(...notes.map((nl) => noteBelowAnchorY(nl, findNote(score, partId, nl.measureIndex, nl.noteId), fontSize)))
+}
+
+function rowRightEdgeOf(row: RowLayout): number {
+  const lastMeasure = row.measures[row.measures.length - 1]
+  return lastMeasure ? lastMeasure.x + lastMeasure.width : row.contentX
+}
+
 // Each segment lands in its own row's page bucket — a page break is a row break, so no new geometry needed.
 function renderSplitSlur(
   slur: Slur,
@@ -190,46 +206,45 @@ function renderSplitSlur(
 ): void {
   const { partId, direction } = slur
   const fontSize = score.displaySettings.fontSize
-  const rise = direction === "above" ? -SLUR_RISE : SLUR_RISE
 
-  // Start-row: arc rises/descends from the note to the row's right edge.
-  const startAnchorY = direction === "above" ? noteAboveAnchorY(startNl) : noteBelowAnchorY(startNl, findNote(score, partId, startNl.measureIndex, startNl.noteId), fontSize)
-  const lastStartMeasure = startRow.measures[startRow.measures.length - 1]
-  const rowRightEdge = lastStartMeasure ? lastStartMeasure.x + lastStartMeasure.width : startNl.x
-  const { startX: leanedStartX } = leanEndpoints(startNl.x, rowRightEdge, fontSize)
+  // Start piece: half dome from the note, open and flat at the row's right edge.
+  const startRowRightEdge = rowRightEdgeOf(startRow)
+  const startBaselineY = sampledBaselineY(notesInRowSpan(startRow, partId, startNl.x, startRowRightEdge), score, partId, direction, fontSize)
+    ?? sampledBaselineY([startNl], score, partId, direction, fontSize)!
+  const { startX: leanedStartX } = leanEndpoints(startNl.x, startRowRightEdge, fontSize)
+  const startOpenX = Math.max(startRowRightEdge, leanedStartX + SPLIT_SEGMENT_MIN_WIDTH)
   elementsByPage[startRow.pageIndex].push(...renderArcWithHitCorridor(
     `slur-${slur.id}-start`,
-    buildAsymmetricArcPath(leanedStartX, startAnchorY, rowRightEdge, startAnchorY + rise, direction),
+    buildHalfDomePath(leanedStartX, startOpenX, startBaselineY, direction, true),
     slur.id,
     selected,
   ))
 
-  // End-row: dome arc from the row's left edge to the end note.
-  const endAnchorY = direction === "above" ? noteAboveAnchorY(endNl) : noteBelowAnchorY(endNl, findNote(score, partId, endNl.measureIndex, endNl.noteId), fontSize)
-  const rowLeftEdge = endRow.contentX
-  const { endX: leanedEndX } = leanEndpoints(rowLeftEdge, endNl.x, fontSize)
+  // End piece: the mirror, open at the row's left edge, landing on the end note.
+  const endRowLeftEdge = endRow.contentX
+  const endBaselineY = sampledBaselineY(notesInRowSpan(endRow, partId, endRowLeftEdge, endNl.x), score, partId, direction, fontSize)
+    ?? sampledBaselineY([endNl], score, partId, direction, fontSize)!
+  const { endX: leanedEndX } = leanEndpoints(endRowLeftEdge, endNl.x, fontSize)
+  const endOpenX = Math.min(endRowLeftEdge, leanedEndX - SPLIT_SEGMENT_MIN_WIDTH)
   elementsByPage[endRow.pageIndex].push(...renderArcWithHitCorridor(
     `slur-${slur.id}-end`,
-    buildAsymmetricArcPath(rowLeftEdge, endAnchorY + rise, leanedEndX, endAnchorY, direction),
+    buildHalfDomePath(leanedEndX, endOpenX, endBaselineY, direction, false),
     slur.id,
     selected,
   ))
 
-  // Interior rows (3+ row spans): shallow dome arc 30% toward partBaseline; below-content mirror for "below".
+  // Interior rows (3+ row spans): the full dome, with its baseline sampled over the whole row.
   const rows = flattenRows(plan)
   for (let ri = startRow.rowIndex + 1; ri < endRow.rowIndex; ri++) {
     const interiorRow = rows.find((r) => r.rowIndex === ri)
     if (!interiorRow) continue
-    const partTop = interiorRow.partTops[partId] ?? interiorRow.y
-    const partBaseline = interiorRow.partBaselines[partId]
-    const interiorAnchorY = direction === "above"
-      ? (partBaseline !== undefined ? partTop + (partBaseline - partTop) * 0.3 : partTop + 8)
-      : (partBaseline !== undefined ? partBaseline + (partBaseline - partTop) * 0.3 + NOTE_BOTTOM_CLEARANCE : partTop + 8)
-    const lastMeasure = interiorRow.measures[interiorRow.measures.length - 1]
-    const rightEdge = lastMeasure ? lastMeasure.x + lastMeasure.width : interiorRow.contentX
+    const rightEdge = rowRightEdgeOf(interiorRow)
+    const interiorBaselineY = sampledBaselineY(notesInRowSpan(interiorRow, partId, interiorRow.contentX, rightEdge), score, partId, direction, fontSize)
+    // Part hidden in this row: no notes to sample, so use the part's row top.
+    const anchorY = interiorBaselineY ?? interiorRow.partTops[partId] ?? interiorRow.y
     elementsByPage[interiorRow.pageIndex].push(...renderArcWithHitCorridor(
       `slur-${slur.id}-row${ri}`,
-      buildArcPath(interiorRow.contentX, rightEdge, interiorAnchorY, Math.abs(rightEdge - interiorRow.contentX), direction),
+      buildArcPath(interiorRow.contentX, rightEdge, anchorY, Math.abs(rightEdge - interiorRow.contentX), direction),
       slur.id,
       selected,
     ))

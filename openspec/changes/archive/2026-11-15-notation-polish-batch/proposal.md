@@ -50,7 +50,7 @@ None.
 
 ## Spec impact
 
-- Updates `fonata-spec-v33.md` §2.3, §3.1, §3.9, §3.11, §4.3, §4.5 (Passes 1, 6, 8, 11), §5.3.
+- Updates `fonata-spec-v34.md` §2.3, §3.1, §3.9, §3.11, §4.3, §4.5 (Passes 1, 6, 8, 11), §5.3.
 - Spec drift found: the `score-data-model` capability spec states format version `"3.4"`, but the code is at `"3.5"` (syllable gap). This change moves the spec text straight to `"3.6"`.
 - No open questions introduced.
 
@@ -59,5 +59,5 @@ None.
 - **Renderer:** `annotation-renderer.tsx` (+ a new pure cue parser), `header-renderer.tsx`, `slur-renderer.tsx`, `hit-testing.ts`, header height in `layout.ts`.
 - **Model / IO:** `types.ts`, `constants.ts` (version), `mutations/annotations.ts`, `io/score-schema.ts`.
 - **UI:** `key-change-dialog.tsx`, `time-signature-dialog.tsx`, `properties-panel.tsx`, `keyboard-shortcuts-modal.tsx`, `src/App.tsx`.
-- **Docs:** `fonata-spec-v33.md`, `CLAUDE.md`, `decision-history.md`.
+- **Docs:** `fonata-spec-v34.md`, `CLAUDE.md`, `decision-history.md`.
 - No new dependencies.

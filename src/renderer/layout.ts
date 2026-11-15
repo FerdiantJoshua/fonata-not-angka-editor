@@ -1,5 +1,6 @@
 import type { Score, Note, Part, MeasureProperty, Annotation, LyricLine, PartShownLookup } from "@/src/model"
 import { computeNoteTicks, expectedMeasureLength, hasPickup, measureCount } from "@/src/model/accessors"
+import { parseCue, cueHasDotsBelow } from "./cue-syntax"
 import {
   DEFAULT_DIVISION,
   BASE_NOTE_WIDTH,
@@ -125,6 +126,7 @@ interface AnnotationBandMetrics {
   stackStepH: number                  // height reserved per additional stacked annotation
   partPointDepths: Record<string, number>  // partId → point-lane-only depth (span lane sits above it)
   sysPointMaxDepth: number                  // system-band point-lane-only depth
+  partCueExtra: Record<string, number>      // partId → CUE_LOW_DOT_EXTENT if a cue in this row has low dots
 }
 
 interface PartHeightBudgets {
@@ -249,7 +251,10 @@ const HEADER_TITLE_FONT_SCALE = 2.2      // title block height as a fontSize mul
 const HEADER_TITLE_GAP = 12              // px — initial top pad + gap after title
 const HEADER_SUBTITLE_FONT_SCALE = 1.4
 const HEADER_SUBTITLE_GAP = 6
-const HEADER_ATTRIBUTION_FONT_SCALE = 0.9  // composer/lyricist/arranger line
+export const HEADER_ATTRIBUTION_FONT_SCALE = 0.9  // composer/lyricist/arranger line (shared with header-renderer)
+// px between credit lines, added to the font height. Same gap the arranger always had (shared with header-renderer).
+export const HEADER_CREDIT_LINE_GAP = 6
+const ARRANGER_PREFIX = "Arr. "
 const HEADER_KEYLINE_FONT_SCALE = 1.2      // key/time/tempo line
 const HEADER_KEYLINE_GAP = 8
 // Tempo line (line 2 of the key block) — header-renderer.tsx positions it from these same two values.
@@ -257,11 +262,36 @@ export const HEADER_TEMPO_LINE_FONT_SCALE = 0.9
 export const HEADER_TEMPO_LINE_GAP = 4
 const HEADER_BOTTOM_GAP = 10             // px — gap before the first row
 
+export function creditLineStep(fontSize: number): number {
+  return fontSize * HEADER_ATTRIBUTION_FONT_SCALE + HEADER_CREDIT_LINE_GAP
+}
+
+// A credit field is typed with a newline between lines. Trailing empty lines are dropped, inner ones kept.
+function creditLines(credit: string | null): string[] {
+  if (!credit) return []
+  const lines = credit.split("\n")
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop()
+  return lines
+}
+
+// Credit columns of the title block. Height estimate and renderer both read this, so they can't drift.
+// `right` = composer lines, then arranger lines (from index arrangerStart).
+export function creditColumns(score: Score): { left: string[]; right: string[]; arrangerStart: number } {
+  const left = creditLines(score.lyricist)
+  const composer = creditLines(score.composer)
+  if (composer.length > 0 && score.composerLabel) composer[0] = `${score.composerLabel}: ${composer[0]}`
+  const arranger = creditLines(score.arranger)
+  if (arranger.length > 0) arranger[0] = `${ARRANGER_PREFIX}${arranger[0]}`
+  return { left, right: [...composer, ...arranger], arrangerStart: composer.length }
+}
+
 function estimateHeaderHeight(score: Score): number {
   const fontSize = score.displaySettings.fontSize
   let h = fontSize * HEADER_TITLE_FONT_SCALE + HEADER_TITLE_GAP
   if (score.subtitle) h += fontSize * HEADER_SUBTITLE_FONT_SCALE + HEADER_SUBTITLE_GAP
-  if (score.lyricist || score.composer || score.arranger) h += fontSize * HEADER_ATTRIBUTION_FONT_SCALE
+  const { left, right } = creditColumns(score)
+  const creditLineCount = Math.max(left.length, right.length)
+  if (creditLineCount > 0) h += fontSize * HEADER_ATTRIBUTION_FONT_SCALE + (creditLineCount - 1) * creditLineStep(fontSize)
   h += fontSize * HEADER_KEYLINE_FONT_SCALE + HEADER_KEYLINE_GAP
   h += fontSize * HEADER_TEMPO_LINE_FONT_SCALE + HEADER_TEMPO_LINE_GAP
   h += HEADER_BOTTOM_GAP
@@ -290,6 +320,7 @@ const ARTICULATION_ABOVE_GAP = 2   // px — layout gap above overlines before f
 const ARTICULATION_STEP_H = 8      // px — layout height reserved per articulation symbol
 export const ANNOTATION_FONT_SCALE = 0.85   // annotation text size relative to score fontSize (shared with renderer)
 export const ANNOTATION_STACK_STEP_EXTRA = 2  // px added to annotation font size per stacked slot (shared with annotation-renderer)
+export const CUE_LOW_DOT_EXTENT = 4         // px a cue's low dots add to its band (shared with annotation-renderer)
 export const ANNOTATION_BAND_BOTTOM_GAP = 6 // px gap below annotation text before the next content (shared with layout.test.ts)
 export function barNumberBoxHeight(fontSize: number): number {
   return fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA   // px — the bar-number box's height; shares height with the top bands
@@ -675,6 +706,16 @@ function computeAnnotationBandMetrics(
 
   const { partSpanDepths, sysSpanMaxDepth } = computeSpanDepths(annotations, noteOrderMap, rowMinMeasure, rowMaxMeasure)
 
+  // Low dots hang below the baseline: grow the band. Same parseCue as the renderer.
+  const partCueExtra: Record<string, number> = {}
+  let sysCueExtra = 0
+  for (const a of annotations) {
+    if (a.type !== "modulationCue" || !groupMeasureIdxs.has(a.measureIndex)) continue
+    if (!cueHasDotsBelow(parseCue(a.value))) continue
+    if (a.partId === null) sysCueExtra = CUE_LOW_DOT_EXTENT
+    else partCueExtra[a.partId] = CUE_LOW_DOT_EXTENT
+  }
+
   // Combined (point + span) depth per part/system — the layout-facing height reservation.
   const partDepths: Record<string, number> = { ...partPointDepths }
   for (const [pid, depth] of Object.entries(partSpanDepths)) {
@@ -684,7 +725,7 @@ function computeAnnotationBandMetrics(
 
   const sysAnnotationBandH = sysMaxDepth === 0
     ? 0
-    : bandH + (sysMaxDepth - 1) * stackStepH
+    : bandH + (sysMaxDepth - 1) * stackStepH + sysCueExtra
 
   return {
     partDepths,
@@ -695,6 +736,7 @@ function computeAnnotationBandMetrics(
     stackStepH,
     partPointDepths,
     sysPointMaxDepth,
+    partCueExtra,
   }
 }
 
@@ -744,9 +786,10 @@ function resolvePartAnnotationBandH(
   partId: string,
   bandH: number,
   stackStepH: number,
+  partCueExtra: Record<string, number>,
 ): number {
   const depth = partDepths[partId] ?? 0
-  return depth === 0 ? 0 : bandH + (depth - 1) * stackStepH
+  return depth === 0 ? 0 : bandH + (depth - 1) * stackStepH + (partCueExtra[partId] ?? 0)
 }
 
 // ── Per-row part sets (hideWhenEmpty) ───────────────────────────────────────
@@ -843,7 +886,7 @@ function computePartHeightBudgets(
   voltaBandH: number,
   displaySettings: Score["displaySettings"],
 ): PartHeightBudgets {
-  const { partDepths, sysAnnotationBandH, bandH, stackStepH } = annMetrics
+  const { partDepths, sysAnnotationBandH, bandH, stackStepH, partCueExtra } = annMetrics
   const fontSize = displaySettings.fontSize
 
   const maxAbove: Record<string, number> = {}
@@ -869,7 +912,7 @@ function computePartHeightBudgets(
     // not their sum. Bands sit at the bottom of it, the box at the top.
     if (part.id === partOrder[0]) {
       firstPartNaturalAbove = aboveH
-      const firstPartBandH = resolvePartAnnotationBandH(partDepths, part.id, bandH, stackStepH)
+      const firstPartBandH = resolvePartAnnotationBandH(partDepths, part.id, bandH, stackStepH, partCueExtra)
       // No first-part annotation band + a system band present: add one more
       // ANNOTATION_BAND_BOTTOM_GAP, else the system band sits too close to the notes below.
       const noFirstPartBandExtraGap = firstPartBandH === 0 && sysAnnotationBandH > 0 ? ANNOTATION_BAND_BOTTOM_GAP : 0
@@ -904,7 +947,7 @@ function computeRowPositions(
   rowY: number,
 ): RowPositions {
   const { maxAbove, maxBelow, firstPartNaturalAbove, aboveReserveH, bandStackH } = heights
-  const { partDepths, sysMaxDepth, sysAnnotationBandH, bandH, ascent, stackStepH } = annMetrics
+  const { partDepths, sysMaxDepth, bandH, ascent, stackStepH, partCueExtra } = annMetrics
   const fontSize = displaySettings.fontSize
   const firstPartId = partOrder[0]
 
@@ -929,7 +972,7 @@ function computeRowPositions(
 
   // Position each part: partTop → [box row] → [sys band] → [part band] → baseline → content → lyric band
   for (const part of visibleParts) {
-    const aboveBand = resolvePartAnnotationBandH(partDepths, part.id, bandH, stackStepH)
+    const aboveBand = resolvePartAnnotationBandH(partDepths, part.id, bandH, stackStepH, partCueExtra)
     const isFirst = part.id === firstPartId
     // Extra padding folded into the first part's maxAbove for the bar-number box.
     const boxPad = isFirst ? maxAbove[part.id] - firstPartNaturalAbove : 0

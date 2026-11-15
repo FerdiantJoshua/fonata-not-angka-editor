@@ -99,3 +99,18 @@ describe("round-trip: serialize -> parse deep equality", () => {
     expectSuccessfulRoundTrip(score)
   })
 })
+
+describe("round trip — change label style (3.6)", () => {
+  it("styled key and meter changes survive save → open at the current version", () => {
+    const score = makeTestScore([], {})
+    const base = DEMO_SCORE
+    const styled: Score = {
+      ...base,
+      measureProperties: base.measureProperties.map((mp, i) =>
+        i === 1 ? { ...mp, keyChange: { key: "E", tonicMode: "do", italic: false, bold: true }, timeSignatureChange: { numerator: 3, denominator: 4, italic: false, bold: false } } : mp,
+      ),
+    }
+    void score
+    expectSuccessfulRoundTrip(styled)
+  })
+})

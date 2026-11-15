@@ -53,9 +53,24 @@ export type TimeSignature = Score["timeSignature"]
 export function effectiveTimeSignatures(score: Score): TimeSignature[] {
   let timeSignature = score.timeSignature
   return score.measureProperties.map((mp) => {
-    if (mp.timeSignatureChange) timeSignature = mp.timeSignatureChange
+    // Built explicitly: the change's label style must never leak into the effective meter.
+    if (mp.timeSignatureChange) {
+      timeSignature = { numerator: mp.timeSignatureChange.numerator, denominator: mp.timeSignatureChange.denominator }
+    }
     return timeSignature
   })
+}
+
+// Label style defaults (v3.6): key = italic; meter = italic + bold.
+const KEY_CHANGE_DEFAULT_STYLE = { italic: true, bold: false }
+const METER_CHANGE_DEFAULT_STYLE = { italic: true, bold: true }
+
+export function resolveChangeLabelStyle<T extends { italic?: boolean; bold?: boolean }>(
+  kind: "key" | "meter",
+  change: T | null | undefined,
+): { italic: boolean; bold: boolean } {
+  const defaults = kind === "key" ? KEY_CHANGE_DEFAULT_STYLE : METER_CHANGE_DEFAULT_STYLE
+  return { italic: change?.italic ?? defaults.italic, bold: change?.bold ?? defaults.bold }
 }
 
 // score.measureProperties.length is the authoritative measure count for the score.

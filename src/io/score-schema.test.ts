@@ -94,3 +94,32 @@ describe("scoreSchema — partialLength (v3.4)", () => {
     expect(scoreSchema.safeParse(score).success).toBe(false)
   })
 })
+
+describe("scoreSchema — change label style (3.6)", () => {
+  it("accepts changes with no style fields and keeps them absent", () => {
+    const score = validScore()
+    score.measureProperties[1] = {
+      ...score.measureProperties[1],
+      keyChange: { key: "E", tonicMode: "do" },
+      timeSignatureChange: { numerator: 3, denominator: 4 },
+    }
+    const result = scoreSchema.safeParse(score)
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.measureProperties[1].keyChange).toEqual({ key: "E", tonicMode: "do" })
+      expect(result.data.measureProperties[1].timeSignatureChange).toEqual({ numerator: 3, denominator: 4 })
+    }
+  })
+
+  it("accepts boolean styles", () => {
+    const score = validScore()
+    score.measureProperties[1] = { ...score.measureProperties[1], keyChange: { key: "E", tonicMode: "do", italic: false, bold: true } }
+    expect(scoreSchema.safeParse(score).success).toBe(true)
+  })
+
+  it("rejects a non-boolean bold", () => {
+    const score = validScore()
+    score.measureProperties[1] = { ...score.measureProperties[1], timeSignatureChange: { numerator: 3, denominator: 4, bold: "yes" as never } }
+    expect(scoreSchema.safeParse(score).success).toBe(false)
+  })
+})

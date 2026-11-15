@@ -4,6 +4,7 @@ import { resolve } from "node:path"
 import { parseNotangka, serializeNotangka } from "./notangka-file"
 import { hasPickup, displayBarNumber } from "@/src/model/accessors"
 import { computeLayout } from "@/src/renderer/layout"
+import { CURRENT_VERSION } from "@/src/model"
 
 const SAMPLE_DIR = resolve(__dirname, "../../sample")
 
@@ -100,7 +101,7 @@ describe("pickup-sample.json (anacrusis)", () => {
     if (first.kind !== "success") throw new Error("sample failed to load")
     const second = parseNotangka(serializeNotangka(first.score, {}))
     expect(second.kind).toBe("success")
-    if (second.kind === "success") expect(second.score).toEqual(first.score)
+    if (second.kind === "success") expect(second.score).toEqual({ ...first.score, version: CURRENT_VERSION })
     expect(computeLayout(first.score, 1000).invalidMeasures.size).toBe(0)
   })
 })

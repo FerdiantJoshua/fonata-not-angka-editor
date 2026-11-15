@@ -50,7 +50,7 @@ No **BREAKING** changes. `Note.voice` is untouched and stays reserved for indepe
 
 ## Spec impact
 
-- Updates `fonata-spec-v33.md` §2.6, §3.4, §3.8, §3.9, §3.18, §4.3, §4.4, §4.5, §5.3.
+- Updates `fonata-spec-v34.md` §2.6, §3.4, §3.8, §3.9, §3.18, §4.3, §4.4, §4.5, §5.3.
 - §4.3's terminology note gains: "divisi is not `Note.voice`".
 - Resolves the implicit open question "how does a part split briefly without new parts". Introduces none.
 - **Order:** `notation-polish-batch` must be implemented and archived first. This change builds on format `3.6`.
@@ -61,5 +61,5 @@ No **BREAKING** changes. `Note.voice` is untouched and stays reserved for indepe
 - **Renderer:** `layout.ts` (`NoteLayout`, band budgets), `note-renderer.tsx`, `cursor-renderer.tsx`, `slur-renderer.tsx`, `hit-testing.ts`.
 - **State / input:** `useEditorStore.ts` (`cursorVoiceLine`), `useKeyboardHandler.ts`, `src/App.tsx`.
 - **UI:** `toolbar.tsx`, `properties-panel.tsx`, `keyboard-shortcuts-modal.tsx`.
-- **Fixtures / docs:** `demo-score.ts` + `sample/demo-score-sample.json`, `fonata-spec-v33.md`, `CLAUDE.md`, `decision-history.md`.
+- **Fixtures / docs:** `demo-score.ts` + `sample/demo-score-sample.json`, `fonata-spec-v34.md`, `CLAUDE.md`, `decision-history.md`.
 - No new dependencies.

@@ -913,9 +913,9 @@ export default function NotAngkaEditor() {
       ? score.measureProperties[keyChangeMeasureIndex]?.keyChange ?? null
       : null
 
-  const handleKeyChangeConfirm = (keyName: string, tonicMode: TonicMode) => {
+  const handleKeyChangeConfirm = (keyName: string, tonicMode: TonicMode, style: { italic: boolean; bold: boolean }) => {
     if (keyChangeMeasureIndex === null) return
-    setScore(setMeasureKeyChange(score, keyChangeMeasureIndex, { key: keyName, tonicMode }).score)
+    setScore(setMeasureKeyChange(score, keyChangeMeasureIndex, { key: keyName, tonicMode, ...style }).score)
     setUiState({ keyChangeDialogOpen: false, keyChangeMeasureIndex: null })
   }
 
@@ -936,7 +936,7 @@ export default function NotAngkaEditor() {
       ? effectiveTimeSignatures(score)[timeSignatureMeasureIndex] ?? score.timeSignature
       : score.timeSignature
 
-  const handleTimeSignatureConfirm = (ts: { numerator: number; denominator: number }) => {
+  const handleTimeSignatureConfirm = (ts: { numerator: number; denominator: number; italic: boolean; bold: boolean }) => {
     if (timeSignatureMeasureIndex === null) return
     setScore(setMeasureTimeSignatureChange(score, timeSignatureMeasureIndex, ts).score)
     setUiState({ timeSignatureDialogOpen: false, timeSignatureMeasureIndex: null })

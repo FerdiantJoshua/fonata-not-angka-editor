@@ -19,6 +19,8 @@ const keySignatureSchema = z.object({
 const keyChangeSchema = z.object({
   key: z.string(),
   tonicMode: tonicModeSchema,
+  italic: z.boolean().optional(),
+  bold: z.boolean().optional(),
 })
 
 const noteSchema = z.object({
@@ -45,7 +47,12 @@ const measureSchema = z.object({
 
 const measurePropertySchema = z.object({
   barlineEnd: barlineTypeSchema,
-  timeSignatureChange: z.object({ numerator: z.number(), denominator: z.number() }).nullable(),
+  timeSignatureChange: z.object({
+    numerator: z.number(),
+    denominator: z.number(),
+    italic: z.boolean().optional(),
+    bold: z.boolean().optional(),
+  }).nullable(),
   keyChange: keyChangeSchema.nullable(),
   collapsed: z.boolean(),
   collapseGroupSize: z.number().nullable(),

@@ -71,6 +71,9 @@ export interface Part {
 export interface KeyChange {
   key: string        // new key at this measure, e.g. "E"
   tonicMode: TonicMode
+  // Label style. Absent = the kind's default, see resolveChangeLabelStyle. v3.6.
+  italic?: boolean
+  bold?: boolean
 }
 
 // A bar's note content for one part. Position in Part.measures IS the measure index —
@@ -83,7 +86,8 @@ export interface Measure {
 // Position in Score.measureProperties IS the measure index.
 export interface MeasureProperty {
   barlineEnd: BarlineType
-  timeSignatureChange: { numerator: number; denominator: number } | null
+  // italic / bold: label style only, absent = default. Never part of the effective meter.
+  timeSignatureChange: { numerator: number; denominator: number; italic?: boolean; bold?: boolean } | null
   keyChange: KeyChange | null
   collapsed: boolean
   collapseGroupSize: number | null

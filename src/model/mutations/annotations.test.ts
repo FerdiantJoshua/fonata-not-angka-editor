@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { makeTestPart as makePart, makeTestScore as makeScore } from "../test-helpers"
-import { setMeasureTimeSignatureChange, createHairpin, updateAnnotation } from "./annotations"
+import { setMeasureKeyChange, setMeasureTimeSignatureChange, createHairpin, updateAnnotation } from "./annotations"
 import { computeLayout } from "@/src/renderer/layout"
 
 describe("createHairpin", () => {
@@ -93,5 +93,21 @@ describe("setMeasureTimeSignatureChange", () => {
     expect(plan.invalidMeasures.has("s:1")).toBe(true)
     // Still editable: the measure and its notes are untouched, not removed or locked.
     expect(result.score.parts[0].measures[1].notes.length).toBeGreaterThan(0)
+  })
+})
+
+describe("change label style", () => {
+  it("stores the style fields it is given on a key change", () => {
+    const score = makeScore([makePart("s", "S", 3)])
+    const result = setMeasureKeyChange(score, 1, { key: "E", tonicMode: "do", italic: false, bold: true })
+    expect(result.score.measureProperties[1].keyChange).toEqual({ key: "E", tonicMode: "do", italic: false, bold: true })
+  })
+
+  it("restyling an existing 3/4 change leaves every bar's notes untouched", () => {
+    let score = makeScore([makePart("s", "S", 3)])
+    score = setMeasureTimeSignatureChange(score, 1, { numerator: 3, denominator: 4 }).score
+    const result = setMeasureTimeSignatureChange(score, 1, { numerator: 3, denominator: 4, italic: false, bold: false })
+    expect(result.score.measureProperties[1].timeSignatureChange).toEqual({ numerator: 3, denominator: 4, italic: false, bold: false })
+    expect(result.score.parts).toBe(score.parts)
   })
 })

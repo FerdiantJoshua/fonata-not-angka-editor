@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest"
 import { makeTestPart as makePart, makeTestScore as makeScore } from "../test-helpers"
-import { annotationsAtSlot, effectiveTimeSignatures, effectiveTonicMode } from "./access"
+import { annotationsAtSlot, effectiveTimeSignatures, effectiveTonicMode, resolveChangeLabelStyle } from "./access"
 import { DEMO_SCORE } from "../demo-score"
-import type { Annotation } from "../types"
+import type { Annotation, KeyChange } from "../types"
 
 function makeAnnotation(id: string, overrides: Partial<Annotation> = {}): Annotation {
   return {
@@ -86,5 +86,32 @@ describe("effectiveTonicMode", () => {
     score.measureProperties[3] = { ...score.measureProperties[3], keyChange: { key: "C", tonicMode: "do" } }
     expect(effectiveTonicMode(score, 2)).toBe("la")
     expect(effectiveTonicMode(score, 3)).toBe("do")
+  })
+})
+
+describe("resolveChangeLabelStyle", () => {
+  it("absent style falls back to each kind's default", () => {
+    const keyChange: KeyChange = { key: "E", tonicMode: "do" }
+    expect(resolveChangeLabelStyle("key", keyChange)).toEqual({ italic: true, bold: false })
+    expect(resolveChangeLabelStyle("meter", { italic: undefined })).toEqual({ italic: true, bold: true })
+    expect(resolveChangeLabelStyle("key", null)).toEqual({ italic: true, bold: false })
+    expect(resolveChangeLabelStyle("meter", undefined)).toEqual({ italic: true, bold: true })
+  })
+
+  it("stored values win, one field at a time", () => {
+    expect(resolveChangeLabelStyle("key", { italic: false })).toEqual({ italic: false, bold: false })
+    expect(resolveChangeLabelStyle("meter", { bold: false })).toEqual({ italic: true, bold: false })
+    expect(resolveChangeLabelStyle("meter", { italic: false, bold: false })).toEqual({ italic: false, bold: false })
+  })
+})
+
+describe("effectiveTimeSignatures — label style", () => {
+  it("two same-meter changes with different styles give equal effective meters with no style fields", () => {
+    const score = makeScore([makePart("s", "S", 3)])
+    score.measureProperties[0] = { ...score.measureProperties[0], timeSignatureChange: { numerator: 3, denominator: 4, bold: true, italic: false } }
+    score.measureProperties[1] = { ...score.measureProperties[1], timeSignatureChange: { numerator: 3, denominator: 4 } }
+    const [first, second] = effectiveTimeSignatures(score)
+    expect(first).toEqual(second)
+    expect(Object.keys(first).sort()).toEqual(["denominator", "numerator"])
   })
 })

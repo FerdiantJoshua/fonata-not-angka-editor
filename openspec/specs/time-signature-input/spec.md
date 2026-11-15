@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change post-m7-5-fixes-and-adjustments. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Time signature change mutation writes the measure field across all parts
 
 A pure mutation `setMeasureTimeSignatureChange(score, measureIndex, timeSignature | null)` SHALL write (or clear, when `null`) `Measure.timeSignatureChange` at the given measure index across EVERY part (measures are mirrored across parts), and SHALL never touch `score.annotations` or any note content. Existing notes in and after the re-metered measures are NOT reflowed or re-barred; measures whose tick sums no longer match their effective time signature are flagged by the existing measure-validation capability and remain fully editable. The mutation is one undo step.
@@ -41,3 +43,30 @@ A time signature dialog (structural twin of the key-change dialog) SHALL be open
 - **WHEN** the editor is in lyrics mode and the user presses `Ctrl+Shift+K`
 - **THEN** the dialog does not open (the keystroke is handled by lyrics input rules)
 
+### Requirement: Time signature dialog sets the label style
+
+The time signature dialog SHALL offer an Italic toggle and a Bold toggle for that change's label. When the dialog opens on a measure that already has a time signature change, the toggles SHALL show that change's style. For a new change they SHALL start at the default: italic on, bold on. Applying SHALL store both values on the time signature change, in the same undo step.
+
+#### Scenario: New change starts at the default style
+
+- **WHEN** the user opens the time signature dialog on a measure without a change
+- **THEN** Italic is on and Bold is on
+
+#### Scenario: Style is stored with the change
+
+- **WHEN** the user turns Bold off and applies 3/4
+- **THEN** the measure's time signature change is 3/4 with `italic: true` and `bold: false`
+
+#### Scenario: Older change shows the default
+
+- **WHEN** the dialog opens on a time signature change that has no style values
+- **THEN** Italic is on and Bold is on, matching how that label already renders
+
+### Requirement: Label style does not affect the meter
+
+The style values on a time signature change SHALL NOT change the bar's expected length, overline grouping, or any other meter behaviour. Two changes with the same numerator and denominator SHALL behave as the same meter whatever their style.
+
+#### Scenario: Restyling keeps the bars valid
+
+- **WHEN** the user changes only the Bold toggle on an existing 3/4 change and applies
+- **THEN** no bar's length check changes and no notes move

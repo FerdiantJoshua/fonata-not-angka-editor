@@ -38,12 +38,12 @@ export interface MeasureOverlineData {
 
 // ── Module constants ─────────────────────────────────────────────────────────
 
-const OCTAVE_DOT_RADIUS = 1.25
-const OCTAVE_DOT_SPACING = 2        // px gap between stacked octave dots (beyond diameter)
-const OCTAVE_DOT_GLYPH_GAP = 1.2   // px clearance between numeral cap/baseline and first dot
+export const OCTAVE_DOT_RADIUS = 1.25
+export const OCTAVE_DOT_SPACING = 2        // px gap between stacked octave dots (beyond diameter)
+export const OCTAVE_DOT_GLYPH_GAP = 1.2   // px clearance between numeral cap/baseline and first dot
 const DURATION_DOT_RADIUS = 1.2    // radius of augmentation dot (type:"dot" notes)
 const DURATION_DOT_Y_OFFSET = 2    // px above baseline for augmentation dot center
-const ACCIDENTAL_STROKE_WIDTH = 1
+export const ACCIDENTAL_STROKE_WIDTH = 1
 const NATURAL_FONT_SCALE = 0.65    // font size fraction for natural accidental glyph
 const NATURAL_X_GAP = 2            // px between numeral right edge and natural glyph
 const TIE_ARC_BULGE = 6            // px the tie arc dips below the note baseline
@@ -60,7 +60,7 @@ function groupByVoice(notes: Note[]): Map<number, Note[]> {
 }
 
 // Approximate half-width of a numeral glyph
-function numeralHalfW(fontSize: number): number { return fontSize * 0.35 }
+export function numeralHalfW(fontSize: number): number { return fontSize * 0.35 }
 
 // ── Element renderers ───────────────────────────────────────────────────────
 

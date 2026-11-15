@@ -122,7 +122,7 @@ interface Note {
 
 ### D9. MusicXML mapping (documentation only)
 
-Written into `fonata-spec-v33.md` §4.4:
+Written into `fonata-spec-v34.md` §4.4:
 
 - Export: host note, then each split pitch as a `<note>` with `<chord/>` and the host's duration, type, time-modification and voice. Ties, slurs, articulations and lyrics on the host only.
 - Import: a `<chord/>` note becomes a split pitch on the preceding note. Own files keep file order. Foreign chords are sorted high to low. More than 3 pitches: keep the top 3 and warn.
