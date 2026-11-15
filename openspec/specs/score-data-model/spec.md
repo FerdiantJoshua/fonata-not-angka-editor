@@ -636,7 +636,7 @@ Introducing `Score.pageBreaks` SHALL be an additive change under the `.notangka`
 
 ### Requirement: Format version constant and MINOR-bump semantics
 
-The application SHALL define a single current format version constant, and it SHALL be the only place the current `.notangka` format version is stated. Its value SHALL be `"3.6"`.
+The application SHALL define a single current format version constant, and it SHALL be the only place the current `.notangka` format version is stated. Its value SHALL be `"3.7"`.
 
 The `"MAJOR.MINOR"` convention (spec §3.18) SHALL have these enforceable consequences:
 
@@ -668,6 +668,11 @@ The `"MAJOR.MINOR"` convention (spec §3.18) SHALL have these enforceable conseq
 
 - **WHEN** the optional `italic` / `bold` fields on key changes and time signature changes are introduced
 - **THEN** the version moves from `"3.5"` to `"3.6"` and no migration step is registered
+
+#### Scenario: Split pitches are a MINOR bump
+
+- **WHEN** the optional `Note.divisi` field is introduced
+- **THEN** the version moves from `"3.6"` to `"3.7"` and no migration step is registered
 
 ### Requirement: Measure properties are a score-wide single source
 
@@ -846,3 +851,33 @@ A key change and a time signature change SHALL each accept two optional boolean 
 
 - **WHEN** a time signature change carries `bold: false`
 - **THEN** it resolves to not bold
+
+### Requirement: Note carries optional split pitches
+
+A `Note` SHALL accept an optional `divisi` field: an ordered list of one or two split pitches. Each split pitch has a `degree` (`1`–`7`), an `octave` and an `accidental` (or none). The first entry is voice line 2, the second is voice line 3. The field SHALL be absent, not an empty list, when a note has no split pitches. It SHALL be allowed only on a note of type `"note"`.
+
+A split pitch has no duration, tuplet, tie or id of its own. It is not a separate `Note` and does not count in the bar's length.
+
+#### Scenario: Unsplit notes have no field
+
+- **WHEN** a new note is created
+- **THEN** it has no `divisi` field
+
+#### Scenario: Removing the last split pitch removes the field
+
+- **WHEN** a note's only split pitch is removed
+- **THEN** the note has no `divisi` field, not an empty list
+
+#### Scenario: Bar length ignores split pitches
+
+- **WHEN** a quarter note carries two split pitches
+- **THEN** it counts as one quarter in the bar's length
+
+### Requirement: Split pitches are distinct from Note.voice
+
+`Note.divisi` and `Note.voice` SHALL be independent. Split pitches always share their note's rhythm. `Note.voice` stays reserved for sub-voices with their own rhythm, and adding a split pitch SHALL NOT change any note's `voice`.
+
+#### Scenario: Voice stays 1
+
+- **WHEN** a split pitch is added to a note with `voice: 1`
+- **THEN** the note still has `voice: 1` and no note with `voice: 2` is created
