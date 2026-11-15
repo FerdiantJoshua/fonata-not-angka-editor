@@ -23,7 +23,7 @@ export interface ScoreCanvasProps {
   zoom: number
   viewMode: ViewMode
   selectedNoteId: string | null
-  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activeLyricLine" | "lyricDraft" | "selectedAnnotationId" | "annotationBand" | "activePart" | "selectedSlurId" | "selectedVoltaId">
+  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activeLyricLine" | "lyricDraft" | "selectedAnnotationId" | "annotationBand" | "activePart" | "selectedSlurId" | "selectedVoltaId" | "cursorVoiceLine">
   onHit: (region: HitRegion, gesture: { kind: "click" | "dblclick" | "contextmenu"; shiftKey: boolean }) => void
   onAnnotationReanchor?: (annotationId: string, target: { partId: string | null; measureIndex: number; noteId: string | null }) => void
 }

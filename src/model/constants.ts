@@ -1,6 +1,6 @@
 import type { Duration, PageSize, ScoreDisplaySettings } from "./types"
 
-export const CURRENT_VERSION = "3.6"
+export const CURRENT_VERSION = "3.7"
 
 // Page dimensions at 96dpi.
 export const PAGE_PIXEL_SIZES: Record<PageSize, { width: number; height: number }> = {
@@ -84,6 +84,9 @@ export const MAX_TEMPO = 300
 // numeral); MAX_OCTAVE_SHIFT bounds the entry-state active octave shift (toolbar).
 export const MAX_OCTAVE = 4
 export const MAX_OCTAVE_SHIFT = 2
+
+// Divisi lines on one note: the note's own pitch + up to 2 split pitches (Note.divisi).
+export const MAX_DIVISI_LINES = 3
 
 // Toast reject messages
 export const COLLAPSE_REJECT_MESSAGE: Record<string, string> = {

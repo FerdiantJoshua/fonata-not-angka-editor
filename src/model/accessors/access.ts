@@ -1,4 +1,4 @@
-import type { Score, Part, Measure, Note, Annotation, TonicMode } from "../types"
+import type { Score, Part, Measure, Note, Annotation, TonicMode, Accidental } from "../types"
 import type { CursorPosition } from "../../store/useEditorStore"
 import { DEFAULT_DIVISION } from "../constants"
 
@@ -16,6 +16,21 @@ export function measureAtCursor(score: Score, pos: CursorPosition): Measure | un
 
 export function noteAtCursor(score: Score, pos: CursorPosition): Note | undefined {
   return measureAtCursor(score, pos)?.notes[pos.noteIndex]
+}
+
+// Number of voice lines a note shows: 1 (own pitch) + split pitches. Rests/dots are always 1.
+export function voiceLineCount(note: Note): number {
+  return 1 + (note.type === "note" ? (note.divisi?.length ?? 0) : 0)
+}
+
+// Pitch of voice line 1–3 (line 1 = the note's own pitch), or null if the line doesn't exist.
+export function voiceLinePitch(
+  note: Note,
+  line: number,
+): { degree: 1 | 2 | 3 | 4 | 5 | 6 | 7; octave: number; accidental: Accidental | null } | null {
+  if (note.type !== "note" || note.degree === null) return null
+  if (line === 1) return { degree: note.degree, octave: note.octave, accidental: note.accidental }
+  return note.divisi?.[line - 2] ?? null
 }
 
 // All annotations co-located at a slot, in stack order (index 0 = closest to the notes,

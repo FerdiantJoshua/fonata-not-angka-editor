@@ -46,6 +46,7 @@ src/model/                              data layer
     annotations.ts   annotation CRUD, findAnnotationAtSlot, setMeasureKeyChange, setMeasureTimeSignatureChange
     lyrics.ts        ensureFirstVerse, addVerse, removeVerse, setSyllable
     parts.ts         addPart, removePart, reorderParts
+    divisi.ts        setDivisiPitch, updateDivisiPitch, removeDivisiLine — split pitches (Note.divisi) on voice lines 2–3
     clipboard-ops.ts normalizeSelectionForClipboard, buildClipboardPayload, pasteAtCursor, cutSelection
     measure-ops.ts   insert/delete/duplicate measure, toggleLineBreak, collapse/expandMeasures
     tuplets.ts       toggleTupletOnSelection (apply/un-tuplet), locateTupletGroupRange
@@ -119,6 +120,7 @@ Other docs: `fonata-spec-v34.md` (source of truth), `decision-history.md` (why),
 
 - `Duration` has 6 values (`whole` → `thirtysecond`), but `whole`/`half` are **only valid when `Note.tuplet !== null`** — enforced by `assertNonTupletDurationValid()`.
 - `Note.type = "note" | "rest" | "dot"` — a dot is its own independent `Note`. There is no `Note.dotted` boolean.
+- `Note.divisi?: DivisiPitch[]` — split pitches stacked on one note (format v3.7). `[0]` = voice line 2, `[1]` = line 3 (`MAX_VOICE_LINES = 3`). 1–2 entries, never empty, only on `type: "note"`. Rhythm/tie/slurs/lyrics come from the host. Not `Note.voice`. Read via `voiceLineCount` / `voiceLinePitch`. Anything that turns a note into a rest/dot must strip it (`withoutDivisi`).
 - `Note.tuplet` = `{ position, ratio: { actual, normal } }` only — no `type` enum.
 - `Score.parts: Part[]`, not `voices`. "Voice" = `Note.voice` (1-based, polyphony within a part), not a `Part`.
 - `DEFAULT_DIVISION = 120` (2³×3×5). Tick duration = `4 × division / denominator(duration)`.

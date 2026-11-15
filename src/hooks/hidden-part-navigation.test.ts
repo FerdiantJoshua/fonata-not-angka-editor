@@ -97,7 +97,7 @@ function makeEditorState(patch: Partial<EditorState> = {}): EditorState {
     mode: "select", cursorPosition: null, selectionAnchor: null, selection: null,
     activeDuration: "quarter", activeOctaveShift: 0, activePart: null, activeLyricLine: 0,
     lyricDraft: "", selectedAnnotationId: null, annotationBand: "part", selectedSlurId: null,
-    selectedMeasureIndex: null, selectedVoltaId: null, ...patch,
+    selectedMeasureIndex: null, selectedVoltaId: null, cursorVoiceLine: 1, ...patch,
   }
 }
 

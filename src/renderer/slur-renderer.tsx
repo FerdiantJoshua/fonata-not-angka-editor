@@ -1,4 +1,5 @@
 import type { Score, Note, Slur } from "@/src/model"
+import { voiceLineCount, voiceLinePitch } from "@/src/model/accessors"
 import type { LayoutPlan, NoteLayout, RowLayout } from "./layout"
 import {
   OVERLINE_BOTTOM_GAP,
@@ -40,11 +41,13 @@ function noteAboveAnchorY(noteLayout: NoteLayout): number {
 }
 
 // Just below the note's lowest content, extended for below-octave dots if present.
+// A split note anchors below its bottom voice line, using that line's octave.
 function noteBelowAnchorY(noteLayout: NoteLayout, note: Note | undefined, fontSize: number): number {
-  const octave = note?.octave ?? 0
+  const bottomLine = note ? voiceLineCount(note) : 1
+  const octave = (note ? voiceLinePitch(note, bottomLine)?.octave : undefined) ?? note?.octave ?? 0
   let h = (fontSize - numeralCapH(fontSize)) + NOTE_BOTTOM_CLEARANCE
   if (octave < 0) h += OCTAVE_BELOW_EXTRA + (-octave - 1) * OCTAVE_DOT_STEP
-  return noteLayout.y + h + SLUR_ANCHOR_GAP
+  return noteLayout.bottomY + h + SLUR_ANCHOR_GAP
 }
 
 // Symmetric dome arc: both endpoints share baselineY. `direction` bulges the dome up or down.

@@ -123,3 +123,31 @@ describe("scoreSchema — change label style (3.6)", () => {
     expect(scoreSchema.safeParse(score).success).toBe(false)
   })
 })
+
+describe("scoreSchema — divisi (3.7)", () => {
+  function scoreWithNote(overrides: Record<string, unknown>) {
+    const score = validScore()
+    const [first, ...rest] = score.parts[0].measures[0].notes
+    score.parts[0].measures[0].notes = [{ ...first, ...overrides } as never, ...rest]
+    return score
+  }
+  const pitch = { degree: 3, octave: 0, accidental: null }
+
+  it("keeps divisi absent on a plain note", () => {
+    const result = scoreSchema.safeParse(scoreWithNote({ type: "note", degree: 1 }))
+    expect(result.success).toBe(true)
+    if (result.success) expect("divisi" in result.data.parts[0].measures[0].notes[0]).toBe(false)
+  })
+
+  it("accepts one and two split pitches on a note", () => {
+    expect(scoreSchema.safeParse(scoreWithNote({ type: "note", degree: 1, divisi: [pitch] })).success).toBe(true)
+    expect(scoreSchema.safeParse(scoreWithNote({ type: "note", degree: 1, divisi: [pitch, { ...pitch, accidental: "flat" }] })).success).toBe(true)
+  })
+
+  it("rejects three entries, degree 0, an empty array and divisi on a rest", () => {
+    expect(scoreSchema.safeParse(scoreWithNote({ type: "note", degree: 1, divisi: [pitch, pitch, pitch] })).success).toBe(false)
+    expect(scoreSchema.safeParse(scoreWithNote({ type: "note", degree: 1, divisi: [{ ...pitch, degree: 0 }] })).success).toBe(false)
+    expect(scoreSchema.safeParse(scoreWithNote({ type: "note", degree: 1, divisi: [] })).success).toBe(false)
+    expect(scoreSchema.safeParse(scoreWithNote({ type: "rest", degree: null, divisi: [pitch] })).success).toBe(false)
+  })
+})

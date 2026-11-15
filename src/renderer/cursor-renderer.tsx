@@ -1,6 +1,7 @@
 import type { Score } from "@/src/model"
-import type { LayoutPlan } from "./layout"
-import { flattenRows } from "./layout"
+import { voiceLineCount, voiceLinePitch } from "@/src/model/accessors"
+import type { LayoutPlan, NoteLayout } from "./layout"
+import { flattenRows, noteVisualTopY } from "./layout"
 import type { EditorState } from "@/src/store/useEditorStore"
 
 const CURSOR_INPUT_FILL    = "rgba(30, 138, 94, 0.25)"   // emerald tint (#1E8A5E), input mode
@@ -12,8 +13,8 @@ const CURSOR_DESCENDER = 6  // px below baseline to extend the cursor rect
 const ACTIVE_PART_BAR_WIDTH = 3  // px — active-part row highlight
 
 // Build a flat map of noteId → NoteLayout (+ owning page) for all notes in the plan.
-function buildNoteLayoutMap(plan: LayoutPlan): Map<string, { noteLayout: { slotX: number; topY: number; slotWidth: number; y: number }; partId: string; measureIndex: number; pageIndex: number }> {
-  const map = new Map<string, { noteLayout: { slotX: number; topY: number; slotWidth: number; y: number }; partId: string; measureIndex: number; pageIndex: number }>()
+function buildNoteLayoutMap(plan: LayoutPlan): Map<string, { noteLayout: NoteLayout; partId: string; measureIndex: number; pageIndex: number }> {
+  const map = new Map<string, { noteLayout: NoteLayout; partId: string; measureIndex: number; pageIndex: number }>()
   for (const row of flattenRows(plan)) {
     for (const ml of row.measures) {
       for (const [id, nl] of Object.entries(ml.noteLayouts)) {
@@ -91,12 +92,32 @@ function renderCollapsedBlockCursor(
   return null
 }
 
+// Cursor mark extent. Unsplit note: topY..y. Split note: just the cursor's line.
+// Empty next line: one step under the stack. Overlay only, no layout space.
+export function cursorVerticalExtent(
+  noteLayout: NoteLayout,
+  note: { octave: number } & Parameters<typeof voiceLineCount>[0],
+  voiceLine: number,
+  fontSize: number,
+): { top: number; bottom: number } {
+  const lineCount = voiceLineCount(note)
+  if (lineCount === 1 && voiceLine <= 1) {
+    return { top: noteLayout.topY, bottom: noteLayout.y + CURSOR_DESCENDER }
+  }
+  const lineIndex = Math.min(voiceLine, lineCount + 1) - 1
+  const lineY = lineIndex < lineCount ? noteLayout.lineYs[lineIndex] : noteLayout.bottomY + noteLayout.linePitch
+  const octave = voiceLinePitch(note, lineIndex + 1)?.octave ?? 0
+  return { top: noteVisualTopY(lineY, octave, fontSize), bottom: lineY + CURSOR_DESCENDER }
+}
+
 export function renderCursor(
   plan: LayoutPlan,
   score: Score,
-  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activePart">,
+  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activePart"> & Partial<Pick<EditorState, "cursorVoiceLine">>,
 ): React.ReactElement[][] {
   const { cursorPosition, mode, selection, activePart } = editorState
+  const cursorVoiceLine = editorState.cursorVoiceLine ?? 1
+  const fontSize = score.displaySettings.fontSize
   const elements: React.ReactElement[][] = renderActivePartHighlight(plan, score, activePart)
   if (cursorPosition === null) return elements
 
@@ -135,7 +156,7 @@ export function renderCursor(
           x={nl.slotX}
           y={nl.topY}
           width={nl.slotWidth}
-          height={(nl.y + CURSOR_DESCENDER) - nl.topY}
+          height={(nl.bottomY + CURSOR_DESCENDER) - nl.topY}
           rx={CURSOR_RADIUS}
           ry={CURSOR_RADIUS}
           fill={SELECTION_FILL}
@@ -150,10 +171,11 @@ export function renderCursor(
   const { noteLayout: cursorNl, pageIndex: cursorPageIndex } = cursorNlEntry
 
   // Render the cursor rect on top (distinct from selection)
+  const extent = cursorVerticalExtent(cursorNl, note, cursorVoiceLine, fontSize)
   const x = cursorNl.slotX
-  const y = cursorNl.topY
+  const y = extent.top
   const width = cursorNl.slotWidth
-  const height = (cursorNl.y + CURSOR_DESCENDER) - cursorNl.topY
+  const height = extent.bottom - extent.top
 
   if (mode === "input") {
     elements[cursorPageIndex].push(

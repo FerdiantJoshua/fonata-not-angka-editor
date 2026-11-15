@@ -4,6 +4,7 @@ import { DEMO_SCORE } from "@/src/model/demo-score"
 import { parseNotangka, type ExportPrefs } from "@/src/io/notangka-file"
 import greatIsThyFaithfulnessFile from "@/sample/Great is Thy Faithfullness.fonata?raw"
 import { CURRENT_VERSION, type Score, type Duration } from "@/src/model"
+import { clampVoiceLine } from "@/src/model/mutations"
 
 import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile"
 
@@ -127,6 +128,7 @@ export interface EditorState {
   selectedSlurId: string | null        // slur selected by arc click (M7.5); outside `score` (no undo entries)
   selectedMeasureIndex: number | null  // measure selected via barline click or context menu; outside `score` (no undo entries)
   selectedVoltaId: string | null       // volta selected by bracket click (v31); outside `score` (no undo entries)
+  cursorVoiceLine: 1 | 2 | 3           // cursor's voice line on a split note (divisi); outside undo
 }
 
 export interface UiState {
@@ -177,6 +179,7 @@ export const useEditorStore = create<EditorStore>()(
         selectedSlurId: null,
         selectedMeasureIndex: null,
         selectedVoltaId: null,
+        cursorVoiceLine: 1,
       },
       uiState: {
         leftPanelCollapsed: initialPanelsCollapsed,
@@ -232,9 +235,32 @@ export const useEditorStore = create<EditorStore>()(
               ("selection" in patch && patch.selection !== prev.selection) ||
               ("mode" in patch && patch.mode !== prev.mode)
             )
+          // cursorVoiceLine is derived here so no caller leaves it stale.
+          // Explicit patch wins (clamped). Else it survives a move only to a note that has that line.
+          // Resets to 1 on part change, mode change, range selection, no cursor.
+          let cursorVoiceLine = next.cursorVoiceLine
+          if ("cursorVoiceLine" in patch) {
+            cursorVoiceLine = clampVoiceLine(state.score, next.cursorPosition, patch.cursorVoiceLine ?? 1, true)
+          } else if (
+            ("cursorPosition" in patch && patch.cursorPosition !== prev.cursorPosition) ||
+            ("mode" in patch && patch.mode !== prev.mode) ||
+            ("selection" in patch && (patch.selection?.length ?? 0) > 1)
+          ) {
+            const resets =
+              next.cursorPosition?.partId !== prev.cursorPosition?.partId ||
+              next.mode !== prev.mode ||
+              (next.selection?.length ?? 0) > 1
+            const samePosition =
+              prev.cursorPosition !== null && next.cursorPosition !== null &&
+              prev.cursorPosition.partId === next.cursorPosition.partId &&
+              prev.cursorPosition.measureIndex === next.cursorPosition.measureIndex &&
+              prev.cursorPosition.noteIndex === next.cursorPosition.noteIndex
+            cursorVoiceLine = resets ? 1 : clampVoiceLine(state.score, next.cursorPosition, prev.cursorVoiceLine, samePosition)
+          }
           return {
             editorState: {
               ...next,
+              cursorVoiceLine,
               ...(clearsSlur ? { selectedSlurId: null } : {}),
               ...(clearsMeasure ? { selectedMeasureIndex: null } : {}),
               ...(clearsVolta ? { selectedVoltaId: null } : {}),

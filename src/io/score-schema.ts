@@ -23,6 +23,12 @@ const keyChangeSchema = z.object({
   bold: z.boolean().optional(),
 })
 
+const divisiPitchSchema = z.object({
+  degree: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7)]),
+  octave: z.number().int(),
+  accidental: accidentalSchema.nullable(),
+})
+
 const noteSchema = z.object({
   id: z.string(),
   type: z.enum(["note", "rest", "dot"]),
@@ -39,6 +45,11 @@ const noteSchema = z.object({
     .nullable(),
   tied: z.boolean(),
   articulations: z.array(articulationMarkSchema),
+  // v3.7; no default so older files round-trip unchanged.
+  divisi: z.array(divisiPitchSchema).min(1).max(2).optional(),
+}).refine((note) => note.divisi === undefined || note.type === "note", {
+  message: "divisi is only allowed on type \"note\"",
+  path: ["divisi"],
 })
 
 const measureSchema = z.object({

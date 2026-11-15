@@ -19,6 +19,7 @@ describe("hitTest", () => {
       measureIndex: 0,
       noteIndex: 0,
       noteId: firstNote.noteId,
+      voiceLine: 1,
     })
   })
 
@@ -41,6 +42,7 @@ describe("hitTest", () => {
       measureIndex: 0,
       noteIndex: expectedNoteIndex,
       noteId: last.noteId,
+      voiceLine: 1,
     })
   })
 
@@ -107,6 +109,7 @@ describe("hitTest", () => {
       measureIndex: 0,
       noteIndex: 1,
       noteId: layouts[1].noteId,
+      voiceLine: 1,
     })
   })
 })
@@ -183,5 +186,53 @@ describe("hitTest — header region on every page", () => {
     const row = plan.pages[2].rows[0]
     const note = Object.values(row.measures[0].noteLayouts)[0]
     expect(hitTest(note.x, note.y - 2, plan, score)).toMatchObject({ kind: "note", partId: "s" })
+  })
+})
+
+describe("hitTest — divisi voice line", () => {
+  const pitch = (degree: 1 | 2 | 3 | 4 | 5 | 6 | 7) => ({ degree, octave: 0, accidental: null })
+
+  function buildSplit() {
+    const part = makePart("s", "Soprano", 1)
+    part.measures[0].notes = part.measures[0].notes.map((rest, i) => ({
+      ...rest, type: "note" as const, degree: 1 as const, octave: 0,
+      ...(i === 0 ? { divisi: [pitch(3)] } : i === 1 ? { divisi: [pitch(3), pitch(5)] } : {}),
+    }))
+    const score = makeScore([part])
+    const plan = computeLayout(score, 794)
+    const layouts = plan.pages[0].rows[0].measures[0].noteLayouts
+    const at = (noteIndex: number) => layouts[part.measures[0].notes[noteIndex].id]
+    return { score, plan, at }
+  }
+  const lineAt = (hit: ReturnType<typeof hitTest>) => (hit.kind === "note" ? hit.voiceLine : null)
+
+  it("reports the lower numeral of a two-line note", () => {
+    const { score, plan, at } = buildSplit()
+    const nl = at(0)
+    expect(lineAt(hitTest(nl.x, nl.lineYs[1] - 3, plan, score))).toBe(2)
+    expect(lineAt(hitTest(nl.x, nl.lineYs[0] - 3, plan, score))).toBe(1)
+  })
+
+  it("a click between two lines resolves to the nearer one", () => {
+    const { score, plan, at } = buildSplit()
+    const nl = at(0)
+    const nearUpper = (nl.lineYs[0] + nl.lineYs[1]) / 2 - 6 - 2
+    const nearLower = (nl.lineYs[0] + nl.lineYs[1]) / 2 - 6 + 2
+    expect(lineAt(hitTest(nl.x, nearUpper, plan, score))).toBe(1)
+    expect(lineAt(hitTest(nl.x, nearLower, plan, score))).toBe(2)
+  })
+
+  it("an unsplit note is always line 1", () => {
+    const { score, plan, at } = buildSplit()
+    const nl = at(2)
+    expect(lineAt(hitTest(nl.x, nl.y - 3, plan, score))).toBe(1)
+    expect(lineAt(hitTest(nl.x, nl.y + 8, plan, score))).toBe(1)
+  })
+
+  it("the top numeral of a three-line note in the first part is reachable and is line 1; the bottom is line 3", () => {
+    const { score, plan, at } = buildSplit()
+    const nl = at(1)
+    expect(lineAt(hitTest(nl.x, nl.lineYs[0] - 3, plan, score))).toBe(1)
+    expect(lineAt(hitTest(nl.x, nl.lineYs[2] - 3, plan, score))).toBe(3)
   })
 })

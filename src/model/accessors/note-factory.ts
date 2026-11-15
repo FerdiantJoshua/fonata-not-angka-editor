@@ -36,6 +36,14 @@ export function makeDot(duration: Duration, voice: number = 1): Note {
   }
 }
 
+// Drops Note.divisi. Apply wherever a note becomes (or is replaced by) a rest or dot:
+// the schema allows split pitches on type "note" only.
+export function withoutDivisi(note: Note): Note {
+  if (note.divisi === undefined) return note
+  const { divisi: _divisi, ...rest } = note
+  return rest
+}
+
 // Clones notes with fresh IDs, returning an origId → newId map so callers can
 // rewrite slur/annotation/lyric references consistently. The only remap
 // implementation in the app — shared by clipboard paste and duplicateMeasure.

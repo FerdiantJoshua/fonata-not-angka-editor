@@ -1,5 +1,5 @@
 import type { Score, Note, Part, MeasureProperty, Annotation, LyricLine, PartShownLookup } from "@/src/model"
-import { computeNoteTicks, expectedMeasureLength, hasPickup, measureCount } from "@/src/model/accessors"
+import { computeNoteTicks, expectedMeasureLength, hasPickup, measureCount, voiceLineCount, voiceLinePitch } from "@/src/model/accessors"
 import { parseCue, cueHasDotsBelow } from "./cue-syntax"
 import {
   DEFAULT_DIVISION,
@@ -30,7 +30,10 @@ export interface NoteLayout {
   tickOffset: number
   x: number        // absolute SVG x (center of numeral/dot)
   y: number        // absolute SVG y (numeral baseline)
-  topY: number     // absolute SVG y (top of visual content: numeral cap + octave dots)
+  topY: number     // absolute SVG y (top of visual content: numeral cap + octave dots) — of voice line 1
+  lineYs: number[] // numeral baseline per voice line, top to bottom (length 1 when unsplit); lineYs[0] === y
+  bottomY: number  // baseline of the last voice line (=== y when unsplit)
+  linePitch: number // this row/part's voice-line step in px — lets the cursor place an empty line
   slotX: number    // absolute SVG x (left edge of slot)
   slotWidth: number
   partId: string
@@ -358,7 +361,7 @@ export function noteVisualTopY(noteBaseline: number, octave: number, fontSize: n
 }
 
 // Used by computeLayout to size rows.
-function noteAboveBaselineH(note: Note, fontSize: number): number {
+function noteAboveBaselineH(note: Note, fontSize: number, linePitch: number): number {
   const octave = note.octave ?? 0
   // Numeral cap + clearance gap + octave dot zone (mirrors noteVisualTopY)
   let h = numeralCapH(fontSize) + NOTE_TOP_CLEARANCE + (octave > 0 ? (octave - 1) * OCTAVE_DOT_STEP : 0)
@@ -369,15 +372,48 @@ function noteAboveBaselineH(note: Note, fontSize: number): number {
   if (note.tuplet !== null) h += olCount > 0 ? TUPLET_HEIGHT_ABOVE_OVERLINES : TUPLET_HEIGHT_NO_OVERLINES
   // Articulation symbols above the overline/bracket anchor
   if (note.articulations.length > 0) h += ARTICULATION_ABOVE_GAP + note.articulations.length * ARTICULATION_STEP_H
-  return h
+  // A split note's top line sits half a stack above the part baseline.
+  return h + ((voiceLineCount(note) - 1) / 2) * linePitch
+}
+
+// ── Divisi (split pitches) vertical geometry ─────────────────────────────────
+
+export const DIVISI_LINE_PITCH_SCALE = 1.0   // voice-line step as a multiple of fontSize, before inner octave dots
+
+// Px a line's octave dots reach above / below its numeral (same figures the budgets use).
+function octaveDotsAbove(octave: number): number { return octave > 0 ? (octave - 1) * OCTAVE_DOT_STEP + NOTE_TOP_CLEARANCE : 0 }
+function octaveDotsBelow(octave: number): number { return octave < 0 ? OCTAVE_BELOW_EXTRA + (-octave - 1) * OCTAVE_DOT_STEP : 0 }
+
+// Voice-line step for one part in one row: the base step, widened by the largest pair of octave
+// dots that sit between two adjacent lines of any split note (upper line's dots below + lower
+// line's dots above). A row with no split gets the base step (used only for the empty-line cursor).
+export function divisiLinePitch(notes: Note[], fontSize: number): number {
+  let innerDotExtent = 0
+  for (const note of notes) {
+    const lineCount = voiceLineCount(note)
+    for (let line = 1; line < lineCount; line++) {
+      const upper = voiceLinePitch(note, line)
+      const lower = voiceLinePitch(note, line + 1)
+      if (!upper || !lower) continue
+      innerDotExtent = Math.max(innerDotExtent, octaveDotsBelow(upper.octave) + octaveDotsAbove(lower.octave))
+    }
+  }
+  return fontSize * DIVISI_LINE_PITCH_SCALE + innerDotExtent
+}
+
+// Baseline of voice line `lineIndex` (0-based) in a stack of `lineCount` centred on the part baseline.
+export function divisiLineY(partBaseline: number, lineIndex: number, lineCount: number, linePitch: number): number {
+  return partBaseline + (lineIndex - (lineCount - 1) / 2) * linePitch
 }
 
 // Total pixel height below the numeral baseline a note requires.
-function noteBelowBaselineH(note: Note, fontSize: number): number {
-  const octave = note.octave ?? 0
+function noteBelowBaselineH(note: Note, fontSize: number, linePitch: number): number {
+  const lineCount = voiceLineCount(note)
+  const octave = (lineCount > 1 ? voiceLinePitch(note, lineCount)?.octave : note.octave) ?? 0
+  const stackHalfH = ((lineCount - 1) / 2) * linePitch
   let h = (fontSize - numeralCapH(fontSize)) + NOTE_BOTTOM_CLEARANCE
-  if (octave < 0) h += OCTAVE_BELOW_EXTRA + (-octave - 1) * OCTAVE_DOT_STEP  // octave dots below
-  return h
+  h += octaveDotsBelow(octave)
+  return h + stackHalfH
 }
 
 // ── Phase 1: build per-measure tick slots ────────────────────────────────────
@@ -877,6 +913,11 @@ export function buildPartShownLookup(plan: LayoutPlan): PartShownLookup {
 
 // ── Phase 3b: per-part height budgets ───────────────────────────────────────
 
+// Every note of `part` inside the row's non-collapsed measures.
+function rowPartNotes(group: RowGroup, part: Part): Note[] {
+  return group.measures.flatMap((pm) => (pm.isCollapsedBlock ? [] : (part.measures[pm.measureIndex]?.notes ?? [])))
+}
+
 function computePartHeightBudgets(
   group: RowGroup,
   visibleParts: Part[],
@@ -898,13 +939,16 @@ function computePartHeightBudgets(
   for (const part of visibleParts) {
     let aboveH = numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
     let belowH = (fontSize - numeralCapH(fontSize)) + NOTE_BOTTOM_CLEARANCE
+    const linePitch = divisiLinePitch(rowPartNotes(group, part), fontSize)
+    let stackHalfH = 0  // tallest split note's half-stack above the baseline
     for (const pm of group.measures) {
       if (pm.isCollapsedBlock) continue  // no note content renders inside a collapsed block
       const m = part.measures[pm.measureIndex]
       if (!m) continue
       for (const note of m.notes) {
-        aboveH = Math.max(aboveH, noteAboveBaselineH(note, fontSize))
-        belowH = Math.max(belowH, noteBelowBaselineH(note, fontSize))
+        stackHalfH = Math.max(stackHalfH, ((voiceLineCount(note) - 1) / 2) * linePitch)
+        aboveH = Math.max(aboveH, noteAboveBaselineH(note, fontSize, linePitch))
+        belowH = Math.max(belowH, noteBelowBaselineH(note, fontSize, linePitch))
       }
     }
     // First part reserves space above its notes for the top bands. The bar-number box shares
@@ -923,7 +967,7 @@ function computePartHeightBudgets(
       aboveReserveH = Math.max(barNumberBoxHeight(fontSize), bandStackH)
       const minAboveForBox = firstPartBandH > 0
         ? aboveReserveH - firstPartBandH + firstPartNaturalAbove
-        : aboveReserveH + numeralCapH(fontSize) + NOTE_TOP_CLEARANCE
+        : aboveReserveH + numeralCapH(fontSize) + NOTE_TOP_CLEARANCE + stackHalfH
       aboveH = Math.max(aboveH, minAboveForBox)
     }
     maxAbove[part.id] = aboveH
@@ -1044,6 +1088,7 @@ function buildMeasureLayout(
   pm: PrelimMeasure,
   visibleParts: Part[],
   partBaselines: Record<string, number>,
+  linePitchByPart: Record<string, number>,
   measureX: number,
   displaySettings: Score["displaySettings"],
 ): MeasureLayout {
@@ -1071,7 +1116,8 @@ function buildMeasureLayout(
     const m = part.measures[pm.measureIndex]
     if (!m) continue
     // noteBaselineY = the part's numeral baseline (includes any annotation band shift)
-    const noteBaselineY = partBaselines[part.id]
+    const partBaselineY = partBaselines[part.id]
+    const linePitch = linePitchByPart[part.id]
 
     for (const note of m.notes) {
       const info = pm.noteTickMap.get(note.id)
@@ -1083,12 +1129,18 @@ function buildMeasureLayout(
       const absSlotX = measureX + slot.x
       const absNoteX = absSlotX + slot.width / 2
 
+      // Split notes stack centred on the part baseline; line 1 (the note's own pitch) is the top one.
+      const lineCount = voiceLineCount(note)
+      const lineYs = Array.from({ length: lineCount }, (_, i) => divisiLineY(partBaselineY, i, lineCount, linePitch))
       noteLayouts[note.id] = {
         noteId: note.id,
         tickOffset: info.tickOffset,
         x: absNoteX,
-        y: noteBaselineY,
-        topY: noteVisualTopY(noteBaselineY, note.octave ?? 0, displaySettings.fontSize),
+        y: lineYs[0],
+        topY: noteVisualTopY(lineYs[0], note.octave ?? 0, displaySettings.fontSize),
+        lineYs,
+        bottomY: lineYs[lineCount - 1],
+        linePitch,
         slotX: absSlotX,
         slotWidth: slot.width,
         partId: part.id,
@@ -1208,10 +1260,13 @@ export function computeLayout(
     const positions = computeRowPositions(group, rowParts, rowPartOrder, heights, annMetrics, voltaBandH, labelBandH, displaySettings, rowY)
     const { rowContentBottom, partBaselines } = positions
 
+    const linePitchByPart: Record<string, number> = {}
+    for (const part of rowParts) linePitchByPart[part.id] = divisiLinePitch(rowPartNotes(group, part), displaySettings.fontSize)
+
     const measureLayouts: MeasureLayout[] = []
     let measureX = contentX
     for (const pm of group.measures) {
-      measureLayouts.push(buildMeasureLayout(pm, rowParts, partBaselines, measureX, displaySettings))
+      measureLayouts.push(buildMeasureLayout(pm, rowParts, partBaselines, linePitchByPart, measureX, displaySettings))
       measureX += pm.width
     }
 

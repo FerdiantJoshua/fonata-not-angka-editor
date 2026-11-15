@@ -19,7 +19,7 @@ import { useLayoutPlan } from "@/src/hooks/useLayoutPlan"
 import { buildPartShownLookup } from "@/src/renderer/layout"
 import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration, BarlineType } from "@/src/model"
 import { PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "@/src/model"
-import { makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode, displayBarNumber } from "@/src/model/accessors"
+import { makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode, displayBarNumber, voiceLineCount, voiceLinePitch } from "@/src/model/accessors"
 import {
   toggleSlurOnSelection, setSlurDirection, removeSlurById, resolveNoteSequence, addVerse, removeVerse, moveVerse,
   upsertDynamic, createAnnotation, createHairpin, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
@@ -36,6 +36,7 @@ import {
   setRepeatStart, setRepeatEnd, setRepetitionCount,
   removeVolta, setVoltaText, setVoltaRange, resolveVoltaAction, applyVoltaAction,
   setBarlineEnd, setMeasurePartialLength, enterMode, commitLyricDraft, deselectAll, findAnnotationAtSlot,
+  clampVoiceLine, setDivisiPitch, updateDivisiPitch, removeDivisiLine,
 } from "@/src/model/mutations"
 import type { HitRegion } from "@/src/renderer/hit-testing"
 import { Button } from "@/components/ui/button"
@@ -185,6 +186,16 @@ export default function NotAngkaEditor() {
     editorState.selection?.[0] ??
     (editorState.cursorPosition ? noteAtCursor(score, editorState.cursorPosition)?.id ?? null : null)
 
+  // Voice line the inspector edits: the cursor's line if the cursor note is the inspected note
+  // and no range is selected, else line 1.
+  const activeVoiceLine =
+    editorState.cursorPosition &&
+    (editorState.selection?.length ?? 0) <= 1 &&
+    selectedNoteId !== null &&
+    noteAtCursor(score, editorState.cursorPosition)?.id === selectedNoteId
+      ? editorState.cursorVoiceLine
+      : 1
+
   // Slur button is active when all selected notes are inside an existing slur on activePart
   const isSlurActive = useMemo(() => {
     const { selection, activePart } = editorState
@@ -274,6 +285,10 @@ export default function NotAngkaEditor() {
       // id keeps them attached to the slot.
       case "degree": {
         const degree = value as 1 | 2 | 3 | 4 | 5 | 6 | 7
+        if (activeVoiceLine > 1) {
+          setScore(setDivisiPitch(editScore, cursor, activeVoiceLine, degree))
+          return
+        }
         const result = replaceInPlaceAtCursor(editScore, cursor, (existing) => ({
           ...existing, type: "note", degree,
         }))
@@ -308,10 +323,20 @@ export default function NotAngkaEditor() {
         return
       }
       case "octaveShift":
-        setScore(shiftOctaveOnNote(editScore, cursor, value as 1 | -1))
+        setScore(
+          activeVoiceLine > 1
+            ? updateDivisiPitch(editScore, cursor, activeVoiceLine, { octaveDelta: value as 1 | -1 })
+            : shiftOctaveOnNote(editScore, cursor, value as 1 | -1),
+        )
         return
       case "accidental": {
         const accidental = value as Accidental | null
+        if (activeVoiceLine > 1) {
+          // updateDivisiPitch toggles; a null value means "clear the current one".
+          const target = accidental ?? noteProperties?.accidental ?? null
+          if (target !== null) setScore(updateDivisiPitch(editScore, cursor, activeVoiceLine, { toggleAccidental: target }))
+          return
+        }
         const result = replaceInPlaceAtCursor(editScore, cursor, (existing) => ({ ...existing, accidental }))
         setScore(result.score)
         return
@@ -342,6 +367,20 @@ export default function NotAngkaEditor() {
   const handleArticulationToggle = (mark: ArticulationMark) => applyNoteEdit("articulation", mark)
 
   const handleTieToggle = () => applyNoteEdit("tied", !noteProperties?.tied)
+
+  // ── Voice lines (divisi): shared by the toolbar dropdown and the Note Properties block ──
+  const handleVoiceLineSelect = (line: number) => {
+    setEditorState({ cursorVoiceLine: clampVoiceLine(score, editorState.cursorPosition, line, true) })
+  }
+
+  const handleVoiceLineRemove = (line: number) => {
+    const cursor = editorState.cursorPosition
+    if (!cursor) return
+    const next = removeDivisiLine(score, cursor, line)
+    if (next === score) return
+    setScore(next)
+    setEditorState({ cursorVoiceLine: clampVoiceLine(next, cursor, editorState.cursorVoiceLine, false) })
+  }
 
   // ── Canvas mouse interaction (M7.5) ───────────────────────────────────────
   // Single App-level dispatcher: ScoreCanvas stays a pure renderer that only reports
@@ -383,9 +422,10 @@ export default function NotAngkaEditor() {
     if (Object.keys(result.uiStatePatch).length > 0) setUiState(result.uiStatePatch)
   }
 
-  const handleNoteRegionHit = (region: Extract<HitRegion, { kind: "note" }>) => {
+  const handleNoteRegionHit = (region: Extract<HitRegion, { kind: "note" }>, pickVoiceLine = false) => {
     const cursorPosition = { partId: region.partId, measureIndex: region.measureIndex, noteIndex: region.noteIndex }
     const patch: Partial<EditorState> = { cursorPosition, activePart: region.partId, selection: null, selectionAnchor: null }
+    if (pickVoiceLine) patch.cursorVoiceLine = region.voiceLine as 1 | 2 | 3
     if (editorState.mode === "lyrics") {
       const committed = commitLyricDraft(score, editorState, "preserve")
       if (committed !== score) setScore(committed)
@@ -463,7 +503,8 @@ export default function NotAngkaEditor() {
         if (gesture.kind === "click" && gesture.shiftKey) {
           handleShiftClickNote(region)
         } else {
-          handleNoteRegionHit(region)
+          // Only a plain click picks the clicked voice line; double-click and the rest use line 1.
+          handleNoteRegionHit(region, gesture.kind === "click")
         }
         return
       case "collapsedBlock":
@@ -962,20 +1003,25 @@ export default function NotAngkaEditor() {
       for (const measure of part.measures) {
         const note = measure.notes.find((n) => n.id === selectedNoteId)
         if (note) {
+          // Octave / accidental = the cursor's voice line (empty line: none).
+          const linePitch = voiceLinePitch(note, activeVoiceLine)
           return {
             type: note.type,
             degree: note.degree,
             duration: note.duration,
-            octave: note.octave,
-            accidental: note.accidental,
+            octave: activeVoiceLine > 1 ? (linePitch?.octave ?? 0) : note.octave,
+            accidental: activeVoiceLine > 1 ? (linePitch?.accidental ?? null) : note.accidental,
             articulations: note.articulations,
             tied: note.tied,
+            voiceLine: activeVoiceLine,
+            voiceLineCount: voiceLineCount(note),
+            linePitches: [1, 2, 3].map((line) => voiceLinePitch(note, line)).filter((pitch) => pitch !== null),
           }
         }
       }
     }
     return null
-  }, [selectedNoteId, score])
+  }, [selectedNoteId, score, activeVoiceLine])
 
   return (
     <div className="app-shell flex h-screen flex-col bg-background">
@@ -1002,6 +1048,7 @@ export default function NotAngkaEditor() {
         activeDuration={editorState.activeDuration}
         onDurationChange={handleDurationChange}
         noteState={noteProperties}
+        onVoiceLineSelect={handleVoiceLineSelect}
         onAccidentalToggle={handleAccidentalToggle}
         onOctaveUp={() => applyNoteEdit("octaveShift", 1)}
         onOctaveDown={() => applyNoteEdit("octaveShift", -1)}
@@ -1106,6 +1153,8 @@ export default function NotAngkaEditor() {
           score={score}
           zoom={uiState.zoom}
           noteProperties={noteProperties || undefined}
+          onVoiceLineSelect={handleVoiceLineSelect}
+          onVoiceLineRemove={handleVoiceLineRemove}
           onScoreChange={handleScoreChange}
           onDisplaySettingsChange={handleDisplaySettingsChange}
           onZoomChange={handleZoomChange}

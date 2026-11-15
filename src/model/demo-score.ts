@@ -17,7 +17,7 @@ function n(
   id: string,
   degree: 1 | 2 | 3 | 4 | 5 | 6 | 7,
   dur: Note["duration"],
-  opts: Partial<Pick<Note, "octave" | "accidental" | "voice" | "tuplet" | "tied" | "articulations">> = {},
+  opts: Partial<Pick<Note, "octave" | "accidental" | "voice" | "tuplet" | "tied" | "articulations" | "divisi">> = {},
 ): Note {
   return {
     id, type: "note", degree,
@@ -28,6 +28,7 @@ function n(
     tuplet: opts.tuplet ?? null,
     tied: opts.tied ?? false,
     articulations: opts.articulations ?? [],
+    ...(opts.divisi ? { divisi: opts.divisi } : {}),
   }
 }
 
@@ -114,9 +115,10 @@ const sopranoMeasures: Measure[] = [
   // M1
   measure( [
     n("s1-0", 5, "eighth"),
-    n("s1-1", 1, "eighth", { octave: 1 }),
+    n("s1-1", 1, "eighth", { octave: 1, divisi: [{ degree: 3, octave: 1, accidental: null }] }),   // 2-line divisi
     n("s1-2", 3, "eighth"),
-    n("s1-3", 5, "eighth"),
+    // 3-line divisi, beamed with an unsplit note; line 2's octave dot sits between lines 1 and 2
+    n("s1-3", 5, "eighth", { divisi: [{ degree: 3, octave: 1, accidental: null }, { degree: 1, octave: 0, accidental: null }] }),
     n("s1-4", 1, "eighth", { octave: 1 }),
     n("s1-5", 3, "eighth"),
     n("s1-6", 5, "eighth"),

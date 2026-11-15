@@ -111,6 +111,14 @@ export interface Volta {
   text: string         // freely editable; defaults to "1.", "2.", ... on creation
 }
 
+// Extra pitch stacked on a host note (divisi). Rhythm, tie, slurs, articulations
+// and lyrics come from the host note.
+export interface DivisiPitch {
+  degree: 1 | 2 | 3 | 4 | 5 | 6 | 7
+  octave: number
+  accidental: Accidental | null
+}
+
 export interface Note {
   id: string
   type: "note" | "rest" | "dot"
@@ -130,6 +138,9 @@ export interface Note {
   } | null
   tied: boolean
   articulations: ArticulationMark[]
+  // Split pitches: [0] = line 2, [1] = line 3. Absent when unsplit, never
+  // empty, only on type "note". Not Note.voice (independent rhythms) — see decision-history.
+  divisi?: DivisiPitch[]
 }
 
 export interface Slur {

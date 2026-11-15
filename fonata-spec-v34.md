@@ -179,6 +179,13 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
 
 Each voice (S, A, T, B, Dsc., or custom) occupies its own horizontal row. Barlines are vertically aligned across all voices. Voice label appears at the left margin of each row.
 
+**Divisi stacks (format 3.7).** A part that splits for a beat or two (S → S1 + S2) stays in its one row. The extra pitches (`Note.divisi`, §4.3) stack around the part's baseline, centred:
+- 2 lines: line 1 half a step above, line 2 half a step below.
+- 3 lines: line 1 one step above, line 2 on the baseline, line 3 one step below.
+- Unsplit notes stay on the baseline, also in the same row.
+- The step is `fontSize × DIVISI_LINE_PITCH_SCALE`, plus the largest inner octave-dot extent in that part and row. One step for every stack of that part in that row.
+- The part band grows above and below only in rows that contain a split. Rows without one are pixel-identical to before.
+
 **Annotation bands (M5).** Each row reserves space for annotations above the staff in two kinds of band:
 
 - A full-width **system annotation band** at the top of the row holds `partId: null` annotations (above all parts — e.g. `unis.`, `rit.`, modulation cues, score-wide tempo).
@@ -425,6 +432,7 @@ To **remove** a slur: select any note within it and press `Ctrl+Shift+S` again (
 |---|---|
 | `Tab` | Move cursor to first note of next measure |
 | `Shift+Tab` | Move cursor to first note of previous measure |
+| `Alt+↓` / `Alt+↑` | Voice line down / up within the cursor's note (divisi, §2.6). Select and input mode. Down onto the next empty line is allowed (max 3 lines). Annotation mode keeps cycling stacked annotations |
 | `Ctrl+Z` | Undo |
 | `Ctrl+Shift+Z` / `Ctrl+Y` | Redo |
 | `Ctrl+C` / `V` / `X` | Copy / paste / cut selected notes — **M7** |
@@ -469,6 +477,17 @@ The clipboard holds a self-contained payload — not bare pitches — so a copie
 - **`Ctrl+A`** selects every note in the cursor's part (all measures, the cursor's voice), keeping the single-part contiguous-selection model used elsewhere (§3.7) — it does not introduce cross-part selection.
 - **`Ctrl+D`** duplicates the cursor's entire measure column (every part) and inserts it immediately after. The duplicate's `measureProperties` entry (v30) carries `barlineEnd` forward and resets `keyChange`/`timeSignatureChange`/`collapsed`/`collapseGroupSize`/`partialLength` to their defaults (a clone is a full bar, so duplicating a pickup yields a flagged bar until fixed) — the first two are point events and would corrupt the event stream if copied. Fresh note IDs, lyric syllables, slurs fully inside the measure, and annotations anchored in it are copied as before. Every later `Score.measureProperties` entry, `Score.lineBreaks` entry, and annotation measure anchor shifts by one to make room.
 
+#### Voice-line keys (divisi, format 3.7)
+
+The cursor has a **voice line** (`editorState.cursorVoiceLine`, 1–3, outside undo; line 1 = the note's own pitch). While it is on line 2 or 3:
+- `1`–`7` sets that line's pitch in place. On the empty next line it creates the split pitch (host's octave, no accidental). The cursor never advances, in input mode too.
+- `Ctrl+↑/↓` shifts that line's octave. `Shift+S`, `Shift+F`, `N`, `/`, `\` toggle that line's accidental.
+- `Delete` / `Backspace` removes the line (lines below move up); the cursor line is re-clamped.
+- `0` is ignored.
+- Every other key (durations, tie, articulations, tuplets) acts on the note as usual.
+
+The line resets to 1 on part change, mode change, a range selection, `Escape`, new score and file open. Moving to another note keeps the line only if that note has it. On line 1 every key behaves as before.
+
 ### 3.9 Toolbar — Visual State
 
 The toolbar is always visible below the top bar and provides mouse-accessible equivalents for all key actions. **The toolbar is a note inspector** (select-mode-editing-and-layout-fixes, spec v24): a single dispatch vocabulary — shared with the keyboard shortcuts and the properties panel's note form (§4.5) — backs every duration/octave/accidental/articulation/tie button, so a toolbar click and its keyboard-shortcut equivalent are always identical mutations.
@@ -477,6 +496,10 @@ The toolbar is always visible below the top bar and provides mouse-accessible eq
 
 - **Select mode:** every button reflects and edits the note/rest under the cursor, applied immediately (identical to the §3.4.2 shortcuts). All buttons are enabled iff a note or rest is under the cursor. Duration buttons are additionally disabled when the cursor is on a `type:"dot"` slot (a dot has no independent duration); accidental/octave/tie/articulation buttons are disabled on rests and dots (pitch-only — meaningless without a pitch).
 - **Input mode:** duration buttons keep reflecting/setting `editorState.activeDuration` — deferred until the next insert, unchanged from pre-v24 behavior. Every other button (octave/accidental/articulation/tie) applies to the cursor note **immediately**, exactly like its keyboard shortcut already does in input mode (e.g. `Ctrl+↑`/`Ctrl+↓` has always shifted the cursor note's own octave directly, never a pre-armed entry value) — v24 just makes the toolbar match.
+
+**Voice-line control (divisi, format 3.7).** A dropdown ("Voice line") sits between Natural and Accent. It shows the cursor's line and lists Line 1 (main), Line 2, Line 3. A line is enabled up to the first empty one (line 3 only when line 2 exists). The whole control is disabled on a rest, a dot, or with no cursor. While the cursor is on line 2 or 3 the octave and accidental buttons show and edit that line's pitch (the flat button lights up for a flat line 2); picking line 2 and typing `3` creates the split pitch. Handlers are shared with the keyboard (§3.8 voice-line keys).
+
+**Note Properties "Split pitches" block.** Shown for notes only (hidden for rests and dots). Lists each line (numeral, accidental, octave), marks the cursor's line, selects a line on click, has a remove action on lines 2–3 (one undo step) and an "Add line" action while under 3 lines. It calls the same App handlers as the toolbar dropdown.
 
 **No pre-armed accidental/articulation entry state** (v24, see §7.1): accidentals and articulations always apply to an existing note, never pre-arm a future insert. `editorState.activeOctaveShift` is unaffected — it stays as pitch-entry ergonomics for input mode (consecutive same-octave entries), distinct from the toolbar's octave buttons, which always act on the cursor note directly in both modes. Rationale for the removal: `decision-history.md`.
 
@@ -732,7 +755,7 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"3.6"` (v34 — adds optional `italic` / `bold` on `KeyChange` and `MeasureProperty.timeSignatureChange`; additive, no migration, absent means the per-kind default). `"3.5"` (adds `ScoreDisplaySettings.lyricSyllableMargin`; additive, no migration, older files read `1.5`). `"3.4"` (adds `MeasureProperty.partialLength`, a bar's own expected length — pickup and closing bars; additive, no migration, older files read `null`). `"3.3"` (adds `ScoreDisplaySettings.lyricFontSize`; additive, no migration, older files read `null`). `"3.2"` (v33 — adds the optional `Annotation.bold`; additive, no migration, and absent means `false`). `"3.1"` (v32) added `Part.hideWhenEmpty` and `ScoreDisplaySettings.showAllPartsOnFirstSystem`; additive, no migration). `"3.0"` (v31) was the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
+- Initial version: `"1.0"`. Current version: `"3.7"` (adds optional `Note.divisi`, split pitches on one note; additive, no migration, absent means unsplit). `"3.6"` (v34 — adds optional `italic` / `bold` on `KeyChange` and `MeasureProperty.timeSignatureChange`; additive, no migration, absent means the per-kind default). `"3.5"` (adds `ScoreDisplaySettings.lyricSyllableMargin`; additive, no migration, older files read `1.5`). `"3.4"` (adds `MeasureProperty.partialLength`, a bar's own expected length — pickup and closing bars; additive, no migration, older files read `null`). `"3.3"` (adds `ScoreDisplaySettings.lyricFontSize`; additive, no migration, older files read `null`). `"3.2"` (v33 — adds the optional `Annotation.bold`; additive, no migration, and absent means `false`). `"3.1"` (v32) added `Part.hideWhenEmpty` and `ScoreDisplaySettings.showAllPartsOnFirstSystem`; additive, no migration). `"3.0"` (v31) was the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
 - The app defines a single constant `CURRENT_VERSION = "3.4"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
 - **The 1.4 → 2.0 migration (v30)** is the first registered MAJOR-bump step, moving `Measure.barlineEnd` / `.timeSignatureChange` / `.keyChange` / `.collapsed` / `.collapseGroupSize` and `.index` off every part's measures and into `Score.measureProperties` (§4.3). It also folds in the legacy bare-string `keyChange` normalization (previously a separate unconditional pre-pass) since this is the last point the pre-2.0 shape is in hand. Two conflicts a defective build's file could contain are handled without refusing the file: parts disagreeing on one of the five values resolve to `parts[0]`'s value, reported to the user as a soft-failure issue; parts with differing measure counts are padded — never truncated — up to the longest part's count with rest-filled measures.
 - **The 2.x → 3.0 migration (v31)** is matched by MAJOR version, so it applies uniformly to any pre-3.0 file. It coerces the retired `barlineEnd` values `"repeatOpen"`/`"repeatClose"` to `"normal"`, reporting one soft-failure issue per affected measure — neither the author's intent nor the rendered position is recoverable, since the value was never settable from the UI, so coercing rather than guessing a translation is the honest move (see decision-history.md). No repeat mark is ever inferred from the coerced value. Missing `Score.voltas` defaults to `[]`.
@@ -953,7 +976,7 @@ type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti";
 
 #### Part
 
-> **Terminology:** What was previously called "Voice" (Soprano, Alto, etc.) is now called **Part**, to align with MusicXML's `<part>`. The term **Voice** now refers exclusively to the sub-voice within a Part — the `Note.voice` field (MusicXML voice concept). In simple scores every note has `voice: 1`. When a Part divides temporarily (e.g. Soprano → S1 + S2 for a few measures), notes in the split use `voice: 1` and `voice: 2` on the same Part row.
+> **Terminology:** What was previously called "Voice" (Soprano, Alto, etc.) is now called **Part**, to align with MusicXML's `<part>`. The term **Voice** now refers exclusively to the sub-voice within a Part — the `Note.voice` field (MusicXML voice concept). In simple scores every note has `voice: 1`. **Divisi is not `Note.voice`.** When a Part splits for a beat or two (Soprano → S1 + S2) with the same rhythm and words, the extra pitches live on the host note as `Note.divisi` (a *voice line* = one stacked pitch; line 1 is the note's own). `Note.voice` stays reserved for independent rhythms (not built).
 
 ```typescript
 interface Part {
@@ -1025,6 +1048,12 @@ interface Volta {
 #### Note
 
 ```typescript
+interface DivisiPitch {
+  degree: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  octave: number;
+  accidental: "sharp" | "flat" | "natural" | null;
+}   // no rest, no duration: a split line shares the host's rhythm. MAX_VOICE_LINES = 3.
+
 interface Note {
   id: string;                        // UUID, stable across edits
   type: "note" | "rest" | "dot";    // "dot" = independent dot note (no "dotted note" concept in the data model)
@@ -1049,7 +1078,10 @@ interface Note {
   //       a `type: "dot"` Note is fully independent and can sit anywhere a position guard allows.
   tied: boolean;                     // this note is tied to the next (curved arc rendered between them)
   voice: number;                     // 1-based voice within the part (default: 1)
-                                     // enables S1/S2 splits without creating a new Part
+                                     // reserved for independent voices; NOT used for divisi (see `divisi`)
+  divisi?: DivisiPitch[];            // split pitches, format 3.7. [0] = voice line 2, [1] = voice line 3.
+                                     // Absent when unsplit. 1–2 entries, never empty. Only on type "note".
+                                     // Rhythm, tie, slurs, articulations, lyrics come from this note.
   tuplet: {
     position: "start" | "middle" | "end";
     ratio: { actual: number; normal: number }; // e.g. triplet = { actual: 3, normal: 2 }
@@ -1131,6 +1163,7 @@ All core music data maps to standard MusicXML 4.0 with **no custom extensions ne
 | Tempo | `<metronome>` + `<words>` in `<direction>` | Standard |
 | Accents, staccato, fermata | `<accent>`, `<staccato>`, `<fermata>` in `<notations>` | Standard |
 | Tuplets | `<time-modification>` + `<tuplet>` in `<notations>` | Standard |
+| Divisi (`Note.divisi`) | A chord: the host `<note>`, then one `<note>` with `<chord/>` per split pitch, copying the host's duration, type, time-modification and voice | Ties, slurs, articulations, lyrics on the host only. Import: a `<chord/>` note becomes a split pitch on the preceding note (own files keep file order; foreign chords sort high → low; more than 3 pitches keeps the top 3 and warns). A chord can't hold a rest, hence no rest in `DivisiPitch`. |
 | Forced line breaks | `<print new-system="yes"/>` | Standard |
 | Bar numbers | Derived from measure ordering | Standard (not stored separately) |
 | Collapsed multi-rest | `<measure-rest/>` or individual rest measures | Standard |
@@ -1285,6 +1318,9 @@ Page placement is one insertion point in the row-packing loop: `pageContentTop(p
 **Dynamic row height:** Each row's height is computed from the actual note content within it, not from a fixed `voiceRowHeight` constant. For each part in a row, the layout engine scans all notes in every measure of that row and computes:
 - `maxAbove[partId]` — the tallest above-baseline space required by any note in this part for this row (numeral cap + clearance gap + octave dots + overlines + tuplet bracket + articulation symbols).
 - `maxBelow[partId]` — the deepest below-baseline space required (descender clearance + below-octave dots).
+- A split note (`Note.divisi`, §2.6) adds half its stack height to each side: `((lineCount − 1) / 2) × linePitch`. The below side uses the bottom line's octave. A row with no split adds nothing.
+
+`NoteLayout` carries the stack: `lineYs` (numeral baseline per voice line, top to bottom), `bottomY` (last line's baseline), `linePitch` (the row/part step). `y` and `topY` stay tied to **line 1**, so overlines, articulations, tuplet brackets and `above` slurs need no change. For an unsplit note `lineYs = [y]` and `bottomY = y`.
 
 The part's note baseline is then `partTops[partId] + maxAbove[partId]`, and the part's allocated height is `maxAbove[partId] + maxBelow[partId]`. Parts are stacked with `displaySettings.lineSpacing` between them. `RowLayout.rowContentBottom` is the bottom of the last part's content area (before the inter-part spacing of the final part). The `voiceRowHeight` display setting is no longer used as a fixed row height — it remains in `ScoreDisplaySettings` for possible future use (e.g., a minimum-height clamp) but the actual row height is always content-driven.
 
@@ -1396,11 +1432,11 @@ if currentRow non-empty: emit currentRow
 
 **Pass 2 — Note draw**
 
-For each note in each visible part (voice 1 only in M1), renders: numeral `<text>`, octave dots `<circle>`, accidental slash `<line>` or `♮` text. For `type: "dot"`: renders `<circle>` in the dot TickSlot. Also produces `MeasureOverlineData[]` (per-note: noteId, tickOffset, x, topY, slotWidth, overlineCount) for Pass 3. Articulations are **not** rendered here — they are deferred to Pass 4.
+For each note in each visible part (voice 1 only in M1), renders: numeral `<text>`, octave dots `<circle>`, accidental slash `<line>` or `♮` text. A split note draws these once per voice line, at `NoteLayout.lineYs`. For `type: "dot"`: renders `<circle>` in the dot TickSlot. Also produces `MeasureOverlineData[]` (per-note: noteId, tickOffset, x, topY, slotWidth, overlineCount) for Pass 3. Articulations are **not** rendered here — they are deferred to Pass 4.
 
 **Pass 3 — Overline renderer**
 
-Groups notes into beam groups and draws overline `<line>` elements. Pickup beats count from the bar's **end**: Pass 2 sets `beatOffsetTicks` (full bar − pickup) on `MeasureOverlineData`, added to each note's `tickOffset` before beat bucketing. This pass stays score-agnostic. Uses only pre-computed `NoteLayout` fields — does NOT recompute tick offsets. Dot notes (`type: "dot"`) participate in beam groups and receive overlines based on their `duration` field, following the same mapping as all other notes.
+Groups notes into beam groups and draws overline `<line>` elements. Pickup beats count from the bar's **end**: Pass 2 sets `beatOffsetTicks` (full bar − pickup) on `MeasureOverlineData`, added to each note's `tickOffset` before beat bucketing. This pass stays score-agnostic. Uses only pre-computed `NoteLayout` fields — does NOT recompute tick offsets. Dot notes (`type: "dot"`) participate in beam groups and receive overlines based on their `duration` field, following the same mapping as all other notes. A split note draws one overline above its top line (it follows `topY`); a group with split and unsplit notes shares one straight line at the tallest note's height.
 
 **Stacking direction — top-down:** Level 1 (primary) is the **topmost** overline (furthest from numeral). Formula: `level_k_y = note_top_y − bottom_gap − (maxLevel − k) × (strokeWidth + interGap)`.
 
@@ -1437,9 +1473,11 @@ Renders title, subtitle, the credit columns, the key block (two lines, left: lin
 
 Renders the cursor rect over the active note and a selection highlight over each note in `editorState.selection`. In input mode the cursor rect is a filled highlight; in select mode it is an outline. Selection highlight is a lighter tint, with the cursor note rendered on top with its distinct appearance. When `selection` is `null`, only the cursor rect is rendered (single-note cursor behavior). The pass also renders the active-voice highlight bar (§3.14): a ~3px vertical bar in `editorState.activePart`'s color at the left margin of every row, spanning that voice's content band (from `RowLayout.partContentTops` to the next voice's top) — a transient overlay that reserves no layout space.
 
+**Divisi cursor.** The cursor mark sits on `editorState.cursorVoiceLine`. On an unsplit note at line 1 it is the usual `topY`..`y` rect. On a split note it marks only that line's numeral. On the empty line (the next line that could be added) it is drawn at `bottomY + linePitch` — overlay only, nothing reflows. A range highlight covers `topY` to below `bottomY` of each selected note.
+
 **Pass 8 — Slur renderer**
 
-For each `Slur` in `score.slurs`, resolves start/end note layouts and row membership by scanning the plan's rows. Same-row slurs render as a single quadratic Bézier arc; baseline computed over **every note in the span**, not just the two endpoints, so a taller interior note (or, below-facing, a deeper octave-dot stack) can't punch through. Endpoints lean inward toward each boundary note's facing edge rather than its centre. Row-split slurs render as two half-dome pieces (v34): open and flat at the row's content edge, minimum width `SPLIT_SEGMENT_MIN_WIDTH`, baseline sampled over the notes the piece passes; 3+ row spans add a full dome on each interior row, sampled over the whole row. `direction: "below"` mirrors all three geometries. No row height is reserved either direction (see the `RowLayout` note above) — accepted. Rendered last, above all other layers. **Page bucketing (print-pagination, v27):** a page break is a row break, so each segment lands in its own row's page bucket — no new geometry, just routing to `row.pageIndex`.
+For each `Slur` in `score.slurs`, resolves start/end note layouts and row membership by scanning the plan's rows. Same-row slurs render as a single quadratic Bézier arc; baseline computed over **every note in the span**, not just the two endpoints, so a taller interior note (or, below-facing, a deeper octave-dot stack) can't punch through. Endpoints lean inward toward each boundary note's facing edge rather than its centre. Row-split slurs render as two half-dome pieces (v34): open and flat at the row's content edge, minimum width `SPLIT_SEGMENT_MIN_WIDTH`, baseline sampled over the notes the piece passes; 3+ row spans add a full dome on each interior row, sampled over the whole row. `direction: "below"` mirrors all three geometries. A `below` slur anchors under a split note's bottom line (`bottomY`, that line's octave dots); an `above` slur is unchanged. No row height is reserved either direction (see the `RowLayout` note above) — accepted. Rendered last, above all other layers. **Page bucketing (print-pagination, v27):** a page break is a row break, so each segment lands in its own row's page bucket — no new geometry, just routing to `row.pageIndex`.
 
 **Pass 9 — Lyric renderer (M4)**
 
@@ -1459,7 +1497,7 @@ These future passes (M6+) will be inserted after Pass 10 as needed.
 
 **Hit testing (M7.5):** a hybrid of pure geometric lookup and declarative overlay attributes — **not** DOM bounding-box tracking (no refs, no `getBoundingClientRect` measurement of individual note elements).
 
-- Regions with rectangular extents fully described by `LayoutPlan` — note/rest slots, empty measure space (clamped to the measure's last slot), collapsed multi-rest blocks, part bands, the score header block, dead space — resolve via a pure function `hitTest(x, y, plan, score): HitRegion` (v34: inside the page margins, anything above a page's first row or below its last row is `header` on every page; row gaps and out-of-margin clicks stay dead space) that walks every row across `LayoutPlan.pages` (row by y-range — a click's absolute y already determines both page and row, since each page's `<svg>` exposes that page's own band of absolute coordinate space), then `RowLayout.partContentTops` (part band), then a measure's x-extent, then `TickSlot`/`NoteLayout.slotX`/`slotWidth` (slot).
+- Regions with rectangular extents fully described by `LayoutPlan` — note/rest slots, empty measure space (clamped to the measure's last slot), collapsed multi-rest blocks, part bands, the score header block, dead space — resolve via a pure function `hitTest(x, y, plan, score): HitRegion` (v34: inside the page margins, anything above a page's first row or below its last row is `header` on every page; row gaps and out-of-margin clicks stay dead space) that walks every row across `LayoutPlan.pages` (row by y-range — a click's absolute y already determines both page and row, since each page's `<svg>` exposes that page's own band of absolute coordinate space), then `RowLayout.partContentTops` (part band), then a measure's x-extent, then `TickSlot`/`NoteLayout.slotX`/`slotWidth` (slot). A `note` hit also carries `voiceLine` (1–3): the line whose numeral centre is nearest the click's y (an unsplit note is always 1). A plain click sets `cursorVoiceLine` from it; `Shift+Click`, double-click and the context menu use line 1.
 - Thin or text-shaped overlay elements that the geometric plan does not describe precisely enough — slur arc paths, annotation glyphs, lyric syllables, `↵` line-break markers — instead carry a `data-hit="<kind>:<id>"` attribute on the SVG element the existing render passes already emit (slur-renderer, annotation-renderer, lyric-renderer, barline-renderer). The pointer handler checks `event.target.closest("[data-hit]")` first; only when that misses does it fall back to the geometric `hitTest()`. Slur arcs additionally render an invisible widened stroke (~6px) alongside the visible path to give the click a forgiving corridor; ties do not get a `data-hit` (they are a note property toggled via `-`, not a mouse target).
 - Coordinate conversion from `clientX/clientY` to SVG user-space units happens once, at the pointer-handler boundary, via `svg.getScreenCTM().inverse()` — robust to the canvas's zoom/scroll without manual arithmetic. **Multiple page SVGs (print-pagination, v27):** each page's `<svg>` uses `viewBox="0 pageY W H"`, so its user space *is* absolute score space directly — no per-page coordinate translation. For a discrete gesture (click, double-click, context menu), conversion uses `event.currentTarget` (the `<svg>` the event was dispatched on), never a single stored ref, which would resolve to whichever page mounted last. For a pointer interaction under pointer capture (the annotation drag), conversion instead goes through a `clientToScore(clientX, clientY)` helper that picks the page whose bounding rect contains the pointer's `clientY` — pointer capture retargets subsequent events to the capturing element, so `currentTarget` during a drag is the *capturing* page, not the page under the pointer, once the pointer crosses a page boundary. When the pointer is outside every page, the helper falls back to the nearest page. Pageless view has exactly one page SVG, so this reduces to the pre-pagination behavior.
 - Priority order when multiple regions could match the same point (first hit wins): `data-hit` overlay target → line-break marker zone → note/rest slot → collapsed block → empty measure space → header block → dead space.
@@ -1540,6 +1578,7 @@ Pressing `?` opens a modal overlay with all shortcuts organized by category.
 - **Essentials** follows: the ~10 most-used bindings in a blue (info-tinted) box. It is a quick reference that repeats entries from the sections below, and it is always open (no collapse control).
 - Everything else is grouped into collapsible **sections** (Writing notes, Moving & selecting, Editing & measures, Marks, Lyrics, File & help), each open by default. Each section heading carries small mode labels (12px minimum) for the modes its keys work in: Writing notes = Input, Select; Moving & selecting = Select, Input; Editing & measures = Select, Input; Marks = Select, Input, Annotation; Lyrics = Lyrics; File & help = all four. A section's groups sit in columns: three on wide screens, then two, then one, with no horizontal scroll.
 - Marks also lists the annotation-mode keys (slot and band arrows, `Delete`) and a **Modulation cue text** sub-list (`5/`, `5\`, `5.`, `.5`), drawn as typed text and not as key bindings.
+- **Writing notes** also lists the voice-line rows: `Alt+↓` / `Alt+↑` and the on-line pitch behaviour (v35 divisi).
 - The two bar-length-changing bindings (`Ctrl+Alt+Shift+Delete` / `Insert`, §3.8) live in their own **Emergency** section, not under Editing. It is always last, warning-tinted, and **collapsed by default**.
 
 ---

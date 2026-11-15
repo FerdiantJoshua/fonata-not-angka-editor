@@ -8,6 +8,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { Separator } from "@/components/ui/separator"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import type { Duration, Accidental, ArticulationMark, AnnotationType, DynamicValue } from "@/src/model"
 import type { EditorMode } from "@/src/model/mutations"
 
@@ -26,12 +27,15 @@ export interface ToolbarNoteState {
   accidental: Accidental | null
   articulations: ArticulationMark[]
   tied: boolean
+  voiceLine: number        // cursor's voice line (1 = the note's own pitch)
+  voiceLineCount: number   // lines the note has now (1 = unsplit)
 }
 
 interface ToolbarProps {
   activeDuration: Duration               // input-mode deferred duration (unchanged meaning)
   onDurationChange: (duration: Duration) => void
   noteState: ToolbarNoteState | null     // cursor note's own state; drives select-mode display + rest/dot disabling in both modes
+  onVoiceLineSelect: (line: number) => void
   onAccidentalToggle: (accidental: Accidental) => void
   onOctaveUp: () => void
   onOctaveDown: () => void
@@ -122,6 +126,7 @@ export function Toolbar({
   activeDuration,
   onDurationChange,
   noteState,
+  onVoiceLineSelect,
   onAccidentalToggle,
   onOctaveUp,
   onOctaveDown,
@@ -251,6 +256,44 @@ export function Toolbar({
         >
           ♮
         </ToolbarButton>
+      </div>
+
+      <Separator orientation="vertical" className="mx-2 h-6" />
+
+      {/* Voice line (divisi) */}
+      <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              aria-label="Voice line"
+              title="Voice line (Alt+↓ / Alt+↑)"
+              disabled={pitchDisabled}
+              onMouseDown={(e) => e.preventDefault()}
+              className={cn(
+                "toolbar-btn h-8 min-w-8 px-1.5 text-sm font-medium",
+                (noteState?.voiceLine ?? 1) > 1 && "active",
+                pitchDisabled && "opacity-60 pointer-events-none",
+              )}
+            >
+              ≡{noteState?.voiceLine ?? 1}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {[1, 2, 3].map((line) => {
+              const lineCount = noteState?.voiceLineCount ?? 1
+              return (
+                <DropdownMenuItem
+                  key={line}
+                  disabled={line > lineCount + 1}
+                  onSelect={() => onVoiceLineSelect(line)}
+                >
+                  {line === 1 ? "Line 1 (main)" : `Line ${line}`}
+                  {line === lineCount + 1 ? " (new)" : ""}
+                </DropdownMenuItem>
+              )
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       <Separator orientation="vertical" className="mx-2 h-6" />

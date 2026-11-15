@@ -1,6 +1,6 @@
 import type { Score } from "@/src/model"
 import type { LayoutPlan } from "./layout"
-import { flattenRows } from "./layout"
+import { flattenRows, numeralCapH } from "./layout"
 
 // Hybrid hit testing: pure geometric lookup over LayoutPlan for rectangular regions (notes, dead
 // space, collapsed blocks, header), plus declarative `data-hit` attributes (resolved by the pointer
@@ -8,7 +8,7 @@ import { flattenRows } from "./layout"
 // precisely — slur arcs, annotation glyphs, lyric syllables, line-break markers. Never touches the DOM.
 
 export type HitRegion =
-  | { kind: "note"; partId: string; measureIndex: number; noteIndex: number; noteId: string }
+  | { kind: "note"; partId: string; measureIndex: number; noteIndex: number; noteId: string; voiceLine: number }
   | { kind: "collapsedBlock"; partId: string; measureIndex: number }
   | { kind: "header" }
   | { kind: "deadSpace" }
@@ -142,17 +142,18 @@ export function hitTest(x: number, y: number, plan: LayoutPlan, score: Score): H
   const scoreMeasure = part?.measures[measure.measureIndex]
   if (!part || !scoreMeasure) return { kind: "deadSpace" }
 
-  const notesWithLayout: { noteIndex: number; noteId: string; slotX: number; slotWidth: number }[] = []
+  const fontSize = score.displaySettings.fontSize
+  const notesWithLayout: { noteIndex: number; noteId: string; slotX: number; slotWidth: number; voiceLine: number }[] = []
   scoreMeasure.notes.forEach((note, noteIndex) => {
     const nl = measure.noteLayouts[note.id]
-    if (nl) notesWithLayout.push({ noteIndex, noteId: note.id, slotX: nl.slotX, slotWidth: nl.slotWidth })
+    if (nl) notesWithLayout.push({ noteIndex, noteId: note.id, slotX: nl.slotX, slotWidth: nl.slotWidth, voiceLine: nearestVoiceLine(nl.lineYs, y, fontSize) })
   })
   notesWithLayout.sort((a, b) => a.slotX - b.slotX)
   if (notesWithLayout.length === 0) return { kind: "deadSpace" }
 
   for (const entry of notesWithLayout) {
     if (x >= entry.slotX && x < entry.slotX + entry.slotWidth) {
-      return { kind: "note", partId: bandPartId, measureIndex: measure.measureIndex, noteIndex: entry.noteIndex, noteId: entry.noteId }
+      return { kind: "note", partId: bandPartId, measureIndex: measure.measureIndex, noteIndex: entry.noteIndex, noteId: entry.noteId, voiceLine: entry.voiceLine }
     }
   }
 
@@ -160,9 +161,19 @@ export function hitTest(x: number, y: number, plan: LayoutPlan, score: Score): H
   const first = notesWithLayout[0]
   const last = notesWithLayout[notesWithLayout.length - 1]
   if (x < first.slotX) {
-    return { kind: "note", partId: bandPartId, measureIndex: measure.measureIndex, noteIndex: first.noteIndex, noteId: first.noteId }
+    return { kind: "note", partId: bandPartId, measureIndex: measure.measureIndex, noteIndex: first.noteIndex, noteId: first.noteId, voiceLine: first.voiceLine }
   }
-  return { kind: "note", partId: bandPartId, measureIndex: measure.measureIndex, noteIndex: last.noteIndex, noteId: last.noteId }
+  return { kind: "note", partId: bandPartId, measureIndex: measure.measureIndex, noteIndex: last.noteIndex, noteId: last.noteId, voiceLine: last.voiceLine }
+}
+
+// 1-based voice line whose numeral centre is nearest to y (an unsplit note → 1).
+function nearestVoiceLine(lineYs: number[], y: number, fontSize: number): number {
+  const centreOffset = numeralCapH(fontSize) / 2
+  let best = 0
+  for (let i = 1; i < lineYs.length; i++) {
+    if (Math.abs(lineYs[i] - centreOffset - y) < Math.abs(lineYs[best] - centreOffset - y)) best = i
+  }
+  return best + 1
 }
 
 // ── Annotation drag-drop target resolution ───────────────────────────────────

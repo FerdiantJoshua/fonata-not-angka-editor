@@ -4,7 +4,7 @@ import { createMeasure, createMeasureProperty } from "../accessors/factory"
 import { makeId } from "../accessors/id"
 import { noteTicks, durationTicks } from "../accessors/ticks"
 import { expectedMeasureLength, pickupBeatOffsetTicks } from "../accessors/access"
-import { makeRest, makeDot, greedyFill } from "../accessors/note-factory"
+import { makeRest, makeDot, greedyFill, withoutDivisi } from "../accessors/note-factory"
 import { locateTupletGroupRange, tupletPosition } from "./tuplets"
 import type { CursorPosition } from "../../store/useEditorStore"
 import { clamp } from "@/lib/utils"
@@ -137,7 +137,7 @@ function expandRest(duration: "whole" | "half"): Note[] {
 // (only pitch/rest identity and a fresh id change). This is select mode's pitch-replace
 // primitive (§3.4.1/§7.1): the cursor stays put — editing, not entering — which makes
 // pitch replace tuplet-safe for free (duration/tuplet/voice are spread from the existing
-// note, never resized).
+// note, never resized). A result that is no longer a "note" loses its split pitches.
 export function replaceInPlaceAtCursor(
   score: Score,
   cursor: CursorPosition,
@@ -150,7 +150,11 @@ export function replaceInPlaceAtCursor(
       measures: p.measures.map((m, i) =>
         i !== measureIndex ? m : {
           ...m,
-          notes: m.notes.map((n, ni) => (ni !== noteIndex ? n : build(n))),
+          notes: m.notes.map((n, ni) => {
+            if (ni !== noteIndex) return n
+            const built = build(n)
+            return built.type === "note" ? built : withoutDivisi(built)
+          }),
         }
       ),
     }
@@ -321,6 +325,7 @@ function buildReplaceSeq(existing: Note, duration: Duration): Note[] {
       tuplet: null,
       tied: existing.tied,
       articulations: existing.articulations,
+      ...(existing.divisi ? { divisi: existing.divisi } : {}),
     }
     if (duration === "whole") {
       seq = [baseNote, makeDot("quarter", voice), makeDot("quarter", voice), makeDot("quarter", voice)]

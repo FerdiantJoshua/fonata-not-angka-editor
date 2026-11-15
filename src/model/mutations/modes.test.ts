@@ -19,6 +19,7 @@ function makeEditorState(patch: Partial<EditorState> = {}): EditorState {
     selectedSlurId: null,
     selectedMeasureIndex: null,
     selectedVoltaId: null,
+    cursorVoiceLine: 1,
     ...patch,
   }
 }

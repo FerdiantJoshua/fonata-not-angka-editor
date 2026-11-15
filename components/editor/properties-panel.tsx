@@ -82,12 +82,16 @@ const ANNOTATION_TYPE_LABELS: Record<Annotation["type"], string> = {
 }
 
 interface NoteProperties {
+  type?: "note" | "rest" | "dot"
   degree: number | null
   duration: Duration
   octave: number
   accidental: Accidental | null
   articulations: ArticulationMark[]
   tied: boolean
+  voiceLine?: number          // cursor's voice line (divisi)
+  voiceLineCount?: number
+  linePitches?: { degree: number; octave: number; accidental: Accidental | null }[]   // index 0 = line 1
 }
 
 interface PropertiesPanelProps {
@@ -99,6 +103,8 @@ interface PropertiesPanelProps {
   onDisplaySettingsChange: (patch: Partial<ScoreDisplaySettings>) => void
   onZoomChange: (zoom: number) => void
   onNotePropertyChange: (property: string, value: unknown) => void
+  onVoiceLineSelect?: (line: number) => void
+  onVoiceLineRemove?: (line: number) => void
   onRemoveSlur?: () => void
   selectedSlur?: Slur | null
   onSlurDirectionChange?: (direction: "above" | "below") => void
@@ -149,6 +155,8 @@ export function PropertiesPanel({
   onDisplaySettingsChange,
   onZoomChange,
   onNotePropertyChange,
+  onVoiceLineSelect,
+  onVoiceLineRemove,
   onRemoveSlur,
   selectedSlur,
   onSlurDirectionChange,
@@ -241,6 +249,8 @@ export function PropertiesPanel({
           <NotePropertiesForm
             properties={noteProperties}
             onChange={onNotePropertyChange}
+            onVoiceLineSelect={onVoiceLineSelect}
+            onVoiceLineRemove={onVoiceLineRemove}
             onRemoveSlur={onRemoveSlur}
           />
         )}
@@ -1146,13 +1156,75 @@ function VoltaForm({
   )
 }
 
+const MAX_DIVISI_LINES_SHOWN = 3   // mirrors MAX_DIVISI_LINES in the model
+
+function SplitPitchesBlock({
+  properties,
+  onVoiceLineSelect,
+  onVoiceLineRemove,
+}: {
+  properties: NoteProperties
+  onVoiceLineSelect?: (line: number) => void
+  onVoiceLineRemove?: (line: number) => void
+}) {
+  const lines = properties.linePitches ?? []
+  const currentLine = properties.voiceLine ?? 1
+  const accidentalMark = (accidental: Accidental | null) =>
+    accidental === "sharp" ? "#" : accidental === "flat" ? "b" : accidental === "natural" ? "♮" : ""
+  const octaveMark = (octave: number) =>
+    octave === 0 ? "" : octave > 0 ? ` ${"·".repeat(octave)}↑` : ` ${"·".repeat(-octave)}↓`
+  return (
+    <>
+      <Separator />
+      <div className="flex flex-col gap-1.5" data-testid="split-pitches">
+        <Label className="text-xs text-muted-foreground">Split pitches</Label>
+        {lines.map((pitch, index) => {
+          const line = index + 1
+          return (
+            <div key={line} className="flex items-center gap-1">
+              <button
+                onClick={() => onVoiceLineSelect?.(line)}
+                aria-current={currentLine === line}
+                className={cn("toolbar-btn h-7 flex-1 justify-start px-2 text-xs", currentLine === line && "active")}
+              >
+                Line {line}: {pitch.degree}{accidentalMark(pitch.accidental)}{octaveMark(pitch.octave)}
+              </button>
+              {line > 1 && (
+                <button
+                  onClick={() => onVoiceLineRemove?.(line)}
+                  aria-label={`Remove line ${line}`}
+                  className="toolbar-btn h-7 w-7 text-xs"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          )
+        })}
+        {lines.length < MAX_DIVISI_LINES_SHOWN && (
+          <button
+            onClick={() => onVoiceLineSelect?.(lines.length + 1)}
+            className={cn("toolbar-btn h-7 text-xs", currentLine === lines.length + 1 && "active")}
+          >
+            + Add line {lines.length + 1} (then type 1–7)
+          </button>
+        )}
+      </div>
+    </>
+  )
+}
+
 function NotePropertiesForm({
   properties,
   onChange,
+  onVoiceLineSelect,
+  onVoiceLineRemove,
   onRemoveSlur,
 }: {
   properties: NoteProperties
   onChange: (property: string, value: unknown) => void
+  onVoiceLineSelect?: (line: number) => void
+  onVoiceLineRemove?: (line: number) => void
   onRemoveSlur?: () => void
 }) {
   const degreeNames = ["", "Do", "Re", "Mi", "Fa", "Sol", "La", "Si"]
@@ -1217,6 +1289,14 @@ function NotePropertiesForm({
           ))}
         </div>
       </div>
+
+      {properties.type === "note" && (
+        <SplitPitchesBlock
+          properties={properties}
+          onVoiceLineSelect={onVoiceLineSelect}
+          onVoiceLineRemove={onVoiceLineRemove}
+        />
+      )}
 
       <Separator />
 

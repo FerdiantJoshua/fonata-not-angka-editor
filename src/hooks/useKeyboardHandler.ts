@@ -53,6 +53,10 @@ import {
   toggleTupletOnSelection,
   resolveVoltaAction,
   applyVoltaAction,
+  clampVoiceLine,
+  setDivisiPitch,
+  updateDivisiPitch,
+  removeDivisiLine,
 } from "@/src/model/mutations"
 import { setClipboard, getClipboard, readClipboardForPaste, isLyricClipboard } from "@/src/model/clipboard"
 import { partById, noteAtCursor, annotationsAtSlot } from "@/src/model/accessors"
@@ -520,6 +524,59 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
       return result.score
     }
     return score
+  }
+
+  // ── Divisi voice lines (select + input; annotation mode keeps its own Alt+↑/↓) ──
+  // Alt+↓/↑: move along the stack, incl. the empty next line.
+  // On line 2/3: pitch keys edit that line in place, no advance. Other keys fall through.
+  if (cursorPosition && !e.ctrlKey && !e.shiftKey && !e.metaKey && e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    e.preventDefault()
+    const wanted = editorState.cursorVoiceLine + (e.key === "ArrowDown" ? 1 : -1)
+    setEditorState({ cursorVoiceLine: clampVoiceLine(score, cursorPosition, wanted, true) })
+    return
+  }
+  const voiceLine = editorState.cursorVoiceLine
+  if (cursorPosition && voiceLine > 1 && !(editorState.selection && editorState.selection.length > 1)) {
+    const applyEdit = (edit: (base: Score) => Score) => {
+      const base = scoreForEdit()
+      const next = edit(base)
+      if (next !== base) setScore(next)
+    }
+    const plain = !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
+    const degreeKey = plain ? DEGREE_KEYS[e.key] : undefined
+    if (degreeKey !== undefined) {
+      e.preventDefault()
+      applyEdit((base) => setDivisiPitch(base, cursorPosition, voiceLine, degreeKey))
+      return
+    }
+    if (plain && e.key === "0") { e.preventDefault(); return }
+    if (e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault()
+      applyEdit((base) => updateDivisiPitch(base, cursorPosition, voiceLine, { octaveDelta: e.key === "ArrowUp" ? 1 : -1 }))
+      return
+    }
+    const accidental =
+      e.shiftKey && !e.ctrlKey && e.key === "S" ? "sharp"
+      : e.shiftKey && !e.ctrlKey && e.key === "F" ? "flat"
+      : plain && e.key === "n" ? "natural"
+      : plain && e.key === "/" ? "sharp"
+      : plain && e.key === "\\" ? "flat"
+      : null
+    if (accidental) {
+      e.preventDefault()
+      applyEdit((base) => updateDivisiPitch(base, cursorPosition, voiceLine, { toggleAccidental: accidental }))
+      return
+    }
+    if (!e.ctrlKey && (e.key === "Delete" || e.key === "Backspace")) {
+      e.preventDefault()
+      const base = scoreForEdit()
+      const next = removeDivisiLine(base, cursorPosition, voiceLine)
+      if (next !== base) {
+        setScore(next)
+        setEditorState({ cursorVoiceLine: clampVoiceLine(next, cursorPosition, voiceLine, false) })
+      }
+      return
+    }
   }
 
   // Mode transitions

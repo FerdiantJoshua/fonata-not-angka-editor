@@ -1,7 +1,7 @@
 import type { Score, Note, ClipboardPayload, AnnotationSeed } from "../types"
 import { makeId } from "../accessors/id"
 import { noteTicks } from "../accessors/ticks"
-import { remapNoteIds } from "../accessors/note-factory"
+import { remapNoteIds, withoutDivisi } from "../accessors/note-factory"
 import { partById } from "../accessors/access"
 import { resolveNoteSequence, noteIdToCursorPosition } from "./navigation"
 import { placeSequence } from "./entry"
@@ -246,7 +246,7 @@ export function clearRangeToRests(
           if (!idSet.has(n.id)) return n
           lastCursor = { partId, measureIndex: mi, noteIndex: ni }
           if (firstCursor === null) firstCursor = lastCursor
-          return { ...n, id: makeId(), type: "rest" as const, degree: null, octave: 0, accidental: null, articulations: [], tied: false }
+          return withoutDivisi({ ...n, id: makeId(), type: "rest" as const, degree: null, octave: 0, accidental: null, articulations: [], tied: false })
         })
         return { ...m, notes }
       }),

@@ -23,6 +23,7 @@ function makeEditorState(overrides: Partial<EditorState> = {}): EditorState {
     selectedSlurId: null,
     selectedMeasureIndex: null,
     selectedVoltaId: null,
+    cursorVoiceLine: 1,
     ...overrides,
   }
 }

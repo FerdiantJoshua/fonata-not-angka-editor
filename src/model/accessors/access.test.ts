@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest"
 import { makeTestPart as makePart, makeTestScore as makeScore } from "../test-helpers"
-import { annotationsAtSlot, effectiveTimeSignatures, effectiveTonicMode, resolveChangeLabelStyle } from "./access"
+import { annotationsAtSlot, effectiveTimeSignatures, effectiveTonicMode, resolveChangeLabelStyle, voiceLineCount, voiceLinePitch } from "./access"
 import { DEMO_SCORE } from "../demo-score"
-import type { Annotation, KeyChange } from "../types"
+import type { Annotation, KeyChange, Note } from "../types"
 
 function makeAnnotation(id: string, overrides: Partial<Annotation> = {}): Annotation {
   return {
@@ -113,5 +113,28 @@ describe("effectiveTimeSignatures — label style", () => {
     const [first, second] = effectiveTimeSignatures(score)
     expect(first).toEqual(second)
     expect(Object.keys(first).sort()).toEqual(["denominator", "numerator"])
+  })
+})
+
+describe("voiceLineCount / voiceLinePitch", () => {
+  const base: Note = { id: "n", type: "note", degree: 1, octave: 0, accidental: null, duration: "quarter", voice: 1, tuplet: null, tied: false, articulations: [] }
+  const split = (divisi: Note["divisi"]): Note => ({ ...base, divisi })
+
+  it("counts 1 for an unsplit note and a rest", () => {
+    expect(voiceLineCount(base)).toBe(1)
+    expect(voiceLineCount({ ...base, type: "rest", degree: null })).toBe(1)
+  })
+
+  it("counts split pitches", () => {
+    expect(voiceLineCount(split([{ degree: 3, octave: 0, accidental: null }]))).toBe(2)
+    expect(voiceLineCount(split([{ degree: 3, octave: 0, accidental: null }, { degree: 5, octave: 0, accidental: null }]))).toBe(3)
+  })
+
+  it("returns each line's pitch and null for a missing line", () => {
+    const note = split([{ degree: 3, octave: 1, accidental: "flat" }])
+    expect(voiceLinePitch(note, 1)).toEqual({ degree: 1, octave: 0, accidental: null })
+    expect(voiceLinePitch(note, 2)).toEqual({ degree: 3, octave: 1, accidental: "flat" })
+    expect(voiceLinePitch(note, 3)).toBeNull()
+    expect(voiceLinePitch({ ...base, type: "rest", degree: null }, 1)).toBeNull()
   })
 })

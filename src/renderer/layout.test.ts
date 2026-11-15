@@ -3,8 +3,8 @@ import { DEFAULT_DISPLAY_SETTINGS, BAR_NUMBER_BOX_WIDTH, PAGE_PIXEL_SIZES } from
 import { DEMO_SCORE } from "@/src/model/demo-score"
 import { makeTestPart as makePart, makeTestScore as makeScore } from "@/src/model/test-helpers"
 import { collapseMeasures } from "@/src/model/mutations"
-import type { Score, LyricLine } from "@/src/model/types"
-import { computeLayout, flattenRows, packSpanLevels, ANNOTATION_BAND_BOTTOM_GAP, CUE_LOW_DOT_EXTENT, VOLTA_BAND_HEIGHT, creditColumns, creditLineStep, barNumberBoxHeight } from "./layout"
+import type { Score, LyricLine, Note } from "@/src/model/types"
+import { computeLayout, DIVISI_LINE_PITCH_SCALE, flattenRows, packSpanLevels, ANNOTATION_BAND_BOTTOM_GAP, CUE_LOW_DOT_EXTENT, VOLTA_BAND_HEIGHT, creditColumns, creditLineStep, barNumberBoxHeight } from "./layout"
 import type { Annotation } from "@/src/model/types"
 
 describe("packSpanLevels — interval-overlap packing", () => {
@@ -559,5 +559,95 @@ describe("creditColumns / header height (Pass 1)", () => {
     const composerOnly = firstRowY(baseScore({ composer: "b" }))
     const withArranger = firstRowY(baseScore({ composer: "b", arranger: "c" }))
     expect(Math.abs(withArranger - composerOnly - creditLineStep(fontSize))).toBeLessThanOrEqual(1)
+  })
+})
+
+describe("computeLayout — divisi stacks (Pass 1)", () => {
+  const FONT_SIZE = DEFAULT_DISPLAY_SETTINGS.fontSize
+  const pitch = (degree: 1 | 2 | 3 | 4 | 5 | 6 | 7, octave = 0) => ({ degree, octave, accidental: null })
+
+  // First measure: 4 quarter notes; `divisiByIndex` splits the chosen ones.
+  function scoreWithDivisi(
+    divisiByIndex: Record<number, NonNullable<Note["divisi"]>>,
+    options: { lyrics?: boolean; octaves?: number[] } = {},
+  ): Score {
+    const part = makePart("s", "S", 1)
+    part.measures[0].notes = part.measures[0].notes.map((rest, i) => ({
+      ...rest,
+      type: "note" as const,
+      degree: 1 as const,
+      octave: options.octaves?.[i] ?? 0,
+      ...(divisiByIndex[i] ? { divisi: divisiByIndex[i] } : {}),
+    }))
+    if (options.lyrics) {
+      part.lyricLines = [{
+        verseNumber: 1,
+        syllables: Object.fromEntries(part.measures[0].notes.map((n) => [n.id, { text: "la", connector: "none" as const }])),
+      }]
+    }
+    return makeScore([part])
+  }
+
+  const rowOf = (score: Score) => computeLayout(score, 794).pages[0].rows[0]
+  const layoutOf = (score: Score, noteIndex: number) => {
+    const row = rowOf(score)
+    return row.measures[0].noteLayouts[score.parts[0].measures[0].notes[noteIndex].id]
+  }
+
+  it("a 2-line note sits half a step above and below the part baseline", () => {
+    const score = scoreWithDivisi({ 1: [pitch(3)] })
+    const baseline = rowOf(score).partBaselines["s"]
+    const layout = layoutOf(score, 1)
+    expect(layout.lineYs).toHaveLength(2)
+    expect(layout.lineYs[0]).toBeCloseTo(baseline - layout.linePitch / 2)
+    expect(layout.lineYs[1]).toBeCloseTo(baseline + layout.linePitch / 2)
+    expect(layout.y).toBe(layout.lineYs[0])
+    expect(layout.bottomY).toBe(layout.lineYs[1])
+  })
+
+  it("a 3-line note sits one step above, on, and one step below the baseline", () => {
+    const score = scoreWithDivisi({ 2: [pitch(3), pitch(5)] })
+    const baseline = rowOf(score).partBaselines["s"]
+    const layout = layoutOf(score, 2)
+    expect(layout.lineYs[0]).toBeCloseTo(baseline - layout.linePitch)
+    expect(layout.lineYs[1]).toBeCloseTo(baseline)
+    expect(layout.lineYs[2]).toBeCloseTo(baseline + layout.linePitch)
+  })
+
+  it("an unsplit note in the same row keeps y === partBaseline", () => {
+    const score = scoreWithDivisi({ 1: [pitch(3)] })
+    const baseline = rowOf(score).partBaselines["s"]
+    const unsplit = layoutOf(score, 0)
+    expect(unsplit.y).toBe(baseline)
+    expect(unsplit.lineYs).toEqual([baseline])
+    expect(unsplit.bottomY).toBe(baseline)
+  })
+
+  it("an inner octave dot widens the step", () => {
+    const plain = layoutOf(scoreWithDivisi({ 1: [pitch(3)] }), 1).linePitch
+    const lowerDot = layoutOf(scoreWithDivisi({ 1: [pitch(3, 1)] }), 1).linePitch
+    const upperBelowDot = layoutOf(scoreWithDivisi({ 1: [pitch(3)] }, { octaves: [0, -1, 0, 0] }), 1).linePitch
+    expect(plain).toBe(FONT_SIZE * DIVISI_LINE_PITCH_SCALE)
+    expect(lowerDot).toBeGreaterThan(plain)
+    expect(upperBelowDot).toBeGreaterThan(plain)
+  })
+
+  it("a row without a split keeps every note on the baseline and the row with a 3-line note grows by the stack's half-heights", () => {
+    const plainRow = rowOf(scoreWithDivisi({}))
+    const splitRow = rowOf(scoreWithDivisi({ 2: [pitch(3), pitch(5)] }))
+    const step = FONT_SIZE * DIVISI_LINE_PITCH_SCALE
+    expect(splitRow.height - plainRow.height).toBeCloseTo(2 * step)
+    expect(splitRow.partBaselines["s"] - plainRow.partBaselines["s"]).toBeCloseTo(step)
+    // Rest of the row is untouched: a row with no split has every note on the part baseline.
+    const plainScore = scoreWithDivisi({})
+    const plainLayouts = Object.values(rowOf(plainScore).measures[0].noteLayouts)
+    expect(plainLayouts.every((layout) => layout.y === plainRow.partBaselines["s"] && layout.bottomY === layout.y)).toBe(true)
+  })
+
+  it("the lyric band starts below the lowest line", () => {
+    const score = scoreWithDivisi({ 2: [pitch(3), pitch(5)] }, { lyrics: true })
+    const row = rowOf(score)
+    const layout = layoutOf(score, 2)
+    expect(row.partLyricTops["s"][0]).toBeGreaterThan(layout.bottomY)
   })
 })

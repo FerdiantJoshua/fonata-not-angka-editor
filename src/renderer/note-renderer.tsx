@@ -1,6 +1,6 @@
 import type { Score, Note, ScoreDisplaySettings } from "@/src/model"
 import { OVERLINE_COUNT, SCORE_FONT } from "@/src/model"
-import { effectiveTimeSignatures, pickupBeatOffsetTicks } from "@/src/model/accessors"
+import { effectiveTimeSignatures, pickupBeatOffsetTicks, voiceLinePitch } from "@/src/model/accessors"
 import type { LayoutPlan, NoteLayout } from "./layout"
 import { numeralCapH, flattenRows } from "./layout"
 
@@ -64,13 +64,22 @@ export function numeralHalfW(fontSize: number): number { return fontSize * 0.35 
 
 // ── Element renderers ───────────────────────────────────────────────────────
 
-function renderNumeral(note: Note, noteLayout: NoteLayout, fontSize: number): React.ReactElement {
-  const text = note.degree !== null ? String(note.degree) : "0"
+// One voice line's drawn pitch. `keySuffix` is "" for line 1, so an unsplit note keeps its keys.
+interface LineGlyph {
+  degree: number | null
+  octave: number
+  accidental: Note["accidental"]
+  y: number           // numeral baseline of this line
+  keySuffix: string
+}
+
+function renderNumeral(note: Note, glyph: LineGlyph, noteLayout: NoteLayout, fontSize: number): React.ReactElement {
+  const text = glyph.degree !== null ? String(glyph.degree) : "0"
   return (
     <text
-      key={`${note.id}-num`}
+      key={`${note.id}-num${glyph.keySuffix}`}
       x={noteLayout.x}
-      y={noteLayout.y}
+      y={glyph.y}
       textAnchor="middle"
       dominantBaseline="auto"
       fontFamily={SCORE_FONT}
@@ -82,27 +91,28 @@ function renderNumeral(note: Note, noteLayout: NoteLayout, fontSize: number): Re
   )
 }
 
-function renderAccidental(note: Note, noteLayout: NoteLayout, fontSize: number): React.ReactElement | null {
-  if (!note.accidental) return null
+function renderAccidental(note: Note, glyph: LineGlyph, noteLayout: NoteLayout, fontSize: number): React.ReactElement | null {
+  if (!glyph.accidental) return null
   const hw = numeralHalfW(fontSize)
-  const top = noteLayout.y - numeralCapH(fontSize)
+  const top = glyph.y - numeralCapH(fontSize)
+  const key = `${note.id}-acc${glyph.keySuffix}`
 
-  if (note.accidental === "sharp") {
+  if (glyph.accidental === "sharp") {
     return (
       <line
-        key={`${note.id}-acc`}
-        x1={noteLayout.x - hw} y1={noteLayout.y}
+        key={key}
+        x1={noteLayout.x - hw} y1={glyph.y}
         x2={noteLayout.x + hw} y2={top}
         stroke="#1a1a1a" strokeWidth={ACCIDENTAL_STROKE_WIDTH} strokeLinecap="round"
       />
     )
   }
-  if (note.accidental === "flat") {
+  if (glyph.accidental === "flat") {
     return (
       <line
-        key={`${note.id}-acc`}
+        key={key}
         x1={noteLayout.x - hw} y1={top}
-        x2={noteLayout.x + hw} y2={noteLayout.y}
+        x2={noteLayout.x + hw} y2={glyph.y}
         stroke="#1a1a1a" strokeWidth={ACCIDENTAL_STROKE_WIDTH} strokeLinecap="round"
       />
     )
@@ -110,9 +120,9 @@ function renderAccidental(note: Note, noteLayout: NoteLayout, fontSize: number):
   // natural — right of numeral, baseline-aligned
   return (
     <text
-      key={`${note.id}-acc`}
+      key={key}
       x={noteLayout.x + numeralHalfW(fontSize) + NATURAL_X_GAP}
-      y={noteLayout.y}
+      y={glyph.y}
       textAnchor="start"
       dominantBaseline="auto"
       fontFamily={SCORE_FONT}
@@ -124,22 +134,22 @@ function renderAccidental(note: Note, noteLayout: NoteLayout, fontSize: number):
   )
 }
 
-function renderOctaveDots(note: Note, noteLayout: NoteLayout, fontSize: number): React.ReactElement[] {
-  const { octave } = note
+function renderOctaveDots(note: Note, glyph: LineGlyph, noteLayout: NoteLayout, fontSize: number): React.ReactElement[] {
+  const { octave } = glyph
   if (octave === 0) return []
   const els: React.ReactElement[] = []
   const count = Math.abs(octave)
   const r = OCTAVE_DOT_RADIUS
   const step = r * 2 + OCTAVE_DOT_SPACING  // vertical distance between stacked dots
   // First dot sits just above/below the numeral; additional dots stack further out
-  const baseAboveY = noteLayout.y - numeralCapH(fontSize) - r - OCTAVE_DOT_GLYPH_GAP
-  const baseBelowY = noteLayout.y + r + OCTAVE_DOT_GLYPH_GAP
+  const baseAboveY = glyph.y - numeralCapH(fontSize) - r - OCTAVE_DOT_GLYPH_GAP
+  const baseBelowY = glyph.y + r + OCTAVE_DOT_GLYPH_GAP
 
   for (let i = 0; i < count; i++) {
     const cy = octave > 0
       ? baseAboveY - i * step   // stack upward for octave above
       : baseBelowY + i * step   // stack downward for octave below
-    els.push(<circle key={`${note.id}-oct-${i}`} cx={noteLayout.x} cy={cy} r={r} fill="#1a1a1a" />)
+    els.push(<circle key={`${note.id}-oct${glyph.keySuffix}-${i}`} cx={noteLayout.x} cy={cy} r={r} fill="#1a1a1a" />)
   }
   return els
 }
@@ -300,13 +310,18 @@ export function renderNotes(
           if (note.type === "dot") {
             pageElements.push(renderDotNote(note, noteLayout))
           } else if (note.type === "rest") {
-            pageElements.push(renderNumeral(note, noteLayout, fontSize))
+            pageElements.push(renderNumeral(note, { degree: null, octave: 0, accidental: null, y: noteLayout.y, keySuffix: "" }, noteLayout, fontSize))
           } else {
-            // note
-            pageElements.push(renderNumeral(note, noteLayout, fontSize))
-            const acc = renderAccidental(note, noteLayout, fontSize)
-            if (acc) pageElements.push(acc)
-            pageElements.push(...renderOctaveDots(note, noteLayout, fontSize))
+            // note — one numeral + octave dots + accidental per voice line (a split note has up to 3)
+            noteLayout.lineYs.forEach((lineY, lineIndex) => {
+              const pitch = voiceLinePitch(note, lineIndex + 1)
+              if (!pitch) return
+              const glyph: LineGlyph = { ...pitch, y: lineY, keySuffix: lineIndex === 0 ? "" : `-L${lineIndex + 1}` }
+              pageElements.push(renderNumeral(note, glyph, noteLayout, fontSize))
+              const acc = renderAccidental(note, glyph, noteLayout, fontSize)
+              if (acc) pageElements.push(acc)
+              pageElements.push(...renderOctaveDots(note, glyph, noteLayout, fontSize))
+            })
             // articulations are rendered in another pass articulation-renderer.tsx
           }
 

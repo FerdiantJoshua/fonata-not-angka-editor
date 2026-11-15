@@ -27,6 +27,7 @@ function makeEditorState(patch: Partial<EditorState> = {}): EditorState {
     selectedSlurId: null,
     selectedMeasureIndex: null,
     selectedVoltaId: null,
+    cursorVoiceLine: 1,
     ...patch,
   }
 }
@@ -998,5 +999,99 @@ describe("Escape steps back one level at a time", () => {
     const ctx = makeContext({ e: makeKey("Escape"), editorState: makeEditorState({ mode: "lyrics", cursorPosition: null }) })
     dispatchKeyDown(ctx)
     expect(ctx.setEditorState).toHaveBeenCalledWith(expect.objectContaining({ mode: "select" }))
+  })
+})
+
+// ── Divisi voice lines ───────────────────────────────────────────────────────
+
+describe("divisi voice-line keys", () => {
+  const pitch = { degree: 3 as const, octave: 0, accidental: null }
+  // Note 0 splits to 2 lines, note 1 is plain; notes are pitched quarters.
+  function splitScore(): Score {
+    const part = makePart("p1", "S", 1)
+    part.measures[0].notes = part.measures[0].notes.map((rest, i) => ({
+      ...rest, type: "note" as const, degree: 1 as const, octave: 0,
+      ...(i === 0 ? { divisi: [pitch] } : {}),
+    }))
+    return makeScore([part])
+  }
+  const cursor = (noteIndex: number) => ({ partId: "p1", measureIndex: 0, noteIndex })
+
+  function press(key: string, options: { mods?: Partial<Pick<KeyboardEvent, "ctrlKey" | "shiftKey" | "altKey">>; line?: 1 | 2 | 3; noteIndex?: number; mode?: EditorState["mode"] } = {}) {
+    const score = splitScore()
+    const ctx = makeContext({
+      score,
+      e: makeKey(key, options.mods),
+      editorState: makeEditorState({ mode: options.mode ?? "select", cursorPosition: cursor(options.noteIndex ?? 0), cursorVoiceLine: options.line ?? 1 }),
+    })
+    dispatchKeyDown(ctx)
+    const written = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Score | undefined
+    const patch = (ctx.setEditorState as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Partial<EditorState> | undefined
+    return { ctx, written, patch, note: written?.parts[0].measures[0].notes[options.noteIndex ?? 0] }
+  }
+
+  it("Alt+↓ / Alt+↑ move along the stack, onto the empty line, in select and input mode", () => {
+    for (const mode of ["select", "input"] as const) {
+      expect(press("ArrowDown", { mods: { altKey: true }, mode }).patch).toEqual({ cursorVoiceLine: 2 })
+      expect(press("ArrowDown", { mods: { altKey: true }, mode, line: 2 }).patch).toEqual({ cursorVoiceLine: 3 })
+      expect(press("ArrowUp", { mods: { altKey: true }, mode, line: 2 }).patch).toEqual({ cursorVoiceLine: 1 })
+    }
+  })
+
+  it("Alt+↓ stops at the first empty line", () => {
+    expect(press("ArrowDown", { mods: { altKey: true }, noteIndex: 1 }).patch).toEqual({ cursorVoiceLine: 2 })
+    expect(press("ArrowDown", { mods: { altKey: true }, noteIndex: 1, line: 2 }).patch).toEqual({ cursorVoiceLine: 2 })
+  })
+
+  it("annotation mode still cycles stacks on Alt+↓", () => {
+    const { ctx } = press("ArrowDown", { mods: { altKey: true }, mode: "annotation" })
+    expect((ctx.setEditorState as ReturnType<typeof vi.fn>).mock.calls.some(([p]) => "cursorVoiceLine" in (p as object))).toBe(false)
+  })
+
+  it("1–7 on an empty line creates the split pitch without moving the cursor, also in input mode", () => {
+    for (const mode of ["select", "input"] as const) {
+      const { note, ctx } = press("5", { line: 2, noteIndex: 1, mode })
+      expect(note?.divisi).toEqual([{ degree: 5, octave: 0, accidental: null }])
+      expect(note?.degree).toBe(1)
+      expect((ctx.setEditorState as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled()
+    }
+  })
+
+  it("1–7 on line 2 replaces that pitch only", () => {
+    const { note } = press("6", { line: 2 })
+    expect(note?.divisi?.[0].degree).toBe(6)
+    expect(note?.degree).toBe(1)
+  })
+
+  it("octave and accidental keys act on line 2 only", () => {
+    const octave = press("ArrowUp", { mods: { ctrlKey: true }, line: 2 }).note
+    expect(octave?.divisi?.[0].octave).toBe(1)
+    expect(octave?.octave).toBe(0)
+    const flat = press("F", { mods: { shiftKey: true }, line: 2 }).note
+    expect(flat?.divisi?.[0].accidental).toBe("flat")
+    expect(flat?.accidental).toBeNull()
+    expect(press("/", { line: 2 }).note?.divisi?.[0].accidental).toBe("sharp")
+  })
+
+  it("Delete removes the line and re-clamps the cursor line", () => {
+    const { note, patch } = press("Delete", { line: 2 })
+    expect(note && "divisi" in note).toBe(false)
+    expect(patch).toEqual({ cursorVoiceLine: 1 })
+  })
+
+  it("0 is ignored on line 2", () => {
+    expect(press("0", { line: 2 }).written).toBeUndefined()
+  })
+
+  it("a duration key on line 2 acts on the note", () => {
+    const { written } = press("4", { mods: { shiftKey: true }, line: 2 })
+    expect(written?.parts[0].measures[0].notes[0].duration).toBe("eighth")
+    expect(written?.parts[0].measures[0].notes[0].divisi).toHaveLength(1)
+  })
+
+  it("on line 1 the existing keys are unchanged", () => {
+    const { note } = press("6", { line: 1 })
+    expect(note?.degree).toBe(6)
+    expect(note?.divisi).toHaveLength(1)
   })
 })

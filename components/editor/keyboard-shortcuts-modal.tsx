@@ -66,6 +66,9 @@ const shortcutGroups: ShortcutGroup[] = [
       { keys: ["/"], description: "Toggle sharp (alias)" },
       { keys: ["\\"], description: "Toggle flat (alias)" },
       { keys: ["N"], description: "Toggle natural" },
+      { keys: ["Alt", "↓"], description: "Voice line down (split pitch; next empty line adds one, max 3)" },
+      { keys: ["Alt", "↑"], description: "Voice line up" },
+      { keys: ["1", "–", "7"], description: "On line 2–3: set that split pitch in place (no advance). Octave, accidental keys and Delete act on that line too" },
     ],
   },
   {

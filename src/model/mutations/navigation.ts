@@ -1,5 +1,6 @@
 import type { Score, PartShownLookup } from "../types"
-import { partById, noteAtCursor } from "../accessors/access"
+import { MAX_DIVISI_LINES } from "../constants"
+import { partById, noteAtCursor, voiceLineCount } from "../accessors/access"
 import type { CursorPosition } from "../../store/useEditorStore"
 
 // Only the group's head measure carries collapseGroupSize; interior measures just carry collapsed:true.
@@ -13,6 +14,18 @@ export function groupHeadAndSize(score: Score, measureIndex: number): { headInde
     if (smp.collapseGroupSize !== null) return { headIndex: i, size: smp.collapseGroupSize }
   }
   return null
+}
+
+// Pulls a wanted voice line into range for the note under `pos`. `allowEmpty` lets it land on
+// the next free line (count + 1, max MAX_VOICE_LINES) — used by explicit line picks; cursor
+// moves pass false so the line only survives where it already exists. Rests, dots and a missing
+// note give 1.
+export function clampVoiceLine(score: Score, pos: CursorPosition | null, wanted: number, allowEmpty: boolean): 1 | 2 | 3 {
+  const note = pos ? noteAtCursor(score, pos) : undefined
+  if (!note || note.type !== "note") return 1
+  const count = voiceLineCount(note)
+  const max = allowEmpty ? Math.min(count + 1, MAX_DIVISI_LINES) : count
+  return Math.max(1, Math.min(Math.round(wanted), max)) as 1 | 2 | 3
 }
 
 // ── Hidden-row skipping (Part.hideWhenEmpty) ─────────────────────────────────

@@ -8,7 +8,7 @@ import { parseNotangka, serializeNotangka } from "./notangka-file"
 import { DEMO_SCORE } from "../model/demo-score"
 import { CURRENT_VERSION } from "../model/constants"
 import { createMeasure } from "../model/accessors/factory"
-import { makeTestScore } from "../model/test-helpers"
+import { makeTestPart, makeTestScore } from "../model/test-helpers"
 import type { Score } from "../model"
 
 const SAMPLE_DIR = resolve(__dirname, "../../sample")
@@ -112,5 +112,24 @@ describe("round trip — change label style (3.6)", () => {
     }
     void score
     expectSuccessfulRoundTrip(styled)
+  })
+})
+
+describe("round trip — divisi (3.7)", () => {
+  it("split pitches survive save → open at the current version", () => {
+    const part = makeTestPart("s", "S", 1)
+    const [first, ...rest] = part.measures[0].notes
+    part.measures[0].notes = [
+      { ...first, type: "note", degree: 1, divisi: [{ degree: 3, octave: 0, accidental: "flat" }, { degree: 5, octave: -1, accidental: null }] },
+      ...rest,
+    ]
+    expectSuccessfulRoundTrip(makeTestScore([part]))
+  })
+
+  it("a 3.6 file loads with no divisi field added", () => {
+    const text = serializeNotangka(makeTestScore([makeTestPart("s", "S", 1)]), {}).replace(/"version":\s*"3\.7"/g, '"version": "3.6"')
+    const result = parseNotangka(text)
+    expect(result.kind).toBe("success")
+    if (result.kind === "success") expect(JSON.stringify(result.score)).not.toContain("divisi")
   })
 })

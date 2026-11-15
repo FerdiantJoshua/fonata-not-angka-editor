@@ -424,6 +424,21 @@ Spec bumped v18→v19. Active part now follows the cursor on every navigation ke
 
 ---
 
+## divisi-split-pitch (format 3.7)
+
+**What:** a part can split for a beat or two (S → S1 + S2) with up to 2 extra pitches on one note, stacked in the row.
+
+**Why `Note.divisi`, not extra `Note`s with `Note.voice`:**
+- Every tick sum, slot, cursor index, delete, fill and clipboard path treats `Measure.notes` as one line. Voice-2 notes would count as extra rhythm everywhere.
+- Same rhythm twice can drift apart. One note = one rhythm.
+- Cost: independent rhythms later need a migration (each split pitch → its own note with the host's duration). Mechanical.
+
+**Rejected:** "sticky" cursor line across unsplit notes. A forgotten line 2 would turn a pitch replace into a split.
+
+**MusicXML:** a divisi note is a chord (`<chord/>`). Mapping is in spec §4.4. No export/import code yet.
+
+---
+
 ## Framework note: Next.js → Vite (M1, 2026)
 
 The UI prototype scaffold used Next.js 16.2 to generate the baseline UI, but a pure client-side app doesn't need SSR — Vite was chosen for smaller bundle size and to avoid SSR concepts leaking into editor code. Migration was done early (M1) while the cost was still low.
