@@ -431,9 +431,10 @@ Slurs SHALL be stored in `Score.slurs: Slur[]`. The `Note` interface SHALL NOT h
 ### Requirement: Annotations stored at Score level
 
 `Score.annotations` SHALL be `Annotation[]`. No `dynamic` or `textAbove` on Note. The
-`AnnotationType` union SHALL be `"dynamic" | "text" | "modulationCue" | "tempoChange"`. It SHALL
+`AnnotationType` union SHALL be `"dynamic" | "text" | "modulationCue" | "tempoChange" | "hairpin" | "navigation" | "rehearsal"`. It SHALL
 NOT include `"keyChange"`: key changes are measure-boundary events stored on `Measure.keyChange`,
-not as free-floating, note-anchored annotations.
+not as free-floating, note-anchored annotations. A `"rehearsal"` annotation SHALL have `partId: null`,
+`noteId: null` and `endNoteId: null`, and a value of 1 to 4 characters.
 
 #### Scenario: Dynamic marking on a specific note
 - **WHEN** an `mf` dynamic is placed at the start of bar 5
@@ -446,6 +447,10 @@ not as free-floating, note-anchored annotations.
 #### Scenario: Key change is not an annotation type
 - **WHEN** a key change is set at a measure
 - **THEN** it is stored on `Measure.keyChange` and `Score.annotations` contains no entry of type `keyChange` (no such `AnnotationType` value exists)
+
+#### Scenario: Rehearsal mark is a measure-anchored annotation
+- **WHEN** a rehearsal mark `A` is added at bar 9
+- **THEN** `Score.annotations` has `{ type: "rehearsal", value: "A", measureIndex: 8, partId: null, noteId: null, endNoteId: null }`
 
 ### Requirement: Line breaks stored as array on Score, not on Measure
 
@@ -475,12 +480,15 @@ Default values:
 - `showBarNumbers`: `true` — when false, bar number boxes are omitted from both the on-screen score and printed output.
 - `showAllPartsOnFirstSystem`: `false` — when true, the first system row shows every visible part, even parts whose `hideWhenEmpty` flag would hide them there (see score-renderer).
 - `lyricFontSize`: `null` — lyric text size in px. `null` means "follow the score font": the lyric size is `fontSize × 0.82`, so it keeps tracking the global font-size setting. A number sets the lyric size independently of `fontSize`.
+- `showChords`: `true` — when false, chord symbols are omitted from both the on-screen score and printed output, and no chord band is reserved. The chords stay in `Score.chords`.
 
 `pageSize` and `showBarNumbers` were introduced in format version `1.1` and are optional on read: a score saved at version `1.0` omits them and SHALL take the defaults above.
 
 `showAllPartsOnFirstSystem` was introduced in format version `3.1` and is optional on read: a score saved at version `3.0` or earlier omits it and SHALL take the default above.
 
 `lyricFontSize` was introduced in format version `3.3` and is optional on read: a score saved at version `3.2` or earlier omits it and SHALL take the default above, so its lyrics render at exactly the size they had before.
+
+`showChords` was introduced in format version `3.8` and is optional on read: a score saved at version `3.7` or earlier omits it and SHALL take the default above.
 
 #### Scenario: Display settings persist with the file
 - **WHEN** a score is saved to `.notangka` and reloaded
@@ -513,6 +521,14 @@ Default values:
 #### Scenario: Explicit lyric size is independent of the global font size
 - **WHEN** `lyricFontSize` is 14 and the user changes `fontSize` from 16 to 20
 - **THEN** lyric text stays at 14px and survives a save/reload unchanged
+
+#### Scenario: Version 3.7 scores show chords
+- **WHEN** a score saved at format version `3.7` is loaded
+- **THEN** `showChords` is `true`
+
+#### Scenario: Hidden chords survive a round-trip
+- **WHEN** a score with `showChords: false` and two chords is saved and reloaded
+- **THEN** `showChords` is still `false` and both chords are still in `Score.chords`
 
 ### Requirement: Demo score exercises all rendering features
 
@@ -636,7 +652,7 @@ Introducing `Score.pageBreaks` SHALL be an additive change under the `.notangka`
 
 ### Requirement: Format version constant and MINOR-bump semantics
 
-The application SHALL define a single current format version constant, and it SHALL be the only place the current `.notangka` format version is stated. Its value SHALL be `"3.7"`.
+The application SHALL define a single current format version constant, and it SHALL be the only place the current `.notangka` format version is stated. Its value SHALL be `"3.8"`.
 
 The `"MAJOR.MINOR"` convention (spec §3.18) SHALL have these enforceable consequences:
 
@@ -673,6 +689,11 @@ The `"MAJOR.MINOR"` convention (spec §3.18) SHALL have these enforceable conseq
 
 - **WHEN** the optional `Note.divisi` field is introduced
 - **THEN** the version moves from `"3.6"` to `"3.7"` and no migration step is registered
+
+#### Scenario: Chords and rehearsal marks are a MINOR bump
+
+- **WHEN** `Score.chords`, `displaySettings.showChords` and the `"rehearsal"` annotation type are introduced
+- **THEN** the version moves from `"3.7"` to `"3.8"` and no migration step is registered
 
 ### Requirement: Measure properties are a score-wide single source
 
@@ -881,3 +902,31 @@ A split pitch has no duration, tuplet, tie or id of its own. It is not a separat
 
 - **WHEN** a split pitch is added to a note with `voice: 1`
 - **THEN** the note still has `voice: 1` and no note with `voice: 2` is created
+
+### Requirement: Chords are stored at Score level
+
+`Score.chords` SHALL be a list of chord symbols, each `{ id, measureIndex, tickOffset, text }`, stored at Score level like `slurs`, `annotations` and `voltas`. A chord SHALL NOT be stored on a part, a measure or a note. `tickOffset` is a non-negative whole number of ticks from the measure's start, in the fixed chord tick unit: ticks per quarter note = the least common multiple of `DEFAULT_DIVISION` and every allowed tuplet size (2 to 11), which is 27720 today. It is derived from those constants, never written as a literal, and is independent of the measure's layout division. `text` is non-empty. No two chords share a `measureIndex` and `tickOffset`. `Score.chords` is optional on read and defaults to empty.
+
+#### Scenario: Chord shape
+
+- **WHEN** a chord `G7` is typed at the start of beat 3 of bar 5 in 4/4
+- **THEN** `Score.chords` has `{ id: <id>, measureIndex: 4, tickOffset: 55440, text: "G7" }` (two quarter notes × 27720)
+
+#### Scenario: Older score has no chords
+
+- **WHEN** a score saved at format version `3.7` is loaded
+- **THEN** `Score.chords` is empty
+
+### Requirement: Tuplet size is limited to 2 to 11
+
+A tuplet's `ratio.actual` SHALL be a whole number from 2 to 11. The bounds SHALL be defined once, as shared constants, and every place that needs them (file validation, the chord tick unit) SHALL read those constants. The editor's own tuplet entry (`Alt+2` to `Alt+7`) is unchanged: it stays inside the limit.
+
+#### Scenario: Largest allowed tuplet
+
+- **WHEN** a score holds an 11-tuplet
+- **THEN** it is a valid score, and every note position in that measure is a whole number in the chord tick unit
+
+#### Scenario: Chord unit follows the constants
+
+- **WHEN** `DEFAULT_DIVISION` or the tuplet bounds change
+- **THEN** the chord tick unit changes with them, with no other number to update
