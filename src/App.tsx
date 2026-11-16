@@ -19,7 +19,7 @@ import { useLayoutPlan } from "@/src/hooks/useLayoutPlan"
 import { buildPartShownLookup } from "@/src/renderer/layout"
 import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration, BarlineType } from "@/src/model"
 import { PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "@/src/model"
-import { makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode, displayBarNumber, voiceLineCount, voiceLinePitch } from "@/src/model/accessors"
+import { makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode, displayBarNumber, voiceLineCount, voiceLinePitch, noteStartChordTick } from "@/src/model/accessors"
 import {
   toggleSlurOnSelection, setSlurDirection, removeSlurById, resolveNoteSequence, addVerse, removeVerse, moveVerse,
   upsertDynamic, createAnnotation, createHairpin, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
@@ -36,6 +36,7 @@ import {
   setRepeatStart, setRepeatEnd, setRepetitionCount,
   removeVolta, setVoltaText, setVoltaRange, resolveVoltaAction, applyVoltaAction,
   setBarlineEnd, setMeasurePartialLength, enterMode, commitLyricDraft, deselectAll, findAnnotationAtSlot,
+  moveChordCursor, dropChordsPastChangedLengths, MODE_REJECT_MESSAGE, addRehearsalMark,
   clampVoiceLine, setDivisiPitch, updateDivisiPitch, removeDivisiLine,
 } from "@/src/model/mutations"
 import type { HitRegion } from "@/src/renderer/hit-testing"
@@ -44,7 +45,7 @@ import { useUnsavedChangesGuard } from "@/src/hooks/useUnsavedChangesGuard"
 import { usePrintDocumentTitle } from "@/src/hooks/usePrintDocumentTitle"
 import { Toaster } from "@/components/ui/toaster"
 import { toast } from "@/hooks/use-toast"
-import { COLLAPSE_REJECT_MESSAGE } from "@/src/model"
+import { collapseRejectMessage } from "@/src/model"
 import type { CursorPosition, EditorState } from "@/src/store/useEditorStore"
 import { parseNotangka, serializeNotangka, type ExportPrefs } from "@/src/io/notangka-file"
 
@@ -231,7 +232,7 @@ export default function NotAngkaEditor() {
     if (action.kind === "collapse") {
       const result = collapseMeasures(score, action.startIndex, action.count)
       if (result.rejected) {
-        toast({ title: "Can't collapse", description: COLLAPSE_REJECT_MESSAGE[result.rejected], variant: "destructive" })
+        toast({ title: "Can't collapse", description: collapseRejectMessage(result.rejected, result.blockingMark), variant: "destructive" })
         return
       }
       setScore(result.score)
@@ -424,13 +425,24 @@ export default function NotAngkaEditor() {
 
   // Clicking a note moves the cursor; it never changes mode. What the click means for the
   // in-progress edit depends on the current mode.
+  // A refused switch (chord mode while chords are hidden) changes nothing and shows a toast.
   const applyModeResult = (result: ReturnType<typeof enterMode>) => {
+    if (result.rejected) {
+      toast({ ...MODE_REJECT_MESSAGE[result.rejected], variant: "destructive" })
+      return
+    }
     if (result.score !== score) setScore(result.score)
     setEditorState(result.editorStatePatch)
     if (Object.keys(result.uiStatePatch).length > 0) setUiState(result.uiStatePatch)
   }
 
   const handleNoteRegionHit = (region: Extract<HitRegion, { kind: "note" }>, pickVoiceLine = false) => {
+    if (editorState.mode === "chord") {
+      // Chord mode: a note click moves the chord cursor to the slot where that note starts.
+      const tickOffset = noteStartChordTick(score, region.partId, region.measureIndex, region.noteIndex) ?? 0
+      applyModeResult(moveChordCursor(score, editorState, { measureIndex: region.measureIndex, tickOffset }, region.partId))
+      return
+    }
     const cursorPosition = { partId: region.partId, measureIndex: region.measureIndex, noteIndex: region.noteIndex }
     const patch: Partial<EditorState> = { cursorPosition, activePart: region.partId, selection: null, selectionAnchor: null }
     if (pickVoiceLine) patch.cursorVoiceLine = region.voiceLine as 1 | 2 | 3
@@ -507,8 +519,14 @@ export default function NotAngkaEditor() {
       return
     }
     switch (region.kind) {
+      case "chord": {
+        // Clicking a chord enters chord mode on its slot. Already there: just move the cursor.
+        const slot = { measureIndex: region.measureIndex, tickOffset: region.tickOffset }
+        applyModeResult(editorState.mode === "chord" ? moveChordCursor(score, editorState, slot) : enterMode(score, editorState, "chord", slot))
+        return
+      }
       case "note":
-        if (gesture.kind === "click" && gesture.shiftKey) {
+        if (gesture.kind === "click" && gesture.shiftKey && editorState.mode !== "chord") {
           handleShiftClickNote(region)
         } else {
           // Only a plain click picks the clicked voice line; double-click and the rest use line 1.
@@ -516,6 +534,7 @@ export default function NotAngkaEditor() {
         }
         return
       case "collapsedBlock":
+        if (editorState.mode === "chord") return   // a collapsed block has no chord slots
         if (gesture.kind === "dblclick") {
           setScore(expandMeasures(score, region.measureIndex).score)
           return
@@ -626,7 +645,7 @@ export default function NotAngkaEditor() {
     }
     const result = collapseMeasures(score, startIndex, count)
     if (result.rejected) {
-      toast({ title: "Can't collapse", description: COLLAPSE_REJECT_MESSAGE[result.rejected], variant: "destructive" })
+      toast({ title: "Can't collapse", description: collapseRejectMessage(result.rejected, result.blockingMark), variant: "destructive" })
       return
     }
     setScore(result.score)
@@ -724,11 +743,16 @@ export default function NotAngkaEditor() {
   }
 
   const handleScoreChange = (patch: Partial<Score>) => {
-    setScore({ ...score, ...patch })
+    // A new score meter changes measure lengths: chords past a measure's new end go with it.
+    setScore(dropChordsPastChangedLengths(score, { ...score, ...patch }))
   }
 
   const handleDisplaySettingsChange = (patch: Partial<ScoreDisplaySettings>) => {
-    setScore({ ...score, displaySettings: { ...score.displaySettings, ...patch } })
+    // Hiding chords while in chord mode: save the draft and leave the mode first.
+    const left = patch.showChords === false && editorState.mode === "chord" ? enterMode(score, editorState, "select") : null
+    if (left) setEditorState(left.editorStatePatch)
+    const base = left?.score ?? score
+    setScore({ ...base, displaySettings: { ...base.displaySettings, ...patch } })
   }
 
   const handleZoomChange = (zoom: number) => setUiState({ zoom })
@@ -908,6 +932,17 @@ export default function NotAngkaEditor() {
     setUiState({ panelMode: "annotation" })
   }
 
+  // Rehearsal mark at the annotation cursor's measure, whatever band the cursor is in.
+  // A measure holds one mark: a second press selects the existing one.
+  const handleAddRehearsalMark = () => {
+    const pos = editorState.cursorPosition
+    if (editorState.mode !== "annotation" || !pos) return
+    const result = addRehearsalMark(score, pos.measureIndex)
+    if (result.score !== score) setScore(result.score)
+    setEditorState({ selectedAnnotationId: result.id })
+    setUiState({ panelMode: "annotation" })
+  }
+
   // Inserts a crescendo over the range selection, or the note under the cursor if no range.
   // No-op with neither. Direction switches later from the properties panel.
   const handleAddHairpin = () => {
@@ -1071,15 +1106,11 @@ export default function NotAngkaEditor() {
         }}
         isSlurActive={isSlurActive}
         editorMode={editorState.mode}
-        onModeChange={(mode) => {
-          const result = enterMode(score, editorState, mode)
-          if (result.score !== score) setScore(result.score)
-          if (Object.keys(result.editorStatePatch).length > 0) setEditorState(result.editorStatePatch)
-          if (Object.keys(result.uiStatePatch).length > 0) setUiState(result.uiStatePatch)
-        }}
+        onModeChange={(mode) => applyModeResult(enterMode(score, editorState, mode))}
         onPlaceDynamic={handlePlaceDynamic}
         onAddHairpin={handleAddHairpin}
         onAddTextAnnotation={handleAddTextAnnotation}
+        onAddRehearsalMark={handleAddRehearsalMark}
         collapseState={collapseState}
         onCollapseToggle={handleCollapseToggle}
         voltaState={voltaState}

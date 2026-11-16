@@ -226,7 +226,7 @@ function drawRepetitionCountLabel(
   ds: Score["displaySettings"],
   key: string,
 ): React.ReactElement {
-  const y = (row.voltaBandTop ?? row.bandStackTop) + ds.fontSize * REPETITION_COUNT_FONT_SCALE - REPETITION_COUNT_GAP
+  const y = (row.voltaBandTop ?? row.labelBandTop) + ds.fontSize * REPETITION_COUNT_FONT_SCALE - REPETITION_COUNT_GAP
   return (
     <text
       key={key}

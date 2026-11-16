@@ -1,6 +1,7 @@
-import type { Score, Note, Part, MeasureProperty, Annotation, LyricLine, PartShownLookup } from "@/src/model"
-import { computeNoteTicks, expectedMeasureLength, hasPickup, measureCount, voiceLineCount, voiceLinePitch } from "@/src/model/accessors"
+import type { Score, Note, Part, Annotation, LyricLine, PartShownLookup, ChordSymbol } from "@/src/model"
+import { computeNoteTicks, computeDivision, expectedMeasureLength, hasPickup, measureCount, voiceLineCount, voiceLinePitch, chordSlotTicks, chordTicksPerLayoutTick } from "@/src/model/accessors"
 import { parseCue, cueHasDotsBelow } from "./cue-syntax"
+import { chordTextWidth } from "./chord-text"
 import {
   DEFAULT_DIVISION,
   BASE_NOTE_WIDTH,
@@ -68,8 +69,12 @@ export interface RowLayout {
   partAnnotationTops: Record<string, number> // partId → baseline of the part's annotation band; absent if no annotations in the row
   systemAnnotationTop: number | null  // topmost system-band (partId:null) annotation baseline; null if none in the row
   voltaBandTop: number | null  // absolute SVG y where the volta bracket pass draws; null if no volta touches this row (v31)
+  rehearsalBandTop: number | null  // top y of the rehearsal band (the stack's topmost band); null if no rehearsal mark in this row
+  labelBandTop: number         // top y of the key/meter label band: bandStackTop, pushed down by the rehearsal band when there is one
+  chordBandTop: number | null  // chord text baseline; null if the row has no shown chord (or showChords is off)
+  chordCursorBaseline: number  // baseline for the Chord Mode cursor / draft: chordBandTop, or where the band would sit when none is reserved
   barlineTop: number     // absolute SVG y where barlines start (below bar-number-box padding, above first-part note content)
-  bandStackTop: number   // absolute SVG y of the top of the first part's top-band stack (key/meter label → volta → system → part annotation bands); every band anchors here
+  bandStackTop: number   // absolute SVG y of the top of the first part's top-band stack (rehearsal → key/meter label → volta → system → chord → part annotation bands); every band anchors here
   barNumberBoxTop: number  // absolute SVG y of the top of the bar-number box; its bottom never goes below the top of the first part's note content
   contentX: number       // absolute SVG x where measures begin (after label + bar-number box)
   rowContentBottom: number  // absolute SVG y of the bottom of the last part's content (for barlines)
@@ -109,6 +114,7 @@ interface PrelimMeasure {
   tickSlots: TickSlot[]
   division: number
   noteTickMap: Map<string, { tickOffset: number; voice: number; partId: string }>
+  hasShownChord: boolean   // at least one chord is drawn in this measure (showChords on, chord before the content end)
   isCollapsedBlock?: boolean
   collapsedCount?: number
 }
@@ -151,7 +157,20 @@ interface RowPositions {
   barNumberBoxTop: number
   systemAnnotationTop: number | null
   voltaBandTop: number | null
+  rehearsalBandTop: number | null
+  labelBandTop: number
+  chordBandTop: number | null
+  chordCursorBaseline: number
   rowContentBottom: number
+}
+
+// Heights of the first part's top bands that are not annotation bands. 0 = band not reserved in this row.
+// Stack order, top down: rehearsal, label, volta, system annotation, chord, first part's annotation band.
+interface TopBandHeights {
+  rehearsalBandH: number
+  labelBandH: number
+  voltaBandH: number
+  chordBandH: number
 }
 
 // ── Span-annotation interval ordering & packing ─────────────────────────────
@@ -195,26 +214,7 @@ export function numeralCapH(fontSize: number): number { return fontSize * 0.75 }
 // ── Duration helpers ────────────────────────────────────────────────────────
 // Tick arithmetic lives in src/model/accessors/ticks.ts; re-exported for the layout pipeline.
 
-export { computeNoteTicks }
-
-// ── computeDivision ─────────────────────────────────────────────────────────
-
-function gcd(a: number, b: number): number {
-  return b === 0 ? a : gcd(b, a % b)
-}
-function lcm(a: number, b: number): number {
-  return (a / gcd(a, b)) * b
-}
-
-export function computeDivision(notes: Note[]): number {
-  let div = DEFAULT_DIVISION
-  for (const note of notes) {
-    if (note.tuplet !== null) {
-      div = lcm(div, note.tuplet.ratio.actual)
-    }
-  }
-  return div
-}
+export { computeNoteTicks, computeDivision }
 
 // ── Text measurement ────────────────────────────────────────────────────────
 
@@ -257,7 +257,6 @@ const HEADER_SUBTITLE_GAP = 6
 export const HEADER_ATTRIBUTION_FONT_SCALE = 0.9  // composer/lyricist/arranger line (shared with header-renderer)
 // px between credit lines, added to the font height. Same gap the arranger always had (shared with header-renderer).
 export const HEADER_CREDIT_LINE_GAP = 6
-const ARRANGER_PREFIX = "Arr. "
 const HEADER_KEYLINE_FONT_SCALE = 1.2      // key/time/tempo line
 const HEADER_KEYLINE_GAP = 8
 // Tempo line (line 2 of the key block) — header-renderer.tsx positions it from these same two values.
@@ -279,12 +278,12 @@ function creditLines(credit: string | null): string[] {
 
 // Credit columns of the title block. Height estimate and renderer both read this, so they can't drift.
 // `right` = composer lines, then arranger lines (from index arrangerStart).
+// The arranger is drawn as typed: no automatic prefix (v3.8). arrangerStart only names React keys.
 export function creditColumns(score: Score): { left: string[]; right: string[]; arrangerStart: number } {
   const left = creditLines(score.lyricist)
   const composer = creditLines(score.composer)
   if (composer.length > 0 && score.composerLabel) composer[0] = `${score.composerLabel}: ${composer[0]}`
   const arranger = creditLines(score.arranger)
-  if (arranger.length > 0) arranger[0] = `${ARRANGER_PREFIX}${arranger[0]}`
   return { left, right: [...composer, ...arranger], arrangerStart: composer.length }
 }
 
@@ -325,6 +324,34 @@ export const ANNOTATION_FONT_SCALE = 0.85   // annotation text size relative to 
 export const ANNOTATION_STACK_STEP_EXTRA = 2  // px added to annotation font size per stacked slot (shared with annotation-renderer)
 export const CUE_LOW_DOT_EXTENT = 4         // px a cue's low dots add to its band (shared with annotation-renderer)
 export const ANNOTATION_BAND_BOTTOM_GAP = 6 // px gap below annotation text before the next content (shared with layout.test.ts)
+// Chords (v3.8). Upright, regular weight, so they read apart from italic annotations.
+export const CHORD_FONT_SCALE = 0.85        // chord text size relative to score fontSize (shared with chord-renderer)
+export const CHORD_BAND_BOTTOM_GAP = 6      // px gap below chord text before the next band or the notes
+export const CHORD_SLOT_GAP = 3             // px kept clear on each side of a chord inside its slot
+const CHORD_NUMERAL_WIDTH_SCALE = 0.5       // numeral glyph width as a fraction of fontSize; puts a chord's left edge on its numeral's left edge
+// Rehearsal marks (v3.8). Bold text in a box, in the row's topmost band.
+export const REHEARSAL_FONT_SCALE = 0.95    // rehearsal text size relative to score fontSize (shared with annotation-renderer)
+export const REHEARSAL_BOX_PAD_X = 4        // px between the text and the box's left / right edge
+export const REHEARSAL_BOX_PAD_Y = 2        // px between the text and the box's top / bottom edge
+const REHEARSAL_BAND_BOTTOM_GAP = 4         // px gap below the box before the next band
+
+export function rehearsalBoxHeight(fontSize: number): number {
+  return fontSize * REHEARSAL_FONT_SCALE + 2 * REHEARSAL_BOX_PAD_Y
+}
+
+// Left x of a chord drawn on a slot whose numeral is centred at slotCenterX.
+export function chordTextX(slotCenterX: number, fontSize: number): number {
+  return slotCenterX - (fontSize * CHORD_NUMERAL_WIDTH_SCALE) / 2
+}
+
+// The tick slot of a chord position (chord tick unit) in a laid-out measure. Undefined when the
+// position is not a slot: chords hidden, chord past the content end, or a collapsed block.
+export function chordSlotAt(measure: MeasureLayout, chordTickOffset: number): TickSlot | undefined {
+  if (measure.isCollapsedBlock) return undefined
+  const layoutTick = chordTickOffset / chordTicksPerLayoutTick(measure.division)
+  return measure.tickSlots.find((slot) => slot.tickOffset === layoutTick)
+}
+
 export function barNumberBoxHeight(fontSize: number): number {
   return fontSize + BAR_NUMBER_BOX_HEIGHT_EXTRA   // px — the bar-number box's height; shares height with the top bands
 }
@@ -419,12 +446,23 @@ function noteBelowBaselineH(note: Note, fontSize: number, linePitch: number): nu
 // ── Phase 1: build per-measure tick slots ────────────────────────────────────
 
 function buildPrelimMeasures(
+  score: Score,
   visibleParts: Part[],
-  measureProperties: MeasureProperty[],
   numMeasures: number,
-  displaySettings: Score["displaySettings"],
   measureText: MeasureTextFn,
 ): PrelimMeasure[] {
+  const { measureProperties, displaySettings } = score
+  const chordFontSize = displaySettings.fontSize * CHORD_FONT_SCALE
+
+  // Chords per measure, only when they are shown. Hidden chords must not change the page at all.
+  const chordsByMeasure = new Map<number, ChordSymbol[]>()
+  if (displaySettings.showChords) {
+    for (const chord of score.chords) {
+      if (!chordsByMeasure.has(chord.measureIndex)) chordsByMeasure.set(chord.measureIndex, [])
+      chordsByMeasure.get(chord.measureIndex)!.push(chord)
+    }
+  }
+
   const syllableWidthCache = new Map<string, number>()
   function getSyllableWidth(text: string): number {
     if (!syllableWidthCache.has(text)) {
@@ -447,6 +485,7 @@ function buildPrelimMeasures(
           tickSlots: [],
           division: DEFAULT_DIVISION,
           noteTickMap: new Map(),
+          hasShownChord: false,
           isCollapsedBlock: true,
           collapsedCount: count,
         })
@@ -488,6 +527,23 @@ function buildPrelimMeasures(
     for (const [, info] of noteTickMap) {
       if (info.voice === 1) tickSet.add(info.tickOffset)
     }
+
+    // Chords: merge the measure's chord slots into its ticks, so a chord whose notes were
+    // rewritten (no note starts there any more) still gets a slot of its own. Each shown
+    // chord also asks its slot for room: text width + CHORD_SLOT_GAP on both sides.
+    // Chord ticks are in the fixed chord unit; `/ chordScale` converts to this measure's ticks.
+    const chordWidthAtTick = new Map<number, number>()
+    const measureChords = chordsByMeasure.get(mi)
+    if (measureChords) {
+      const chordScale = chordTicksPerLayoutTick(division)
+      const chordByChordTick = new Map(measureChords.map((chord) => [chord.tickOffset, chord]))
+      for (const chordTick of chordSlotTicks(score, mi)) {
+        const layoutTick = chordTick / chordScale
+        tickSet.add(layoutTick)
+        const chord = chordByChordTick.get(chordTick)
+        if (chord) chordWidthAtTick.set(layoutTick, chordTextWidth(chord.text, chordFontSize, measureText))
+      }
+    }
     const sortedTicks = Array.from(tickSet).sort((a, b) => a - b)
 
     // Build map: tickOffset → notes at that tick (voice 1, all parts)
@@ -523,20 +579,26 @@ function buildPrelimMeasures(
       }
     }
 
-    // Build tick slots
-    const tickSlots: TickSlot[] = []
-    let relX = MEASURE_LEFT_PAD
-    for (const tick of sortedTicks) {
+    // Slot widths: the widest of the notes, the lyric syllables and the chord at each tick.
+    const slotWidths = sortedTicks.map((tick) => {
       const notesHere = notesAtTick.get(tick) ?? []
       let minW = 0
       for (const { note } of notesHere) {
         minW = Math.max(minW, slotMinWidth(note, displaySettings.fontSize))
       }
       const lyricW = lyricWidthAtTick.get(tick) ?? 0
-      const slotW = Math.max(minW, lyricW, MIN_SLOT_WIDTH)
-      tickSlots.push({ tickOffset: tick, x: relX, width: slotW })
-      relX += slotW
-    }
+      const chordW = chordWidthAtTick.has(tick) ? chordWidthAtTick.get(tick)! + 2 * CHORD_SLOT_GAP : 0
+      return Math.max(minW, lyricW, chordW, MIN_SLOT_WIDTH)
+    })
+    separateNeighbouringChords(sortedTicks, slotWidths, chordWidthAtTick)
+
+    // Build tick slots
+    const tickSlots: TickSlot[] = []
+    let relX = MEASURE_LEFT_PAD
+    sortedTicks.forEach((tick, slotIndex) => {
+      tickSlots.push({ tickOffset: tick, x: relX, width: slotWidths[slotIndex] })
+      relX += slotWidths[slotIndex]
+    })
 
     result.push({
       measureIndex: mi,
@@ -544,10 +606,28 @@ function buildPrelimMeasures(
       tickSlots,
       division,
       noteTickMap,
+      hasShownChord: chordWidthAtTick.size > 0,
     })
   }
 
   return result
+}
+
+// A chord starts at its numeral's left edge (near the slot centre), so it can reach past its own
+// slot. This keeps two chords of one measure apart: when a chord would touch the next chord,
+// its slot grows until CHORD_SLOT_GAP is left between them. Mutates slotWidths.
+function separateNeighbouringChords(sortedTicks: number[], slotWidths: number[], chordWidthAtTick: Map<number, number>): void {
+  const chordSlotIndexes = sortedTicks.flatMap((tick, slotIndex) => (chordWidthAtTick.has(tick) ? [slotIndex] : []))
+  for (let i = 0; i + 1 < chordSlotIndexes.length; i++) {
+    const current = chordSlotIndexes[i]
+    const next = chordSlotIndexes[i + 1]
+    // Distance from this chord's left edge to the next chord's left edge = centre to centre.
+    let centreDistance = slotWidths[current] / 2 + slotWidths[next] / 2
+    for (let between = current + 1; between < next; between++) centreDistance += slotWidths[between]
+    const shortfall = chordWidthAtTick.get(sortedTicks[current])! + CHORD_SLOT_GAP - centreDistance
+    // Only half of a slot's extra width lands between the two centres, so add twice the shortfall.
+    if (shortfall > 0) slotWidths[current] += 2 * shortfall
+  }
 }
 
 // ── Phase 1b: measure duration validation ───────────────────────────────────
@@ -731,6 +811,7 @@ function computeAnnotationBandMetrics(
     const groupCount = new Map<string, number>()
     for (const a of annotations) {
       if (a.endNoteId !== null) continue
+      if (a.type === "rehearsal") continue   // own band at the top of the stack, never packed into the system band
       if (!groupMeasureIdxs.has(a.measureIndex) || a.partId !== null) continue
       const key = `${a.measureIndex}:${a.noteId ?? ""}:${annotationAlignment(a)}`
       groupCount.set(key, (groupCount.get(key) ?? 0) + 1)
@@ -814,6 +895,18 @@ function groupTouchesVolta(score: Score, group: RowGroup): boolean {
 
 function computeVoltaBandH(score: Score, group: RowGroup): number {
   return groupTouchesVolta(score, group) ? VOLTA_BAND_HEIGHT : 0
+}
+
+// ── Phase 3a4: chord band and rehearsal band heights (v3.8) ──────────────────
+// Both are reserved only in rows that have something to draw in them.
+
+function computeChordBandH(group: RowGroup, fontSize: number): number {
+  return group.measures.some((pm) => pm.hasShownChord) ? fontSize * CHORD_FONT_SCALE + CHORD_BAND_BOTTOM_GAP : 0
+}
+
+function computeRehearsalBandH(score: Score, groupMeasureIdxs: Set<number>, fontSize: number): number {
+  const hasMark = score.annotations.some((a) => a.type === "rehearsal" && groupMeasureIdxs.has(a.measureIndex))
+  return hasMark ? rehearsalBoxHeight(fontSize) + REHEARSAL_BAND_BOTTOM_GAP : 0
 }
 
 // Effective annotation band height for a single part (0 when no annotations in row).
@@ -923,10 +1016,10 @@ function computePartHeightBudgets(
   visibleParts: Part[],
   partOrder: string[],
   annMetrics: AnnotationBandMetrics,
-  labelBandH: number,
-  voltaBandH: number,
+  bands: TopBandHeights,
   displaySettings: Score["displaySettings"],
 ): PartHeightBudgets {
+  const { rehearsalBandH, labelBandH, voltaBandH, chordBandH } = bands
   const { partDepths, sysAnnotationBandH, bandH, stackStepH, partCueExtra } = annMetrics
   const fontSize = displaySettings.fontSize
 
@@ -959,9 +1052,10 @@ function computePartHeightBudgets(
       const firstPartBandH = resolvePartAnnotationBandH(partDepths, part.id, bandH, stackStepH, partCueExtra)
       // No first-part annotation band + a system band present: add one more
       // ANNOTATION_BAND_BOTTOM_GAP, else the system band sits too close to the notes below.
-      const noFirstPartBandExtraGap = firstPartBandH === 0 && sysAnnotationBandH > 0 ? ANNOTATION_BAND_BOTTOM_GAP : 0
-      // Label → volta → system band, then the part band below the system band.
-      const bandsAboveNotesH = labelBandH + voltaBandH + sysAnnotationBandH +
+      // Not needed when a chord band sits between them: the chord band has its own bottom gap.
+      const noFirstPartBandExtraGap = firstPartBandH === 0 && chordBandH === 0 && sysAnnotationBandH > 0 ? ANNOTATION_BAND_BOTTOM_GAP : 0
+      // Rehearsal → label → volta → system → chord band, then the part band below.
+      const bandsAboveNotesH = rehearsalBandH + labelBandH + voltaBandH + sysAnnotationBandH + chordBandH +
         (firstPartBandH > 0 ? PART_ANNOTATION_TOP_GAP : noFirstPartBandExtraGap)
       bandStackH = bandsAboveNotesH + firstPartBandH
       aboveReserveH = Math.max(barNumberBoxHeight(fontSize), bandStackH)
@@ -985,26 +1079,33 @@ function computeRowPositions(
   partOrder: string[],
   heights: PartHeightBudgets,
   annMetrics: AnnotationBandMetrics,
-  voltaBandH: number,
-  labelBandH: number,
+  bands: TopBandHeights,
   displaySettings: Score["displaySettings"],
   rowY: number,
 ): RowPositions {
+  const { rehearsalBandH, labelBandH, voltaBandH, chordBandH } = bands
   const { maxAbove, maxBelow, firstPartNaturalAbove, aboveReserveH, bandStackH } = heights
-  const { partDepths, sysMaxDepth, bandH, ascent, stackStepH, partCueExtra } = annMetrics
+  const { partDepths, sysMaxDepth, sysAnnotationBandH, bandH, ascent, stackStepH, partCueExtra } = annMetrics
   const fontSize = displaySettings.fontSize
   const firstPartId = partOrder[0]
 
   // The first part's top region [rowY, notesTop] holds the band stack (bottom-aligned, keeping
-  // its distance to the notes) and the bar-number box (top-aligned). The key/meter label
-  // band is the stack's top band, then the volta band, then the system annotation band.
+  // its distance to the notes) and the bar-number box (top-aligned). Top down: rehearsal band,
+  // key/meter label band, volta band, system annotation band, chord band, part annotation band.
   const notesTop = rowY + aboveReserveH
   const bandStackTop = notesTop - bandStackH
   const barNumberBoxTop = notesTop - aboveReserveH
-  const voltaBandTop: number | null = voltaBandH > 0 ? bandStackTop + labelBandH : null
+  const rehearsalBandTop: number | null = rehearsalBandH > 0 ? bandStackTop : null
+  const labelBandTop = bandStackTop + rehearsalBandH
+  const voltaBandTop: number | null = voltaBandH > 0 ? labelBandTop + labelBandH : null
   const systemAnnotationTop: number | null = sysMaxDepth > 0
-    ? bandStackTop + labelBandH + voltaBandH + ascent
+    ? labelBandTop + labelBandH + voltaBandH + ascent
     : null
+  // Chord band: directly below the system band. When no band is reserved, the cursor overlay
+  // still draws at this position, so entering Chord Mode never changes row geometry.
+  const chordBandTopEdge = labelBandTop + labelBandH + voltaBandH + sysAnnotationBandH
+  const chordBandTop: number | null = chordBandH > 0 ? chordBandTopEdge + fontSize * CHORD_FONT_SCALE : null
+  const chordCursorBaseline = chordBandTop ?? chordBandTopEdge - CHORD_BAND_BOTTOM_GAP
 
   const partTops: Record<string, number> = {}
   const partContentTops: Record<string, number> = {}
@@ -1078,6 +1179,10 @@ function computeRowPositions(
     barNumberBoxTop,
     systemAnnotationTop,
     voltaBandTop,
+    rehearsalBandTop,
+    labelBandTop,
+    chordBandTop,
+    chordCursorBaseline,
     rowContentBottom: partY - displaySettings.lineSpacing,  // drop the last inter-part gap
   }
 }
@@ -1191,7 +1296,7 @@ export function computeLayout(
   const labelColWidth = displaySettings.voiceLabelWidth + (displaySettings.showBarNumbers ? BAR_NUMBER_BOX_WIDTH : 0)
   const maxRowWidth = canvasWidth - marginsPx.left - marginsPx.right - labelColWidth
 
-  const prelimMeasures = buildPrelimMeasures(visibleParts, score.measureProperties, numMeasures, displaySettings, measureText)
+  const prelimMeasures = buildPrelimMeasures(score, visibleParts, numMeasures, measureText)
   const invalidMeasures = computeInvalidMeasures(score, visibleParts, prelimMeasures)
   const rowGroups = packMeasuresIntoRows(prelimMeasures, score.lineBreaks, score.pageBreaks, score.measuresPerRow, maxRowWidth, hasPickup(score))
 
@@ -1233,17 +1338,21 @@ export function computeLayout(
       rowMinMeasure,
       rowMaxMeasure,
     )
-    const labelBandH = computeLabelBandH(score, group, displaySettings.fontSize)
-    const voltaBandH = computeVoltaBandH(score, group)
+    const bands: TopBandHeights = {
+      rehearsalBandH: computeRehearsalBandH(score, groupMeasureIdxs, displaySettings.fontSize),
+      labelBandH: computeLabelBandH(score, group, displaySettings.fontSize),
+      voltaBandH: computeVoltaBandH(score, group),
+      chordBandH: computeChordBandH(group, displaySettings.fontSize),
+    }
     // Hiding is vertical only: packing and widths above used every visible part; from here on
     // this row's own part set drives positions and the first-part anchors.
     const rowParts = computeRowPartSet(score, visibleParts, ri, rowMinMeasure, rowMaxMeasure, noteOrderMap)
     const rowPartOrder = rowParts.map((p) => p.id)
-    const heights = computePartHeightBudgets(group, rowParts, rowPartOrder, annMetrics, labelBandH, voltaBandH, displaySettings)
+    const heights = computePartHeightBudgets(group, rowParts, rowPartOrder, annMetrics, bands, displaySettings)
 
     // computeRowPositions is additive in rowY, so a y=0 trial call gives the row's true
     // height before we know where it'll land.
-    const trialPositions = computeRowPositions(group, rowParts, rowPartOrder, heights, annMetrics, voltaBandH, labelBandH, displaySettings, 0)
+    const trialPositions = computeRowPositions(group, rowParts, rowPartOrder, heights, annMetrics, bands, displaySettings, 0)
     const thisRowH = trialPositions.rowContentBottom + LYRIC_BOTTOM_PAD
 
     if (viewMode !== "pageless") {
@@ -1257,7 +1366,7 @@ export function computeLayout(
       }
     }
 
-    const positions = computeRowPositions(group, rowParts, rowPartOrder, heights, annMetrics, voltaBandH, labelBandH, displaySettings, rowY)
+    const positions = computeRowPositions(group, rowParts, rowPartOrder, heights, annMetrics, bands, displaySettings, rowY)
     const { rowContentBottom, partBaselines } = positions
 
     const linePitchByPart: Record<string, number> = {}
@@ -1284,6 +1393,10 @@ export function computeLayout(
       partAnnotationTops: positions.partAnnotationTops,
       systemAnnotationTop: positions.systemAnnotationTop,
       voltaBandTop: positions.voltaBandTop,
+      rehearsalBandTop: positions.rehearsalBandTop,
+      labelBandTop: positions.labelBandTop,
+      chordBandTop: positions.chordBandTop,
+      chordCursorBaseline: positions.chordCursorBaseline,
       barlineTop: positions.barlineTop,
       bandStackTop: positions.bandStackTop,
       barNumberBoxTop: positions.barNumberBoxTop,

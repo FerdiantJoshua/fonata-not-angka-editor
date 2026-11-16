@@ -48,6 +48,7 @@ interface ToolbarProps {
   onPlaceDynamic: (value: DynamicValue) => void
   onAddHairpin: () => void
   onAddTextAnnotation: (type: AnnotationType, value: string) => void
+  onAddRehearsalMark: () => void   // adds a mark at the annotation cursor's measure, or selects the one already there
   collapseState: "collapse" | "expand" | "disabled"
   onCollapseToggle: () => void
   voltaState: "add" | "remove" | "disabled"
@@ -61,6 +62,7 @@ const EDITOR_MODE_TO_DISPLAY: Record<EditorMode, ModeDisplay> = {
   input: {text: "Input", dotCssClass: "bg-yellow-500"},
   annotation: {text: "Annotation", dotCssClass: "bg-blue-500"},
   lyrics: {text: "Lyrics", dotCssClass: "bg-purple-500"},
+  chord: {text: "Chord", dotCssClass: "bg-pink-500"},
 }
 
 // Button order and the keyboard entry each one mirrors.
@@ -69,6 +71,7 @@ const MODE_BUTTONS: { mode: EditorMode; tooltip: string; shortcut: string }[] = 
   { mode: "input", tooltip: "Note input mode", shortcut: "Ctrl+Alt+I" },
   { mode: "annotation", tooltip: "Annotation mode", shortcut: "Ctrl+Alt+K" },
   { mode: "lyrics", tooltip: "Lyrics mode", shortcut: "Ctrl+Alt+L" },
+  { mode: "chord", tooltip: "Chord mode", shortcut: "Ctrl+Alt+C" },
 ]
 
 interface ToolbarButtonProps {
@@ -139,6 +142,7 @@ export function Toolbar({
   onPlaceDynamic,
   onAddHairpin,
   onAddTextAnnotation,
+  onAddRehearsalMark,
   collapseState,
   onCollapseToggle,
   voltaState,
@@ -394,6 +398,13 @@ export function Toolbar({
           tooltip="Tempo change (♩=)"
         >
           ♩=
+        </ToolbarButton>
+        <ToolbarButton
+          disabled={editorMode!="annotation"}
+          onClick={onAddRehearsalMark}
+          tooltip="Rehearsal mark at this measure (edit in panel)"
+        >
+          <span className="rounded-[2px] border border-current px-1 text-xs font-bold leading-4">A</span>
         </ToolbarButton>
       </div>
 

@@ -1,5 +1,5 @@
 import type { Duration, Note } from "../types"
-import { DEFAULT_DIVISION } from "../constants"
+import { DEFAULT_DIVISION, MIN_TUPLET_ACTUAL, MAX_TUPLET_ACTUAL } from "../constants"
 
 // Single source of truth for duration ↔ tick arithmetic. Previously duplicated
 // between the mutation engine (DEFAULT_DIVISION-based) and the layout engine
@@ -26,3 +26,31 @@ export function noteTicks(note: Note, division: number = DEFAULT_DIVISION): numb
 export function computeNoteTicks(note: Note, division: number): number {
   return Math.round(noteTicks(note, division))
 }
+
+// The only gcd / lcm in the codebase. Layout's computeDivision and the chord tick unit both use them.
+export function gcd(a: number, b: number): number {
+  return b === 0 ? a : gcd(b, a % b)
+}
+export function lcm(a: number, b: number): number {
+  return (a / gcd(a, b)) * b
+}
+
+// A measure's layout division: DEFAULT_DIVISION, widened so every tuplet in `notes` lands on a whole tick.
+export function computeDivision(notes: Note[]): number {
+  let division = DEFAULT_DIVISION
+  for (const note of notes) {
+    if (note.tuplet !== null) division = lcm(division, note.tuplet.ratio.actual)
+  }
+  return division
+}
+
+// Chord tick unit: ticks per quarter note for ChordSymbol.tickOffset.
+// = lcm(DEFAULT_DIVISION, every allowed tuplet size). 27720 today (2^3 * 3^2 * 5 * 7 * 11).
+// Derived, never typed as a literal: change DEFAULT_DIVISION or the tuplet bounds and it follows.
+// Every measure's layout division divides it, so chord tick <-> layout tick converts exactly.
+function deriveChordTicksPerQuarter(): number {
+  let unit = DEFAULT_DIVISION
+  for (let actual = MIN_TUPLET_ACTUAL; actual <= MAX_TUPLET_ACTUAL; actual++) unit = lcm(unit, actual)
+  return unit
+}
+export const CHORD_TICKS_PER_QUARTER = deriveChordTicksPerQuarter()

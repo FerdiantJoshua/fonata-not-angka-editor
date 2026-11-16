@@ -3,6 +3,8 @@ import { makeTestPart as makePart, makeTestScore as makeScore } from "../test-he
 import { deleteMeasureAtCursor, insertMeasureAfterCursor, duplicateMeasure, collapseMeasures, toggleLineBreakAfterMeasure, togglePageBreakAfterMeasure } from "./measure-ops"
 import { insertNoteAtCursor } from "./entry"
 import type { Annotation, Slur } from "../types"
+import { collapseRejectMessage } from "../constants"
+import { setAnacrusis } from "./anacrusis"
 import { computeLayout } from "@/src/renderer/layout"
 
 function annotationAt(measureIndex: number, patch: Partial<Annotation> = {}): Annotation {
@@ -385,5 +387,60 @@ describe("partial bars (anacrusis)", () => {
     expect(result.score.parts[0].measures[1].notes).toHaveLength(2)
     const plan = computeLayout(result.score, 1000)
     expect([...plan.invalidMeasures]).toEqual(["p1:1"])
+  })
+})
+
+// ── collapseMeasures — rehearsal marks and chords (v3.8) ─────────────────────
+
+describe("collapseMeasures rejects a rehearsal mark inside the range, and chords", () => {
+  const rehearsal = (measureIndex: number, value: string) => annotationAt(measureIndex, { type: "rehearsal", value, italic: false })
+  const REHEARSAL_TOAST = "Can't collapse across rehearsal mark \"B\" (bar 12). Collapse each side separately."
+
+  it("bars 9-16 with mark B on bar 12: rejected, score unchanged, toast names the mark and the bar", () => {
+    const score = makeScore([makePart("p1", "S", 20)], { annotations: [rehearsal(11, "B")] })
+    const result = collapseMeasures(score, 8, 8)
+    expect(result.rejected).toBe("rehearsal")
+    expect(result.blockingMark).toEqual({ value: "B", barNumber: 12 })
+    expect(result.score).toBe(score)
+    expect(collapseRejectMessage(result.rejected!, result.blockingMark)).toBe(REHEARSAL_TOAST)
+  })
+
+  it("the bar number follows a pickup (bar 0 is the pickup)", () => {
+    const base = makeScore([makePart("p1", "S", 20)])
+    const withPickup = setAnacrusis(base, { numerator: 1, denominator: 4 }).score
+    const score = { ...withPickup, annotations: [rehearsal(12, "B")] }
+    const result = collapseMeasures(score, 9, 8)
+    expect(collapseRejectMessage(result.rejected!, result.blockingMark)).toBe(REHEARSAL_TOAST)
+  })
+
+  it("a mark on the range's first measure is allowed", () => {
+    const score = makeScore([makePart("p1", "S", 20)], { annotations: [rehearsal(8, "A")] })
+    const result = collapseMeasures(score, 8, 8)
+    expect(result.rejected).toBeUndefined()
+    expect(result.score.measureProperties[8]).toMatchObject({ collapsed: true, collapseGroupSize: 8 })
+  })
+
+  it("the last measure of the range counts as inside", () => {
+    const score = makeScore([makePart("p1", "S", 20)], { annotations: [rehearsal(15, "C")] })
+    expect(collapseMeasures(score, 8, 8).rejected).toBe("rehearsal")
+  })
+
+  it("a chord anywhere in an all-rest range is rejected, first measure included", () => {
+    const chord = (measureIndex: number) => ({ id: `c${measureIndex}`, measureIndex, tickOffset: 0, text: "C" })
+    for (const measureIndex of [8, 11, 15]) {
+      const score = makeScore([makePart("p1", "S", 20)], { chords: [chord(measureIndex)] })
+      const result = collapseMeasures(score, 8, 8)
+      expect(result.rejected).toBe("chords")
+      expect(result.score).toBe(score)
+      expect(collapseRejectMessage(result.rejected!)).toMatch(/chords/)
+    }
+  })
+
+  it("chords and marks outside the range do not block", () => {
+    const score = makeScore([makePart("p1", "S", 20)], {
+      annotations: [rehearsal(3, "A"), rehearsal(16, "B")],
+      chords: [{ id: "c1", measureIndex: 7, tickOffset: 0, text: "C" }, { id: "c2", measureIndex: 16, tickOffset: 0, text: "F" }],
+    })
+    expect(collapseMeasures(score, 8, 8).rejected).toBeUndefined()
   })
 })

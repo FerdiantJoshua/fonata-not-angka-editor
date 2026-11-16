@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { makeTestPart as makePart, makeTestScore as makeScore } from "../test-helpers"
-import { setMeasureKeyChange, setMeasureTimeSignatureChange, createHairpin, updateAnnotation } from "./annotations"
+import { setMeasureKeyChange, setMeasureTimeSignatureChange, createHairpin, updateAnnotation, createAnnotation, deleteAnnotation, reanchorAnnotation, addRehearsalMark, suggestRehearsalText } from "./annotations"
+import { makeTestPart, makeTestScore } from "../test-helpers"
 import { computeLayout } from "@/src/renderer/layout"
 
 describe("createHairpin", () => {
@@ -109,5 +110,67 @@ describe("change label style", () => {
     const result = setMeasureTimeSignatureChange(score, 1, { numerator: 3, denominator: 4, italic: false, bold: false })
     expect(result.score.measureProperties[1].timeSignatureChange).toEqual({ numerator: 3, denominator: 4, italic: false, bold: false })
     expect(result.score.parts).toBe(score.parts)
+  })
+})
+
+describe("rehearsal marks", () => {
+  const scoreWithMarks = (marks: [number, string][]) => {
+    let score = makeTestScore([makeTestPart("s", "S", 24)])
+    for (const [measureIndex, value] of marks) {
+      score = createAnnotation(score, { partId: null, measureIndex, noteId: null, type: "rehearsal", value }).score
+    }
+    return score
+  }
+  const marksOf = (score: ReturnType<typeof scoreWithMarks>) =>
+    score.annotations.filter((a) => a.type === "rehearsal").map((a) => [a.measureIndex, a.value])
+
+  it("stores a measure-anchored annotation for all parts", () => {
+    const { score, id } = addRehearsalMark(scoreWithMarks([]), 8)
+    expect(score.annotations).toEqual([
+      { id, partId: null, measureIndex: 8, noteId: null, endNoteId: null, type: "rehearsal", value: "A", italic: false, bold: false },
+    ])
+  })
+
+  it.each([
+    ["the next letter", [[0, "A"], [8, "B"]], 16, "C"],
+    ["Z -> AA", [[0, "Z"]], 8, "AA"],
+    ["AZ -> BA", [[0, "AZ"]], 8, "BA"],
+    ["number + 1", [[0, "12"]], 8, "13"],
+    ["other text -> A", [[0, "A1"]], 8, "A"],
+    ["no earlier mark -> A", [[10, "D"]], 4, "A"],
+    ["a result longer than 4 characters -> A", [[0, "ZZZZ"]], 8, "A"],
+    ["9999 -> A", [[0, "9999"]], 8, "A"],
+    ["lowercase stays lowercase", [[0, "b"]], 8, "c"],
+  ] as [string, [number, string][], number, string][])("suggests %s", (_label, marks, measureIndex, expected) => {
+    expect(suggestRehearsalText(scoreWithMarks(marks), measureIndex)).toBe(expected)
+  })
+
+  it("inserting between marks follows the earlier one and renumbers nothing", () => {
+    const { score } = addRehearsalMark(scoreWithMarks([[0, "A"], [16, "B"]]), 8)
+    expect(marksOf(score).sort()).toEqual([[0, "A"], [16, "B"], [8, "B"]].sort())
+  })
+
+  it("a measure holds one mark: adding again returns the existing mark and the same score", () => {
+    const first = addRehearsalMark(scoreWithMarks([]), 5)
+    const second = addRehearsalMark(first.score, 5)
+    expect(second.score).toBe(first.score)
+    expect(second.id).toBe(first.id)
+  })
+
+  it("an empty or 5-character text is refused: the mark keeps its text", () => {
+    const { score, id } = addRehearsalMark(scoreWithMarks([]), 0)
+    expect(updateAnnotation(score, id, { value: "" }).score).toBe(score)
+    expect(updateAnnotation(score, id, { value: "Intro" }).score).toBe(score)
+    expect(updateAnnotation(score, id, { value: "Bri1" }).score.annotations[0].value).toBe("Bri1")
+  })
+
+  it("is never re-anchored by a drag", () => {
+    const { score, id } = addRehearsalMark(scoreWithMarks([]), 0)
+    expect(reanchorAnnotation(score, id, { partId: "s", measureIndex: 3, noteId: null }).score).toBe(score)
+  })
+
+  it("is deleted like any annotation", () => {
+    const { score, id } = addRehearsalMark(scoreWithMarks([]), 0)
+    expect(deleteAnnotation(score, id).score.annotations).toEqual([])
   })
 })

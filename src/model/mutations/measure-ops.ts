@@ -1,9 +1,10 @@
-import type { Score, Measure, MeasureProperty, Slur, Annotation, Volta, BarlineType } from "../types"
+import type { Score, Measure, MeasureProperty, Slur, Annotation, Volta, BarlineType, ChordSymbol } from "../types"
 import { createMeasure, createMeasureProperty } from "../accessors/factory"
 import { makeId } from "../accessors/id"
 import { remapNoteIds } from "../accessors/note-factory"
-import { partById, measureAtCursor, measureCount } from "../accessors/access"
+import { partById, measureAtCursor, measureCount, displayBarNumber } from "../accessors/access"
 import { groupHeadAndSize } from "./navigation"
+import { shiftChordsForMeasureInsert, shiftChordsForMeasureDelete, copyChordsOfMeasure } from "./chords"
 import type { MutationResult } from "./entry"
 import type { CursorPosition, EditorState } from "../../store/useEditorStore"
 
@@ -23,7 +24,7 @@ function shiftVoltasForInsert(voltas: Volta[], insertAt: number): Volta[] {
 function shiftMeasureIndicesForInsert(
   score: Score,
   insertAt: number,
-): { lineBreaks: number[]; pageBreaks: number[]; annotations: Annotation[]; voltas: Volta[] } {
+): { lineBreaks: number[]; pageBreaks: number[]; annotations: Annotation[]; voltas: Volta[]; chords: ChordSymbol[] } {
   return {
     lineBreaks: score.lineBreaks.map((i) => (i >= insertAt ? i + 1 : i)),
     pageBreaks: score.pageBreaks.map((i) => (i >= insertAt ? i + 1 : i)),
@@ -31,6 +32,7 @@ function shiftMeasureIndicesForInsert(
       a.measureIndex >= insertAt ? { ...a, measureIndex: a.measureIndex + 1 } : a
     ),
     voltas: shiftVoltasForInsert(score.voltas, insertAt),
+    chords: shiftChordsForMeasureInsert(score.chords, insertAt),
   }
 }
 
@@ -68,6 +70,7 @@ export function insertMeasureAfterCursor(score: Score, cursor: CursorPosition): 
       pageBreaks: shifted.pageBreaks,
       annotations: shifted.annotations,
       voltas: shifted.voltas,
+      chords: shifted.chords,
     },
     newCursor,
   }
@@ -201,6 +204,7 @@ export function deleteMeasureAtCursor(score: Score, cursor: CursorPosition): Mut
     lineBreaks: shifted.lineBreaks,
     pageBreaks: shifted.pageBreaks,
     voltas: shifted.voltas,
+    chords: shiftChordsForMeasureDelete(score.chords, measureIndex),
   }
 
   const newCursor: CursorPosition = { partId, measureIndex: newMeasureIdx, noteIndex: Math.max(0, noteIndex) }
@@ -320,6 +324,8 @@ export function duplicateMeasure(score: Score, measureIndex: number): MutationRe
       annotations: [...shifted.annotations, ...newAnnotations],
       slurs: [...score.slurs, ...newSlurs],
       voltas: shifted.voltas,
+      // Source chords are read before the shift, so their measureIndex is still the source's.
+      chords: [...shifted.chords, ...copyChordsOfMeasure(score.chords, measureIndex, insertAt)],
     },
     newCursor,
   }
@@ -390,7 +396,13 @@ export function setBarlineEnd(score: Score, measureIndex: number, value: Barline
 // Measure-column scope: aligned barlines make per-part collapse geometrically impossible, so the
 // precondition and collapsed/collapseGroupSize flags always apply uniformly across every part.
 
-export type CollapseRejectReason = "not-all-rest" | "structural-event-in-range" | "invalid-range"
+export type CollapseRejectReason = "not-all-rest" | "structural-event-in-range" | "invalid-range" | "rehearsal" | "chords"
+
+// The rehearsal mark that blocked a collapse: its text and the bar number shown to the user.
+export interface CollapseBlockingMark {
+  value: string
+  barNumber: number
+}
 
 // Shared by the Ctrl+Shift+M shortcut and the toolbar button so they can never diverge.
 // "expand" wins when the cursor sits on a collapsed block; else the selection's range collapses.
@@ -422,7 +434,7 @@ export function collapseMeasures(
   score: Score,
   startIndex: number,
   count: number,
-): { score: Score; rejected?: CollapseRejectReason } {
+): { score: Score; rejected?: CollapseRejectReason; blockingMark?: CollapseBlockingMark } {
   if (count < 1) return { score, rejected: "invalid-range" }
   const endIndex = startIndex + count - 1
 
@@ -447,6 +459,23 @@ export function collapseMeasures(
       const allRest = measure.notes.every((n) => n.voice !== 1 || n.type === "rest")
       if (!allRest) return { score, rejected: "not-all-rest" }
     }
+  }
+
+  // A rehearsal mark inside the range would be hidden by the block. On the first measure it is
+  // allowed: the block's left edge is that measure's left edge.
+  const blocking = score.annotations
+    .filter((a) => a.type === "rehearsal" && a.measureIndex > startIndex && a.measureIndex <= endIndex)
+    .sort((a, b) => a.measureIndex - b.measureIndex)[0]
+  if (blocking) {
+    return {
+      score,
+      rejected: "rehearsal",
+      blockingMark: { value: blocking.value, barNumber: displayBarNumber(score, blocking.measureIndex) },
+    }
+  }
+  // A collapsed block has no chord slots, so chords anywhere in the range would be hidden.
+  if (score.chords.some((chord) => chord.measureIndex >= startIndex && chord.measureIndex <= endIndex)) {
+    return { score, rejected: "chords" }
   }
 
   const measureProperties = score.measureProperties.map((mp, i) => {

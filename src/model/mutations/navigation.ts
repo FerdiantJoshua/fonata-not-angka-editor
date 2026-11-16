@@ -1,6 +1,7 @@
 import type { Score, PartShownLookup } from "../types"
 import { MAX_DIVISI_LINES } from "../constants"
-import { partById, noteAtCursor, voiceLineCount } from "../accessors/access"
+import { partById, noteAtCursor, voiceLineCount, measureCount } from "../accessors/access"
+import { chordSlotTicks, soundingNoteAt, type ChordPosition } from "../accessors/chords"
 import type { CursorPosition } from "../../store/useEditorStore"
 
 // Only the group's head measure carries collapseGroupSize; interior measures just carry collapsed:true.
@@ -275,3 +276,51 @@ export function cursorSlotStep(
 
 export const annotationCursorStep = cursorSlotStep
 export const lyricCursorStep = cursorSlotStep
+
+// ── Chord Mode navigation (v3.8) ──────────────────────────────────────────────
+// The chord cursor walks chord slots (chordSlotTicks), not one part's notes. Slots are ordered by
+// measure, then tick. A collapsed block has no slots, so every walk below skips it.
+
+// One slot forward or back, crossing measures. Returns `position` itself at either end of the score.
+// Compares ticks instead of looking the position up, so it still works when the current
+// position has just stopped being a slot (its orphaned chord was cleared).
+export function chordSlotStep(score: Score, position: ChordPosition, direction: "next" | "prev"): ChordPosition {
+  const here = chordSlotTicks(score, position.measureIndex)
+  if (direction === "next") {
+    const later = here.find((tick) => tick > position.tickOffset)
+    if (later !== undefined) return { measureIndex: position.measureIndex, tickOffset: later }
+    for (let measureIndex = position.measureIndex + 1; measureIndex < measureCount(score); measureIndex++) {
+      const slots = chordSlotTicks(score, measureIndex)
+      if (slots.length > 0) return { measureIndex, tickOffset: slots[0] }
+    }
+    return position
+  }
+  const earlier = here.filter((tick) => tick < position.tickOffset)
+  if (earlier.length > 0) return { measureIndex: position.measureIndex, tickOffset: earlier[earlier.length - 1] }
+  for (let measureIndex = position.measureIndex - 1; measureIndex >= 0; measureIndex--) {
+    const slots = chordSlotTicks(score, measureIndex)
+    if (slots.length > 0) return { measureIndex, tickOffset: slots[slots.length - 1] }
+  }
+  return position
+}
+
+// The slot to put the chord cursor on for a wanted position: that slot when it is one, else the
+// last slot before it in the measure, else the nearest slot after it, else the nearest before.
+// null only when the score has no slot at all (every measure collapsed).
+export function nearestChordSlot(score: Score, wanted: ChordPosition): ChordPosition | null {
+  const here = chordSlotTicks(score, wanted.measureIndex)
+  const atOrBefore = here.filter((tick) => tick <= wanted.tickOffset)
+  if (atOrBefore.length > 0) return { measureIndex: wanted.measureIndex, tickOffset: atOrBefore[atOrBefore.length - 1] }
+  if (here.length > 0) return { measureIndex: wanted.measureIndex, tickOffset: here[0] }
+  const forward = chordSlotStep(score, wanted, "next")
+  if (forward !== wanted) return forward
+  const backward = chordSlotStep(score, wanted, "prev")
+  return backward !== wanted ? backward : null
+}
+
+// Where the note cursor sits while the chord cursor is on `position`: the part's note sounding
+// at that tick. So leaving Chord Mode needs no extra cursor move.
+export function chordCursorNotePosition(score: Score, partId: string, position: ChordPosition): CursorPosition {
+  const noteIndex = soundingNoteAt(score, partId, position.measureIndex, position.tickOffset) ?? 0
+  return { partId, measureIndex: position.measureIndex, noteIndex }
+}

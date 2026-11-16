@@ -1,6 +1,7 @@
 import type { Score, Part, Measure, Note, Annotation, TonicMode, Accidental } from "../types"
 import type { CursorPosition } from "../../store/useEditorStore"
 import { DEFAULT_DIVISION } from "../constants"
+import { gcd } from "./ticks"
 
 // Read-only lookup helpers. The inline chain
 // `score.parts.find((p) => p.id === pos.partId)?.measures[mi]?.notes[ni]`
@@ -108,15 +109,11 @@ export function displayBarNumber(score: Score, measureIndex: number): number {
   return hasPickup(score) ? measureIndex : measureIndex + 1
 }
 
-function greatestCommonDivisor(a: number, b: number): number {
-  return b === 0 ? a : greatestCommonDivisor(b, a % b)
-}
-
 // Beat count → stored fraction: 2 beats in 4/4 → {1,2}, 1.5 → {3,8}.
 export function pickupBeatsToLength(beats: number, timeSignature: TimeSignature): TimeSignature {
   const numerator = Math.round(2 * beats)
   const denominator = 2 * timeSignature.denominator
-  const divisor = greatestCommonDivisor(numerator, denominator)
+  const divisor = gcd(numerator, denominator)
   return { numerator: numerator / divisor, denominator: denominator / divisor }
 }
 

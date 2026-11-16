@@ -1,5 +1,6 @@
-import type { Score, Note, Measure, MeasureProperty, LyricLine, Annotation, Slur } from "./types"
+import type { Score, Note, Measure, MeasureProperty, LyricLine, Annotation, Slur, ChordSymbol } from "./types"
 import { CURRENT_VERSION, DEFAULT_DISPLAY_SETTINGS } from "./constants"
+import { CHORD_TICKS_PER_QUARTER } from "./accessors/ticks"
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DEMO SCORE — feature-coverage fixtures (M0-M20) + "Bagimu Negeri" (appended M21-M30).
@@ -1402,6 +1403,11 @@ const annotations: Annotation[] = [
   // ── Navigation marks ───────────────────────────────────────────────────
   { id: "ann-nav-segno", partId: null, measureIndex: 8, noteId: null, endNoteId: null, type: "navigation", value: "segno", italic: false },
   { id: "ann-nav-fine", partId: null, measureIndex: 30, noteId: null, endNoteId: null, type: "navigation", value: "Fine", italic: false },
+
+  // ── Rehearsal marks ────────────────────────────────────────────────────
+  // Both sit on a row's first measure (lineBreaks 21 and 25).
+  { id: "ann-rehearsal-a", partId: null, measureIndex: 21, noteId: null, endNoteId: null, type: "rehearsal", value: "A", italic: false },
+  { id: "ann-rehearsal-b", partId: null, measureIndex: 25, noteId: null, endNoteId: null, type: "rehearsal", value: "B", italic: false },
 ]
 
 // ── Slurs ──────────────────────────────────────────────────────────────────
@@ -1422,6 +1428,22 @@ const slurs: Slur[] = [
 const voltas: Score["voltas"] = [
   { id: "volta-1", startIndex: 5, endIndex: 5, text: "1." },
   { id: "volta-2", startIndex: 6, endIndex: 6, text: "2." },
+]
+
+// ── Chords ─────────────────────────────────────────────────────────────────
+// Beats 1 and 3 of M23-M26. Bb and F#m7b5 exercise the flat / sharp sign substitution.
+
+const BEAT_3 = 2 * CHORD_TICKS_PER_QUARTER
+
+const chords: ChordSymbol[] = [
+  { id: "chord-m23-1", measureIndex: 23, tickOffset: 0, text: "C" },
+  { id: "chord-m23-3", measureIndex: 23, tickOffset: BEAT_3, text: "Am" },
+  { id: "chord-m24-1", measureIndex: 24, tickOffset: 0, text: "F" },
+  { id: "chord-m24-3", measureIndex: 24, tickOffset: BEAT_3, text: "C/E" },
+  { id: "chord-m25-1", measureIndex: 25, tickOffset: 0, text: "Dm7" },
+  { id: "chord-m25-3", measureIndex: 25, tickOffset: BEAT_3, text: "G7" },
+  { id: "chord-m26-1", measureIndex: 26, tickOffset: 0, text: "Bb" },
+  { id: "chord-m26-3", measureIndex: 26, tickOffset: BEAT_3, text: "F#m7b5" },
 ]
 
 // ── Demo Score ─────────────────────────────────────────────────────────────
@@ -1486,6 +1508,7 @@ export const DEMO_SCORE: Score = {
   slurs,
   annotations,
   voltas,
+  chords,
   displaySettings: DEFAULT_DISPLAY_SETTINGS,
   createdAt: "2026-05-08T00:00:00.000Z",
   updatedAt: "2026-07-04T06:33:05.578Z",

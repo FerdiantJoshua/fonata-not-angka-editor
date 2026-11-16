@@ -16,6 +16,7 @@
 //   repeats.ts       — repeatStart/repeatEnd/repetitionCount setters (v31)
 //   voltas.ts        — volta CRUD + resolveVoltaAction (v31)
 //   divisi.ts        — split-pitch (Note.divisi) set / update / remove on voice lines 2-3
+//   chords.ts        — setChord / clearChordsInRange + chord shifts for measure edits (v3.8)
 //   modes.ts         — enterMode / commitLyricDraft: mode switching shared by keys and toolbar
 
 export * from "./entry"
@@ -34,3 +35,4 @@ export * from "./modes"
 export * from "./divisi"
 export * from "./anacrusis"
 export * from "./force-edit"
+export * from "./chords"

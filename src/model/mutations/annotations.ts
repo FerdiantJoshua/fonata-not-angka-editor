@@ -1,5 +1,6 @@
 import type { Score, Annotation, AnnotationType, KeyChange } from "../types"
 import { makeId } from "../accessors/id"
+import { dropChordsPastChangedLengths } from "./chords"
 
 // ── Annotation mutations ─────────────────────────────────────────────────────
 // Anchored by { partId, measureIndex, noteId }. No `keyChange` type — those go via setMeasureKeyChange.
@@ -97,11 +98,18 @@ export function upsertDynamic(
   return createAnnotation(score, { ...slot, type: "dynamic", value, italic: false })
 }
 
+// A rehearsal mark's text is 1 to REHEARSAL_TEXT_MAX_LENGTH characters. A value outside that is
+// ignored (the mark keeps its text), so clearing the field never stores an empty mark.
 export function updateAnnotation(
   score: Score,
   id: string,
   patch: { value?: string; italic?: boolean; bold?: boolean },
 ): { score: Score } {
+  const target = score.annotations.find((a) => a.id === id)
+  if (target?.type === "rehearsal" && patch.value !== undefined && !isValidRehearsalText(patch.value)) {
+    if (patch.italic === undefined && patch.bold === undefined) return { score }
+    patch = { ...patch, value: undefined }
+  }
   return {
     score: {
       ...score,
@@ -124,11 +132,13 @@ export function deleteAnnotation(score: Score, id: string): { score: Score } {
 }
 
 // Horizontal = slot (noteId/measureIndex), vertical = band (partId null for system, else that part).
+// A rehearsal mark is never re-anchored: it stays on its measure, in its own band.
 export function reanchorAnnotation(
   score: Score,
   id: string,
   target: { partId: string | null; measureIndex: number; noteId: string | null },
 ): { score: Score } {
+  if (score.annotations.find((a) => a.id === id)?.type === "rehearsal") return { score }
   return {
     score: {
       ...score,
@@ -179,17 +189,80 @@ export function setMeasureKeyChange(
 }
 
 // Never touches notes — content that falls out of sync with the new meter is only flagged, never blocked.
+// Chords are the exception: one at or past a measure's new expected length is deleted (v3.8).
 export function setMeasureTimeSignatureChange(
   score: Score,
   measureIndex: number,
   ts: { numerator: number; denominator: number; italic?: boolean; bold?: boolean } | null,
 ): { score: Score } {
-  return {
-    score: {
-      ...score,
-      measureProperties: score.measureProperties.map((mp, i) =>
-        i === measureIndex ? { ...mp, timeSignatureChange: ts } : mp
-      ),
-    },
+  const next: Score = {
+    ...score,
+    measureProperties: score.measureProperties.map((mp, i) =>
+      i === measureIndex ? { ...mp, timeSignatureChange: ts } : mp
+    ),
   }
+  return { score: dropChordsPastChangedLengths(score, next) }
+}
+
+// ── Rehearsal marks (v3.8) ────────────────────────────────────────────────────
+// A "rehearsal" annotation: partId / noteId / endNoteId all null, 1-4 characters, one per measure.
+
+export const REHEARSAL_TEXT_MAX_LENGTH = 4
+const DEFAULT_REHEARSAL_TEXT = "A"
+const LETTERS_IN_ALPHABET = 26
+
+export function isValidRehearsalText(text: string): boolean {
+  return text.length >= 1 && text.length <= REHEARSAL_TEXT_MAX_LENGTH
+}
+
+export function rehearsalMarkAt(score: Score, measureIndex: number): Annotation | undefined {
+  return score.annotations.find((a) => a.type === "rehearsal" && a.measureIndex === measureIndex)
+}
+
+// The letter sequence after `letters`: A -> B, Z -> AA, AZ -> BA. Case follows the first letter.
+function nextLetterSequence(letters: string): string {
+  const base = letters[0] === letters[0].toLowerCase() ? "a".charCodeAt(0) : "A".charCodeAt(0)
+  const digits = Array.from(letters.toUpperCase()).map((letter) => letter.charCodeAt(0) - "A".charCodeAt(0))
+  let position = digits.length - 1
+  while (position >= 0 && digits[position] === LETTERS_IN_ALPHABET - 1) {
+    digits[position] = 0
+    position -= 1
+  }
+  if (position >= 0) digits[position] += 1
+  else digits.unshift(0)
+  return digits.map((digit) => String.fromCharCode(base + digit)).join("")
+}
+
+// Text for a new mark at measureIndex, from the closest earlier mark in measure order:
+//   letters -> the next sequence (A -> B, Z -> AA)
+//   number  -> number + 1
+//   other text, no earlier mark, or a result longer than 4 characters -> "A"
+// Existing marks are never renumbered.
+export function suggestRehearsalText(score: Score, measureIndex: number): string {
+  let previous: Annotation | undefined
+  for (const a of score.annotations) {
+    if (a.type !== "rehearsal" || a.measureIndex >= measureIndex) continue
+    if (!previous || a.measureIndex > previous.measureIndex) previous = a
+  }
+  if (!previous) return DEFAULT_REHEARSAL_TEXT
+  let suggestion = DEFAULT_REHEARSAL_TEXT
+  if (/^[A-Za-z]+$/.test(previous.value)) suggestion = nextLetterSequence(previous.value)
+  else if (/^[0-9]+$/.test(previous.value)) suggestion = String(Number(previous.value) + 1)
+  return isValidRehearsalText(suggestion) ? suggestion : DEFAULT_REHEARSAL_TEXT
+}
+
+// Toolbar "Rehearsal mark": the measure's existing mark (same score, nothing created), else a
+// new one with a suggested text. Either way `id` is the mark to select.
+export function addRehearsalMark(score: Score, measureIndex: number): { score: Score; id: string } {
+  const existing = rehearsalMarkAt(score, measureIndex)
+  if (existing) return { score, id: existing.id }
+  return createAnnotation(score, {
+    partId: null,
+    measureIndex,
+    noteId: null,
+    endNoteId: null,
+    type: "rehearsal",
+    value: suggestRehearsalText(score, measureIndex),
+    italic: false,
+  })
 }

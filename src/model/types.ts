@@ -7,7 +7,7 @@ export type Duration = "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "
 
 export type Accidental = "sharp" | "flat" | "natural"
 export type ArticulationMark = "accent" | "staccato" | "fermata"
-export type AnnotationType = "dynamic" | "text" | "modulationCue" | "tempoChange" | "hairpin" | "navigation"
+export type AnnotationType = "dynamic" | "text" | "modulationCue" | "tempoChange" | "hairpin" | "navigation" | "rehearsal"
 export type BarlineType = "normal" | "double" | "final" | "heavy" | "double-heavy"
 export type DynamicValue = "pp" | "p" | "mp" | "mf" | "f" | "ff" | "sfz"
 export type LayoutMode = "onePerRow"
@@ -47,6 +47,7 @@ export interface Score {
   slurs: Slur[]
   annotations: Annotation[]
   voltas: Volta[]
+  chords: ChordSymbol[]   // one score-wide chord line; v3.8
   displaySettings: ScoreDisplaySettings
   createdAt: string
   updatedAt: string
@@ -111,6 +112,17 @@ export interface Volta {
   text: string         // freely editable; defaults to "1.", "2.", ... on creation
 }
 
+// A chord name on the score-wide chord line. Anchored to a beat position, never to a note or part.
+// tickOffset: whole ticks from the measure's start, in CHORD_TICKS_PER_QUARTER units
+// (fixed for the whole score, so adding or removing a tuplet never moves a chord).
+// text: non-empty, stored as typed. One chord per (measureIndex, tickOffset).
+export interface ChordSymbol {
+  id: string
+  measureIndex: number
+  tickOffset: number
+  text: string
+}
+
 // Extra pitch stacked on a host note (divisi). Rhythm, tie, slurs, articulations
 // and lyrics come from the host note.
 export interface DivisiPitch {
@@ -154,6 +166,7 @@ export interface Slur {
 export interface Annotation {
   id: string
   partId: string | null   // null = above all parts
+  // type "rehearsal": partId, noteId and endNoteId are all null, value is 1-4 characters, one per measure.
   measureIndex: number
   noteId: string | null
   // Non-null = span annotation (e.g. hairpin) from noteId to endNoteId. Not hairpin-specific.
@@ -188,6 +201,7 @@ export interface ScoreDisplaySettings {
   rowSpacing: number        // extra gap between system rows in px, default 0 — unlike lineSpacing (between parts) — introduced in format v3.3
   lyricFontSize: number | null         // lyric text size in px; null = follow fontSize × LYRIC_FONT_SCALE — introduced in format v3.3
   lyricSyllableMargin: number          // min clearance in px on each side of a lyric syllable, so neighbours never read as one word, default 1.5 — introduced in format v3.5
+  showChords: boolean                  // default true; false = chords not drawn, no chord band reserved, Score.chords kept — introduced in format v3.8
 }
 
 // Is this part drawn in this measure's row? Built from the layout plan; omitted = all shown.
@@ -230,5 +244,14 @@ export interface ClipboardPayload {
   tickLength: number
 }
 
-// The one internal clipboard holds either a note run or a lyric run; paste dispatches on the kind.
-export type ClipboardContent = ClipboardPayload | LyricClipboard
+// Chord clipboard (v3.8). One entry per chord slot copied, in slot order; null = the slot had no
+// chord (paste clears its target). Kept in its own slot, so copying chords never replaces a
+// copied note or lyric run.
+export interface ChordClipboard {
+  kind: "chords"
+  entries: (string | null)[]
+}
+
+// Every kind the internal clipboard can hold; paste dispatches on the kind.
+// Notes and lyrics share one slot. Chords have their own (see clipboard.ts).
+export type ClipboardContent = ClipboardPayload | LyricClipboard | ChordClipboard

@@ -97,7 +97,7 @@ describe("key / meter change label style (Pass 6)", () => {
 })
 
 describe("multi-line credits (Pass 6)", () => {
-  type CreditProps = { x: number; y: number; textAnchor: string }
+  type CreditProps = { x: number; y: number; textAnchor: string; fontSize: number }
   function creditsFor(overrides: Parameters<typeof makeTestScore>[1]) {
     const { plan, elements, keyMeter } = headerFor(overrides)
     const credit = (key: string) => elements.find((element) => element.key === key) as ReactElement<CreditProps> | undefined
@@ -114,13 +114,18 @@ describe("multi-line credits (Pass 6)", () => {
     expect(second.props.y).toBeGreaterThan(first.props.y)
   })
 
-  it("an arranger sits below a 2-line composer, right-aligned, with the prefix on its first line", () => {
+  it("an arranger sits below a 2-line composer, right-aligned, drawn as typed", () => {
     const { credit } = creditsFor({ composer: "A\nB", arranger: "C" })
     const composerLast = credit("hdr-composer-1")!
     const arranger = credit("hdr-arranger-0")!
-    expect(textOf(arranger)).toBe("Arr. C")
+    expect(textOf(arranger)).toBe("C")
     expect(arranger.props.textAnchor).toBe("end")
     expect(arranger.props.y).toBeGreaterThan(composerLast.props.y)
+  })
+
+  it("composer and arranger lines share one font size", () => {
+    const { credit } = creditsFor({ composer: "A", arranger: "SATB by C" })
+    expect(credit("hdr-arranger-0")!.props.fontSize).toBe(credit("hdr-composer-0")!.props.fontSize)
   })
 
   it("single-line credits share the first baseline, arranger on the second", () => {

@@ -27,15 +27,16 @@ interface ShortcutGroup {
   typedText?: { title: string; note: string; examples: { keys: string[]; description: string }[] }
 }
 
-const MODE_LABELS: Record<EditorMode, string> = { select: "Select", input: "Input", lyrics: "Lyrics", annotation: "Annotation" }
+const MODE_LABELS: Record<EditorMode, string> = { select: "Select", input: "Input", lyrics: "Lyrics", annotation: "Annotation", chord: "Chord" }
 
-// Same colours as the toolbar's mode buttons (green / yellow / blue / purple), so a chip matches the button at a glance.
+// Same colours as the toolbar's mode buttons (green / yellow / blue / purple / pink), so a chip matches the button at a glance.
 // Section boxes avoid them: Essentials is cyan, Modes is neutral.
 const MODE_COLORS: Record<EditorMode, { chip: string; text: string; border: string }> = {
   select: { chip: "border-green-500/50 bg-green-500/15 text-green-300", text: "text-green-300", border: "border-l-green-500" },
   input: { chip: "border-yellow-500/50 bg-yellow-500/15 text-yellow-300", text: "text-yellow-300", border: "border-l-yellow-500" },
   lyrics: { chip: "border-purple-500/50 bg-purple-500/15 text-purple-300", text: "text-purple-300", border: "border-l-purple-500" },
   annotation: { chip: "border-blue-500/50 bg-blue-500/15 text-blue-300", text: "text-blue-300", border: "border-l-blue-500" },
+  chord: { chip: "border-pink-500/50 bg-pink-500/15 text-pink-300", text: "text-pink-300", border: "border-l-pink-500" },
 }
 
 // One row per editor mode in the Modes section. Enter keys live ONLY here (plus Essentials).
@@ -43,6 +44,7 @@ interface ModeRow {
   mode: EditorMode
   purpose: string
   enterKeys: string[][]
+  leaveKeys?: string[][] // keys that leave the mode, when the mode has its own
   sectionTitle: string   // section to read for this mode's keys
 }
 
@@ -51,13 +53,14 @@ const modeRows: ModeRow[] = [
   { mode: "input", purpose: "Type notes, rests and durations", enterKeys: [["Enter"], ["Ctrl", "Alt", "I"]], sectionTitle: "Writing notes" },
   { mode: "lyrics", purpose: "Type syllables under the notes", enterKeys: [["Ctrl", "Alt", "L"]], sectionTitle: "Lyrics" },
   { mode: "annotation", purpose: "Place dynamics, text, hairpins and other marks", enterKeys: [["Ctrl", "Alt", "K"]], sectionTitle: "Marks" },
+  { mode: "chord", purpose: "Type chord names above the notes", enterKeys: [["Ctrl", "Alt", "C"]], sectionTitle: "Chords" },
 ]
 
 const shortcutGroups: ShortcutGroup[] = [
   {
     title: "Pitch Entry",
     shortcuts: [
-      { keys: ["1", "–", "7"], description: "Enter note (scale degree)" },
+      { keys: ["1 – 7"], description: "Enter note (scale degree)" },
       { keys: ["0"], description: "Enter rest" },
       { keys: ["Ctrl", "↑"], description: "Raise octave (dot above)" },
       { keys: ["Ctrl", "↓"], description: "Lower octave (dot below)" },
@@ -191,6 +194,28 @@ const shortcutGroups: ShortcutGroup[] = [
     ],
   },
   {
+    // Chord mode only. Entry (Ctrl+Alt+C) and exit (Enter / Escape) live in the Modes section.
+    title: "Chords",
+    shortcuts: [
+      { keys: ["Space"], description: "Save the chord and move to the next chord slot" },
+      { keys: ["←", "→"], description: "Save, then move to the previous/next chord slot" },
+      { keys: ["Shift", "←/→"], description: "Select a range of chord slots" },
+      { keys: ["Backspace"], description: "Delete the last typed character" },
+      { keys: ["Delete"], description: "Clear the chords in the range, or the chord at the cursor" },
+      { keys: ["Ctrl", "C"], description: "Copy the chords in the range (chord clipboard)" },
+      { keys: ["Ctrl", "X"], description: "Cut the chords in the range" },
+      { keys: ["Ctrl", "V"], description: "Paste chords from the cursor slot, slot for slot" },
+    ],
+    typedText: {
+      title: "Chord text",
+      note: "Typed as text, not key bindings. Only Space moves to the next slot.",
+      examples: [
+        { keys: ["Bb"], description: "b after a root letter (or before a digit) is drawn as a flat sign" },
+        { keys: ["F#"], description: "# is drawn as a sharp sign" },
+      ],
+    },
+  },
+  {
     title: "File",
     shortcuts: [
       { keys: ["Ctrl", "O"], description: "Open file" },
@@ -204,7 +229,7 @@ const shortcutGroups: ShortcutGroup[] = [
 const essentialsGroup: ShortcutGroup = {
   title: "Essentials",
   shortcuts: [
-    { keys: ["1", "–", "7"], description: "Enter note (scale degree)" },
+    { keys: ["1 – 7"], description: "Enter note (scale degree)" },
     { keys: ["0"], description: "Enter rest" },
     { keys: ["Shift", "1–6"], description: "Set duration (whole … 32nd)" },
     { keys: ["."], description: "Insert a dot (sustain) note" },
@@ -232,14 +257,15 @@ interface ShortcutSection {
   modes: EditorMode[]     // modes the section's bindings work in, shown as chips on the heading
 }
 
-const ALL_MODES: EditorMode[] = ["select", "input", "lyrics", "annotation"]
+const ALL_MODES: EditorMode[] = ["select", "input", "lyrics", "annotation", "chord"]
 
 const sections: ShortcutSection[] = [
   { title: "Writing notes", groupTitles: ["Pitch Entry", "Duration", "Articulation", "Tuplets"], modes: ["input", "select"] },
   { title: "Moving & selecting", groupTitles: ["Navigation"], modes: ["select", "input"] },
   { title: "Editing & measures", groupTitles: ["Editing", "Measure & Score"], modes: ["select", "input"] },
-  { title: "Marks", groupTitles: ["Slur", "Repeats & Voltas", "Annotations"], modes: ["select", "input", "annotation"] },
+  { title: "Marks", groupTitles: ["Annotations", "Slur", "Repeats & Voltas"], modes: ["select", "input", "annotation"] },
   { title: "Lyrics", groupTitles: ["Lyrics"], modes: ["lyrics"] },
+  { title: "Chords", groupTitles: ["Chords"], modes: ["chord"] },
   { title: "File & help", groupTitles: ["File"], modes: ALL_MODES },
 ]
 
@@ -398,6 +424,9 @@ function ModesSection({ onGoToSection }: { onGoToSection: (title: string) => voi
             <p className="text-sm text-muted-foreground">{row.purpose}</p>
             <div className="flex flex-col gap-1">
               <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">Shortcut: <KeyCombos combos={row.enterKeys} /></span>
+              {row.leaveKeys && (
+                <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">Leave: <KeyCombos combos={row.leaveKeys} /></span>
+              )}
             </div>
           </div>
         ))}

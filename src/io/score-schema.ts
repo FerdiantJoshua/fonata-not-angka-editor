@@ -2,11 +2,13 @@
 // untrusted input at file-open/hydration. Design decision 7.
 import { z } from "zod"
 import type { Score } from "@/src/model"
+import { MIN_TUPLET_ACTUAL, MAX_TUPLET_ACTUAL } from "@/src/model"
+import { REHEARSAL_TEXT_MAX_LENGTH } from "@/src/model/mutations"
 
 const durationSchema = z.enum(["whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond"])
 const accidentalSchema = z.enum(["sharp", "flat", "natural"])
 const articulationMarkSchema = z.enum(["accent", "staccato", "fermata"])
-const annotationTypeSchema = z.enum(["dynamic", "text", "modulationCue", "tempoChange", "hairpin", "navigation"])
+const annotationTypeSchema = z.enum(["dynamic", "text", "modulationCue", "tempoChange", "hairpin", "navigation", "rehearsal"])
 const barlineTypeSchema = z.enum(["normal", "double", "final", "heavy", "double-heavy"])
 const tonicModeSchema = z.enum(["do", "la", "sol", "mi", "re", "fa", "ti"])
 const pageSizeSchema = z.enum(["A4", "Letter", "A3"])
@@ -40,7 +42,9 @@ const noteSchema = z.object({
   tuplet: z
     .object({
       position: z.enum(["start", "middle", "end"]),
-      ratio: z.object({ actual: z.number(), normal: z.number() }),
+      // v3.8: whole number inside the shared tuplet bounds. Guards the chord tick unit, which is
+      // built from the same bounds: a larger or fractional tuplet would not land on a whole tick.
+      ratio: z.object({ actual: z.number().int().min(MIN_TUPLET_ACTUAL).max(MAX_TUPLET_ACTUAL), normal: z.number() }),
     })
     .nullable(),
   tied: z.boolean(),
@@ -82,6 +86,14 @@ const voltaSchema = z.object({
   startIndex: z.number(),
   endIndex: z.number(),
   text: z.string(),
+})
+
+// v3.8. Bounds (measure range, one chord per position) are cross-item rules: see superRefine.
+const chordSymbolSchema = z.object({
+  id: z.string(),
+  measureIndex: z.number().int().nonnegative(),
+  tickOffset: z.number().int().nonnegative(),
+  text: z.string().min(1),
 })
 
 const syllableSchema = z.object({
@@ -150,6 +162,7 @@ const displaySettingsSchema = z.object({
   rowSpacing: z.number().default(0),                      // added in v3.3
   lyricFontSize: z.number().nullable().default(null),      // added in v3.3
   lyricSyllableMargin: z.number().default(1.5),            // added in v3.5
+  showChords: z.boolean().default(true),                   // added in v3.8
 })
 
 export const scoreSchema = z.object({
@@ -176,6 +189,8 @@ export const scoreSchema = z.object({
   slurs: z.array(slurSchema),
   annotations: z.array(annotationSchema),
   voltas: z.array(voltaSchema),
+  // Added in v3.8 — .default([]) fills files saved at 3.7 or earlier.
+  chords: z.array(chordSymbolSchema).default([]),
   displaySettings: displaySettingsSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -220,6 +235,55 @@ export const scoreSchema = z.object({
         })
       }
     }
+  })
+
+  // Chords (v3.8): inside the score, one per (measureIndex, tickOffset).
+  const chordPositions = new Set<string>()
+  score.chords.forEach((chord, i) => {
+    if (chord.measureIndex >= score.measureProperties.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["chords", i],
+        message: `chord "${chord.id}" is at measure index ${chord.measureIndex}, past the last measure of a score with ${score.measureProperties.length} measures`,
+      })
+    }
+    const position = `${chord.measureIndex}:${chord.tickOffset}`
+    if (chordPositions.has(position)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["chords", i],
+        message: `chord "${chord.id}" shares measure index ${chord.measureIndex} and tick ${chord.tickOffset} with another chord`,
+      })
+    }
+    chordPositions.add(position)
+  })
+
+  // Rehearsal marks (v3.8): measure-anchored, all parts, 1-4 characters, one per measure.
+  const rehearsalMeasures = new Set<number>()
+  score.annotations.forEach((annotation, i) => {
+    if (annotation.type !== "rehearsal") return
+    if (annotation.partId !== null || annotation.noteId !== null || annotation.endNoteId !== null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["annotations", i],
+        message: `rehearsal mark "${annotation.id}" must have partId, noteId and endNoteId all null`,
+      })
+    }
+    if (annotation.value.length < 1 || annotation.value.length > REHEARSAL_TEXT_MAX_LENGTH) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["annotations", i, "value"],
+        message: `rehearsal mark "${annotation.id}" must be 1 to ${REHEARSAL_TEXT_MAX_LENGTH} characters, got "${annotation.value}"`,
+      })
+    }
+    if (rehearsalMeasures.has(annotation.measureIndex)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["annotations", i],
+        message: `measure index ${annotation.measureIndex} has more than one rehearsal mark`,
+      })
+    }
+    rehearsalMeasures.add(annotation.measureIndex)
   })
 })
 

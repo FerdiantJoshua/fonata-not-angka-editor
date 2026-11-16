@@ -91,6 +91,7 @@ export function createNewScore(previousScore: Score, settings: NewScoreSettings)
     slurs: [],
     annotations: [],
     voltas: [],
+    chords: [],
     displaySettings: DEFAULT_DISPLAY_SETTINGS,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),

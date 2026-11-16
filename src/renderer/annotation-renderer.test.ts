@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest"
 import type { ReactElement } from "react"
 import { cumulativeQuartersBeforeMeasure, renderAnnotations } from "./annotation-renderer"
-import { computeLayout, ANNOTATION_FONT_SCALE } from "./layout"
+import { computeLayout, flattenRows, rehearsalBoxHeight, ANNOTATION_FONT_SCALE } from "./layout"
+import { renderBarlines } from "./barline-renderer"
+import { MEASURE_LEFT_PAD } from "@/src/model"
+import type { Annotation } from "@/src/model"
 import { DEFAULT_DISPLAY_SETTINGS } from "@/src/model"
 import { makeTestPart, makeTestScore } from "@/src/model/test-helpers"
 
@@ -82,5 +85,81 @@ describe("modulation cue marks (Pass 11)", () => {
     const drawnRight = lastText.props.x! + String(lastText.props.children).length * annotationFontSize * 0.5
     const selectionPad = 2
     expect(hitRect.props.x! + hitRect.props.width! - selectionPad).toBeCloseTo(drawnRight)
+  })
+})
+
+describe("rehearsal marks (Pass 11)", () => {
+  type BoxProps = { x: number; y: number; width: number; height: number; stroke: string; "data-hit": string }
+  type TextProps = { x: number; y: number; fontWeight: string; fontStyle: string; textAnchor: string; children: string }
+
+  const systemMark = (id: string, measureIndex: number, type: Annotation["type"], value: string): Annotation =>
+    ({ id, partId: null, measureIndex, noteId: null, endNoteId: null, type, value, italic: false })
+  const SELECT = { mode: "select" as const, cursorPosition: null, selectedAnnotationId: null, annotationBand: "part" as const }
+
+  function draw(annotations: Annotation[]) {
+    const score = makeTestScore([makeTestPart("s", "S", 8)], { annotations })
+    const plan = computeLayout(score, 794)
+    const elements = renderAnnotations(plan, score, SELECT).flat() as ReactElement[]
+    const byKey = (key: string) => elements.find((element) => element.key === key)
+    return { score, plan, rows: flattenRows(plan), elements, byKey }
+  }
+
+  it("draws bold upright text inside a box at the top of the row", () => {
+    const { rows, byKey } = draw([systemMark("r1", 4, "rehearsal", "B")])
+    const box = byKey("rehearsal-box-r1")!.props as BoxProps
+    const text = byKey("rehearsal-r1")!.props as TextProps
+    const row = rows[1]
+    const boxHeight = rehearsalBoxHeight(DEFAULT_DISPLAY_SETTINGS.fontSize)
+
+    expect(box.y).toBe(row.rehearsalBandTop)
+    expect(box.y).toBe(row.bandStackTop)
+    expect(box.height).toBe(boxHeight)
+    expect(box.width).toBeGreaterThanOrEqual(boxHeight)
+    expect(box.stroke).not.toBe("none")
+    expect(text.children).toBe("B")
+    expect(text.fontWeight).toBe("bold")
+    expect(text.fontStyle).toBe("normal")
+    expect(text.x).toBeGreaterThan(box.x)
+    expect(text.x).toBeLessThan(box.x + box.width)
+    expect(text.y).toBeGreaterThan(box.y)
+    expect(text.y).toBeLessThan(box.y + box.height)
+  })
+
+  it("starts at the same x as a segno, with the segno lower in the system band", () => {
+    const { rows, byKey } = draw([systemMark("r1", 4, "rehearsal", "B"), systemMark("n1", 4, "navigation", "segno")])
+    const box = byKey("rehearsal-box-r1")!.props as BoxProps
+    const segno = byKey("ann-n1")!.props as TextProps
+    const measure = rows[1].measures[0]
+    expect(box.x).toBe(measure.x + MEASURE_LEFT_PAD)
+    expect(segno.x).toBe(box.x)
+    expect(segno.textAnchor).toBe("start")
+    expect(box.y + box.height).toBeLessThanOrEqual(rows[1].labelBandTop)
+    expect(rows[1].systemAnnotationTop!).toBeGreaterThan(box.y + box.height)
+  })
+
+  it("box and text share the mark's data-hit, so a click selects it", () => {
+    const { byKey } = draw([systemMark("r1", 0, "rehearsal", "A")])
+    expect((byKey("rehearsal-box-r1")!.props as BoxProps)["data-hit"]).toBe("annotation:r1")
+    expect((byKey("rehearsal-r1")!.props as { "data-hit": string })["data-hit"]).toBe("annotation:r1")
+  })
+
+  it("leaves the bar-number box where it was: same size, same x, still at the row top", () => {
+    const boxesOf = (annotations: Annotation[]) => {
+      const score = makeTestScore([makeTestPart("s", "S", 8)], { annotations })
+      const plan = computeLayout(score, 794)
+      const rects = (renderBarlines(plan, score).flat() as ReactElement[])
+        .filter((element) => /^barnum-r\d+-rect$/.test(String(element.key)))
+        .map((element) => element.props as BoxProps)
+      return { rects, rows: flattenRows(plan) }
+    }
+    const bare = boxesOf([])
+    const marked = boxesOf([systemMark("r1", 4, "rehearsal", "B")])
+    expect(marked.rects).toHaveLength(bare.rects.length)
+    marked.rects.forEach((rect, index) => {
+      expect(rect.x).toBe(bare.rects[index].x)
+      expect(rect.width).toBe(bare.rects[index].width)
+      expect(rect.height).toBe(bare.rects[index].height)
+      expect(rect.y).toBe(marked.rows[index].barNumberBoxTop)
+    })
   })
 })

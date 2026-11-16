@@ -28,6 +28,9 @@ function makeEditorState(patch: Partial<EditorState> = {}): EditorState {
     selectedMeasureIndex: null,
     selectedVoltaId: null,
     cursorVoiceLine: 1,
+    chordTickOffset: null,
+    chordDraft: "",
+    chordSelectionAnchor: null,
     ...patch,
   }
 }

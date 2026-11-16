@@ -5,7 +5,7 @@ import { flattenRows, numeralCapH } from "./layout"
 // Hybrid hit testing: pure geometric lookup over LayoutPlan for rectangular regions (notes, dead
 // space, collapsed blocks, header), plus declarative `data-hit` attributes (resolved by the pointer
 // handler via `closest("[data-hit]")`) for thin/text-shaped elements the plan can't describe
-// precisely — slur arcs, annotation glyphs, lyric syllables, line-break markers. Never touches the DOM.
+// precisely — slur arcs, annotation glyphs, lyric syllables, chords, line-break markers. Never touches the DOM.
 
 export type HitRegion =
   | { kind: "note"; partId: string; measureIndex: number; noteIndex: number; noteId: string; voiceLine: number }
@@ -19,6 +19,7 @@ export type HitRegion =
   | { kind: "pageBreak"; measureIndex: number }
   | { kind: "barline"; measureIndex: number }
   | { kind: "volta"; voltaId: string }
+  | { kind: "chord"; measureIndex: number; tickOffset: number }   // tickOffset in the chord tick unit
 
 // ── data-hit attribute values ────────────────────────────────────────────────
 // Centralized here so every render pass that emits one imports from a single source
@@ -47,6 +48,10 @@ export function barlineHitValue(measureIndex: number): string {
 }
 export function voltaHitValue(voltaId: string): string {
   return `volta:${voltaId}`
+}
+
+export function chordHitValue(measureIndex: number, tickOffset: number): string {
+  return `chord:${measureIndex}:${tickOffset}`
 }
 
 // Parses a `data-hit` attribute value back into a typed HitRegion.
@@ -88,6 +93,14 @@ export function parseDataHit(value: string): HitRegion | null {
     }
     case "volta":
       return rest ? { kind: "volta", voltaId: rest } : null
+    case "chord": {
+      const [measureText, tickText, ...extra] = rest.split(":")
+      if (measureText === "" || tickText === undefined || tickText === "" || extra.length > 0) return null
+      const measureIndex = Number(measureText)
+      const tickOffset = Number(tickText)
+      if (!Number.isInteger(measureIndex) || !Number.isFinite(tickOffset)) return null
+      return { kind: "chord", measureIndex, tickOffset }
+    }
     default:
       return null
   }

@@ -1,9 +1,11 @@
-import type { Score, Note, ClipboardPayload, AnnotationSeed } from "../types"
+import type { Score, Note, ClipboardPayload, AnnotationSeed, ChordClipboard } from "../types"
 import { makeId } from "../accessors/id"
 import { noteTicks } from "../accessors/ticks"
 import { remapNoteIds, withoutDivisi } from "../accessors/note-factory"
 import { partById } from "../accessors/access"
-import { resolveNoteSequence, noteIdToCursorPosition } from "./navigation"
+import { chordAt, chordSlotsInRange, type ChordPosition } from "../accessors/chords"
+import { setChord } from "./chords"
+import { resolveNoteSequence, noteIdToCursorPosition, chordSlotStep } from "./navigation"
 import { placeSequence } from "./entry"
 import { createAnnotation } from "./annotations"
 import { addVerse, setSyllable } from "./lyrics"
@@ -286,4 +288,36 @@ export function deleteAtCursor(score: Score, cursor: CursorPosition): { score: S
   const note = partById(score, cursor.partId)?.measures[cursor.measureIndex]?.notes[cursor.noteIndex]
   if (!note) return { score, newCursor: cursor }
   return { score: deleteSelection(score, cursor.partId, [note.id]).score, newCursor: cursor }
+}
+
+// ── Chord clipboard (v3.8) ────────────────────────────────────────────────────
+// Chord Mode's Ctrl+C / Ctrl+X / Ctrl+V. Cut = copyChords, then clearChordsInRange.
+
+// One entry per chord slot from `from` to `to` (both included), in slot order. null = no chord on that slot.
+export function copyChords(score: Score, from: ChordPosition, to: ChordPosition): ChordClipboard {
+  return {
+    kind: "chords",
+    entries: chordSlotsInRange(score, from, to).map((slot) => chordAt(score, slot.measureIndex, slot.tickOffset)?.text ?? null),
+  }
+}
+
+// Writes the entries slot for slot, starting at `start`. A text overwrites its slot, a null
+// clears it. Stops at the score's last slot. One returned score = one undo step.
+// `end` is the last slot written (the new cursor position).
+export function pasteChords(score: Score, start: ChordPosition, clipboard: ChordClipboard): { score: Score; end: ChordPosition } {
+  // Collect the target slots first: clearing an orphaned chord removes its slot, which
+  // would shift the walk if slots were looked up while writing.
+  const targets: ChordPosition[] = []
+  let slot = start
+  for (let index = 0; index < clipboard.entries.length; index++) {
+    targets.push(slot)
+    const next = chordSlotStep(score, slot, "next")
+    if (next === slot) break
+    slot = next
+  }
+  let nextScore = score
+  targets.forEach((target, index) => {
+    nextScore = setChord(nextScore, target.measureIndex, target.tickOffset, clipboard.entries[index] ?? "").score
+  })
+  return { score: nextScore, end: targets[targets.length - 1] ?? start }
 }

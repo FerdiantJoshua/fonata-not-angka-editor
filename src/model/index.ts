@@ -22,6 +22,7 @@ export type {
   Slur,
   Annotation,
   Volta,
+  ChordSymbol,
   LyricLine,
   Syllable,
   ScoreDisplaySettings,
@@ -30,12 +31,15 @@ export type {
   AnnotationSeed,
   ClipboardPayload,
   LyricClipboard,
+  ChordClipboard,
   ClipboardContent,
 } from "./types"
 
 export {
   CURRENT_VERSION,
   DEFAULT_DIVISION,
+  MIN_TUPLET_ACTUAL,
+  MAX_TUPLET_ACTUAL,
   DEFAULT_DISPLAY_SETTINGS,
   PAGE_PIXEL_SIZES,
   PX_PER_MM,
@@ -52,7 +56,7 @@ export {
   MAX_OCTAVE,
   MAX_OCTAVE_SHIFT,
   MAX_DIVISI_LINES as MAX_VOICE_LINES,
-  COLLAPSE_REJECT_MESSAGE,
+  collapseRejectMessage,
   TUPLET_REJECT_MESSAGE,
   NAVIGATION_TEMPLATES,
   LYRIC_FONT_SCALE,

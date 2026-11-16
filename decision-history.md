@@ -6,6 +6,29 @@ Organized newest-first by change/milestone.
 
 ---
 
+## chords-rehearsal-credits (2026-11-16)
+
+Chord line, rehearsal marks, arranger cleanup. Spec v34, format 3.7 → 3.8 (additive). Full reasoning: `openspec/changes/chords-rehearsal-credits/design.md`.
+
+- **Chords are score-wide, anchored by measure + fixed tick. Never by note or part.**
+  - Why: a note edit or a new tuplet must not move a chord.
+  - Unit: `CHORD_TICKS_PER_QUARTER` = lcm(`DEFAULT_DIVISION`, tuplet sizes 2–11) = 27720. Derived, never typed as a literal.
+  - Cost: changing `DEFAULT_DIVISION` or a tuplet bound changes the unit. That needs a migration that rescales `tickOffset`. A unit test pins 27720.
+- **Tuplet size is now limited to 2–11 in the file schema.** Without the limit the unit has no finite value. The editor only creates 2–7, so only a hand-edited file can fail.
+- **One slot definition: `chordSlotTicks` in the model.** Layout, Chord Mode navigation and the clipboard all read it. Layout cannot own it: navigation would then import the renderer.
+- **A chord keeps its slot after its notes change.** Rewriting notes under a chord must not hide it. The slot goes away once the chord is cleared.
+- **Chord Mode reuses the one note cursor.** `chordTickOffset` sits beside it. A second cursor would split position state across modes. The note cursor follows the active part's sounding note, so leaving the mode needs no move.
+- **Only `Space` advances in Chord Mode.** `-` and `_` are chord text (`Cm7-5`), not tie or melisma.
+- **Chord clipboard has its own slot.** Copying chords must not replace a copied note run.
+- **Chord widths, extra rule (not in the design).** A chord starts at its numeral's left edge, so it can reach past its slot. Pass 1 widens a slot until neighbouring chords clear by `CHORD_SLOT_GAP`.
+- **Rehearsal mark = annotation with its own top band.** Not packed into the system band. Never dragged. One per measure. Collapse refuses a mark inside the range (first measure is fine) and any chord in the range.
+- **Meter change drops chords per measure.** Every measure whose expected length changed loses chords at or past the new end, not only the edited one.
+- **Arranger: no `Arr. ` prefix, composer's font size.** Old files lose the prefix with no migration. This is accepted.
+- **Show Chords off hides chords and the band, keeps the data.** Chord Mode is refused with a toast while it is off.
+- **Known limit:** keys that arrive before React re-renders can drop a character in the draft. Lyrics mode has the same limit.
+
+---
+
 ## notation-polish-batch (2026-11-15)
 
 Six small fixes, spec v34, format 3.5 → 3.6 (additive). Full reasoning: `openspec/changes/notation-polish-batch/design.md`.

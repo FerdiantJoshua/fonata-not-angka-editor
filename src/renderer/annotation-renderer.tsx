@@ -2,7 +2,7 @@ import type { Score, Annotation } from "@/src/model"
 import { SCORE_FONT, MEASURE_LEFT_PAD } from "@/src/model"
 import { expectedMeasureLength } from "@/src/model/accessors"
 import type { LayoutPlan, RowLayout, NoteLayout, MeasureLayout, SpanInterval } from "./layout"
-import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA, CUE_LOW_DOT_EXTENT, annotationAlignment, isRightAlignedNavigation, noteOrderKey, packSpanLevels, flattenRows, numeralCapH } from "./layout"
+import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA, CUE_LOW_DOT_EXTENT, REHEARSAL_FONT_SCALE, REHEARSAL_BOX_PAD_X, REHEARSAL_BOX_PAD_Y, rehearsalBoxHeight, annotationAlignment, isRightAlignedNavigation, noteOrderKey, packSpanLevels, flattenRows, numeralCapH } from "./layout"
 import { annotationHitValue } from "./hit-testing"
 import { parseCue, cueHasDotsBelow } from "./cue-syntax"
 import type { CueSegment } from "./cue-syntax"
@@ -29,6 +29,11 @@ const HAIRPIN_MOUTH_HALF_HEIGHT = 4  // px — half the wedge's fully-open mouth
 const HAIRPIN_STROKE_COLOR = "#1a1a1a"
 const HAIRPIN_SELECTED_COLOR = "rgba(30, 138, 94, 0.9)"
 const HAIRPIN_STROKE_WIDTH = 1
+
+// Rehearsal marks: bold upright text in a box, in the row's topmost band.
+const REHEARSAL_BOX_STROKE = "#1a1a1a"
+const REHEARSAL_BOX_STROKE_WIDTH = 1
+const REHEARSAL_BASELINE_RATIO = 0.8   // text baseline, as a fraction of the font size below the text top
 
 // ── Cached canvas text measurement ──────────────────────────────────────────────
 const _measureCache = new Map<string, number>()
@@ -422,6 +427,55 @@ export function renderAnnotations(
     )
   }
 
+  // ── Rehearsal marks ──
+  // Not part of the stacking above: each sits alone in the rehearsal band (RowLayout.rehearsalBandTop).
+  // Left edge = the measure's left barline + MEASURE_LEFT_PAD, the same x a segno starts at.
+  // Claims no horizontal space: the box may reach over the next slots.
+  {
+    const rehearsalFontSize = ds.fontSize * REHEARSAL_FONT_SCALE
+    const boxHeight = rehearsalBoxHeight(ds.fontSize)
+    for (const a of score.annotations) {
+      if (a.type !== "rehearsal") continue
+      const mhit = measureMap.get(a.measureIndex)
+      if (!mhit || mhit.row.rehearsalBandTop === null) continue
+      const boxX = mhit.ml.x + MEASURE_LEFT_PAD
+      const boxY = mhit.row.rehearsalBandTop
+      // Never narrower than tall, so a one-letter mark gets a square box.
+      const boxWidth = Math.max(boxHeight, measureText(a.value, rehearsalFontSize, true, false) + 2 * REHEARSAL_BOX_PAD_X)
+      const selected = inAnnotationMode && a.id === editorState.selectedAnnotationId
+      elements[mhit.row.pageIndex].push(
+        <rect
+          key={`rehearsal-box-${a.id}`}
+          x={boxX}
+          y={boxY}
+          width={boxWidth}
+          height={boxHeight}
+          fill={selected ? SELECTION_FILL : "transparent"}
+          stroke={REHEARSAL_BOX_STROKE}
+          strokeWidth={REHEARSAL_BOX_STROKE_WIDTH}
+          data-hit={annotationHitValue(a.id)}
+          style={{ cursor: "pointer" }}
+        />,
+        <text
+          key={`rehearsal-${a.id}`}
+          x={boxX + boxWidth / 2}
+          y={boxY + REHEARSAL_BOX_PAD_Y + rehearsalFontSize * REHEARSAL_BASELINE_RATIO}
+          textAnchor="middle"
+          dominantBaseline="auto"
+          fontFamily={SCORE_FONT}
+          fontSize={rehearsalFontSize}
+          fontWeight="bold"
+          fontStyle="normal"
+          fill={ANNOTATION_TEXT_FILL}
+          data-hit={annotationHitValue(a.id)}
+          style={{ cursor: "pointer" }}
+        >
+          {a.value}
+        </text>,
+      )
+    }
+  }
+
   // ── Span annotation wedges (hairpins) ──
   for (const a of score.annotations) {
     if (a.type !== "hairpin" || a.endNoteId === null || a.noteId === null) continue
@@ -501,7 +555,7 @@ export function renderAnnotations(
         const pageElements = elements[row.pageIndex]
         if (editorState.annotationBand === "system") {
           // Full-width guide across the row, labeled ALL.
-          const y = row.systemAnnotationTop ?? (row.bandStackTop + fontSize)
+          const y = row.systemAnnotationTop ?? (row.labelBandTop + fontSize)
           const x1 = plan.marginsPx.left
           const x2 = plan.canvasWidth - plan.marginsPx.right
           pageElements.push(

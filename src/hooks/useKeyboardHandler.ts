@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import type { Duration, ClipboardContent, PartShownLookup } from "@/src/model"
+import type { Duration, PartShownLookup } from "@/src/model"
 import {
   insertNoteAtCursor,
   insertRestAtCursor,
@@ -57,13 +57,21 @@ import {
   setDivisiPitch,
   updateDivisiPitch,
   removeDivisiLine,
+  commitChordDraft,
+  chordCursorPosition,
+  chordCursorPatch,
+  chordSlotStep,
+  clearChordsInRange,
+  copyChords,
+  pasteChords,
+  MODE_REJECT_MESSAGE,
 } from "@/src/model/mutations"
-import { setClipboard, getClipboard, readClipboardForPaste, isLyricClipboard } from "@/src/model/clipboard"
-import { partById, noteAtCursor, annotationsAtSlot } from "@/src/model/accessors"
+import { setClipboard, getClipboard, getChordClipboard, readClipboardForPaste, isLyricClipboard } from "@/src/model/clipboard"
+import { partById, noteAtCursor, annotationsAtSlot, chordAt, compareChordPositions, type ChordPosition } from "@/src/model/accessors"
 import { toast } from "@/hooks/use-toast"
 import type { EditorStore, EditorState, CursorPosition } from "@/src/store/useEditorStore"
 import type { Score } from "@/src/model"
-import { COLLAPSE_REJECT_MESSAGE, TUPLET_REJECT_MESSAGE } from "@/src/model"
+import { collapseRejectMessage, TUPLET_REJECT_MESSAGE } from "@/src/model"
 
 type StoreSlice = Pick<EditorStore, "score" | "editorState" | "setScore" | "setEditorState" | "setUiState"> & {
   undo: () => void
@@ -119,8 +127,13 @@ const NAV_DIRECTION: Record<string, "left" | "right" | "up" | "down"> = {
 }
 
 // Applies enterMode's result through the store setters — the single path for keys and (via App) the toolbar.
+// A refused switch (chord mode while chords are hidden) changes nothing and shows a toast.
 function switchMode(ctx: KeyContext, target: EditorState["mode"]): void {
   const result = enterMode(ctx.score, ctx.editorState, target)
+  if (result.rejected) {
+    toast({ ...MODE_REJECT_MESSAGE[result.rejected], variant: "destructive" })
+    return
+  }
   if (result.score !== ctx.score) ctx.setScore(result.score)
   if (Object.keys(result.editorStatePatch).length > 0) ctx.setEditorState(result.editorStatePatch)
   if (Object.keys(result.uiStatePatch).length > 0) ctx.setUiState(result.uiStatePatch)
@@ -171,6 +184,13 @@ export function handleGlobalKey(ctx: KeyContext): boolean {
   if (e.ctrlKey && e.altKey && !e.shiftKey && (e.code === "KeyL" || e.key === "l" || e.key === "L")) {
     e.preventDefault()
     switchMode(ctx, "lyrics")
+    return true
+  }
+
+  // Ctrl+Alt+C — enter chord mode (v3.8). Refused with a toast while Show Chords is off.
+  if (e.ctrlKey && e.altKey && !e.shiftKey && (e.code === "KeyC" || e.key === "c" || e.key === "C")) {
+    e.preventDefault()
+    switchMode(ctx, "chord")
     return true
   }
 
@@ -511,6 +531,107 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
   // Consume any other key in lyrics mode (never fall through to note entry).
 }
 
+// ── Chord mode (v3.8) ────────────────────────────────────────────────────────
+// Every other key is consumed too: nothing here falls through to note entry.
+export function handleChordModeKey(ctx: KeyContext): void {
+  const { e, score, editorState, setScore, setEditorState } = ctx
+  const { cursorPosition, chordDraft, chordSelectionAnchor } = editorState
+
+  if (e.key === "Enter" || e.key === "Escape") {
+    e.preventDefault()
+    switchMode(ctx, "select")
+    return
+  }
+
+  const position = chordCursorPosition(editorState)
+  if (!cursorPosition || !position) return
+  const partId = cursorPosition.partId
+
+  // Puts the cursor on `target` (note cursor follows, draft = the chord stored there).
+  const moveTo = (nextScore: Score, target: ChordPosition, anchor: ChordPosition | null) => {
+    setEditorState({ ...chordCursorPatch(nextScore, partId, target), chordSelectionAnchor: anchor })
+  }
+  const saveDraft = (): Score => {
+    const saved = commitChordDraft(score, editorState)
+    if (saved !== score) setScore(saved)
+    return saved
+  }
+  const rangeFrom = chordSelectionAnchor ?? position
+
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "c" || e.key === "x" || e.key === "v")) {
+    e.preventDefault()
+    // Built on the saved draft, but written with ONE setScore, so cut and paste are one undo step.
+    const saved = commitChordDraft(score, editorState)
+    if (e.key === "c") {
+      setClipboard(copyChords(saved, rangeFrom, position))
+      if (saved !== score) setScore(saved)
+      return
+    }
+    if (e.key === "x") {
+      setClipboard(copyChords(saved, rangeFrom, position))
+      const cleared = clearChordsInRange(saved, rangeFrom, position).score
+      if (cleared !== score) setScore(cleared)
+      setEditorState({ chordDraft: "", chordSelectionAnchor: null })
+      return
+    }
+    const clipboard = getChordClipboard()
+    if (!clipboard || clipboard.entries.length === 0) {
+      if (saved !== score) setScore(saved)
+      return
+    }
+    const pasted = pasteChords(saved, position, clipboard)
+    if (pasted.score !== score) setScore(pasted.score)
+    moveTo(pasted.score, pasted.end, null)
+    return
+  }
+
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    e.preventDefault()
+    const saved = saveDraft()
+    const target = chordSlotStep(saved, position, e.key === "ArrowRight" ? "next" : "prev")
+    if (!e.shiftKey) {
+      moveTo(saved, target, null)
+      return
+    }
+    // The anchor stays where the range started. Back on the anchor = no range left.
+    moveTo(saved, target, compareChordPositions(rangeFrom, target) === 0 ? null : rangeFrom)
+    return
+  }
+
+  if (e.key === " ") {
+    e.preventDefault()
+    const saved = saveDraft()
+    moveTo(saved, chordSlotStep(saved, position, "next"), null)
+    return
+  }
+
+  if (e.key === "Delete") {
+    e.preventDefault()
+    // The unsaved draft is dropped with the chords: Delete means "empty these slots".
+    const cleared = clearChordsInRange(score, rangeFrom, position).score
+    if (cleared !== score) setScore(cleared)
+    setEditorState({ chordDraft: "", chordSelectionAnchor: null })
+    return
+  }
+
+  if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Tab") {
+    e.preventDefault()
+    return
+  }
+
+  if (e.key === "Backspace") {
+    e.preventDefault()
+    setEditorState({ chordDraft: chordDraft.slice(0, -1) })
+    return
+  }
+
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault()
+    setEditorState({ chordDraft: chordDraft + e.key })
+    return
+  }
+}
+
 // ── Note entry / select mode ─────────────────────────────────────────────────
 export function handleNoteEntryModeKey(ctx: KeyContext): void {
   const { e, score, editorState, setScore, setEditorState, setUiState } = ctx
@@ -647,7 +768,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
   if (e.ctrlKey && !e.shiftKey && e.key === "v") {
     e.preventDefault()
     if (!cursorPosition) return
-    const applyPaste = (content: ClipboardContent | null) => {
+    const applyPaste = (content: ReturnType<typeof getClipboard>) => {
       if (!content) return
       if (isLyricClipboard(content)) {
         // Lyric run: write syllables onto the active verse; notes are untouched.
@@ -737,7 +858,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     } else if (action.kind === "collapse") {
       const result = collapseMeasures(score, action.startIndex, action.count)
       if (result.rejected) {
-        toast({ title: "Can't collapse", description: COLLAPSE_REJECT_MESSAGE[result.rejected], variant: "destructive" })
+        toast({ title: "Can't collapse", description: collapseRejectMessage(result.rejected, result.blockingMark), variant: "destructive" })
       } else {
         setScore(result.score)
         setEditorState({ selection: null, selectionAnchor: null })
@@ -1056,6 +1177,7 @@ export function dispatchKeyDown(ctx: KeyContext): void {
   const { mode } = ctx.editorState
   if (mode === "annotation") { handleAnnotationModeKey(ctx); return }
   if (mode === "lyrics") { handleLyricsModeKey(ctx); return }
+  if (mode === "chord") { handleChordModeKey(ctx); return }
   handleNoteEntryModeKey(ctx)
 }
 

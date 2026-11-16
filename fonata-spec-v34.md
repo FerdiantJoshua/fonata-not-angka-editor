@@ -202,7 +202,7 @@ Each part's verses render in a **per-part lyric band** directly beneath that par
 
 - Each row has its own part set.
 - Bands, labels and barlines follow that row's shown parts.
-- The first-part anchors follow them too: bar-number box, system annotation band, volta band, key/meter labels (the bar-number box shares height with the band stack, §3.12).
+- The first-part anchors follow them too: bar-number box, rehearsal band, system annotation band, chord band, volta band, key/meter labels (the bar-number box shares height with the band stack, §3.12).
 - If every visible part would hide, the row keeps the first visible part.
 - `displaySettings.showAllPartsOnFirstSystem` makes row 0 show every visible part.
 - Hiding is vertical only: measure widths and row packing still use all visible parts.
@@ -246,7 +246,7 @@ When creating a new score, a setup panel collects:
 | Composer | Free text, optional |
 | Composer label | Free text, optional — the attribution prefix displayed before the composer name. Not hardcoded. E.g. `Composed by`, `Words and music:`, `Traditional arr.`. Defaults to empty. |
 | Lyricist | Free text, optional, multi-line — displayed on the left side of the score header, as a counterpart to the right-side arranger credit. |
-| Arranger | Free text, optional, multi-line (displayed as e.g. `SATB by FERDIANT J. M.`) |
+| Arranger | Free text, optional, multi-line. Drawn exactly as typed, with no automatic prefix, at the composer's font size (e.g. `SATB by FERDIANT J. M.`). |
 | Footer text | Free text, optional — displayed at the bottom of the score (e.g. choir name + date). |
 | Watermark | Not editable. Every page's footer also carries a small grey `Created with Fonata` credit, left-aligned at the left margin. A link to the app will be appended as ` (<url>)` once the app has a public URL — until then the text has no link. The credit sits apart from the centered footer text and the right-aligned page number. |
 | Key | Dropdown of 13 major tonic names: C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B. Stored internally as `KeySignature` (see §4.3). |
@@ -260,7 +260,8 @@ When creating a new score, a setup panel collects:
 > **Multi-line credits (v34):** lyricist, composer and arranger are multi-line text boxes in the panel. `Enter` starts a new line, and the header draws the lines as typed.
 > - Stored as one string with `\n` between lines. No type change, no format bump.
 > - Trailing empty lines are dropped. Inner empty lines are kept.
-> - The composer label and `Arr. ` prefix go on the first line only.
+> - The composer label goes on the first line only.
+> - The arranger has no automatic prefix (format 3.8). It is drawn as typed, at the same font size as the composer. Files saved earlier show the stored text as it is: no migration re-adds the old prefix.
 > - Composer lines come first, then the arranger lines, in the right column.
 > - The header grows by the taller column. A header with an arranger now budgets the second line it always drew.
 
@@ -381,6 +382,12 @@ Tuplet input is **selection-first**, but the selection is deliberately unconstra
 | `Alt+6` | 6 | 4 | Sextuplet: 6 notes in the space of 4 |
 | `Alt+7` | 7 | 4 | Septuplet: 7 notes in the space of 4 (`normal=6` for a 3-beat span is deferred — only `normal=4` is implemented in v1) |
 
+> **Tuplet size limit (format 3.8):** a tuplet's `ratio.actual` is a whole number from 2 to 11.
+> - The entry keys stay `Alt+2`–`Alt+7`. Nothing in the editor creates an 8- to 11-tuplet yet.
+> - Files may hold 8- to 11-tuplets, and they load and render.
+> - A file with a larger or fractional tuplet fails validation on load (§3.18 two-tier failure model).
+> - The two bounds are shared constants (`MIN_TUPLET_ACTUAL`, `MAX_TUPLET_ACTUAL`). The chord tick unit is built from them (§4.3).
+
 > **Binding note:** `Ctrl+2`–`Ctrl+7` was tried first and rejected — `Ctrl`+digit is a Chrome/Edge tab-switching accelerator that page JS can't intercept. `Alt+2`–`Alt+7` is used instead; full rationale and accepted risk (macOS Option+digit) in `decision-history.md`.
 
 The `tuplet.type` enum (`"triplet"`, `"quintuplet"`, etc.) is removed from the data model. Tuplets are identified solely by `ratio: { actual, normal }` and `position`. The bracket numeral displayed above the group is `ratio.actual`.
@@ -477,6 +484,30 @@ The clipboard holds a self-contained payload — not bare pitches — so a copie
 - **`Ctrl+A`** selects every note in the cursor's part (all measures, the cursor's voice), keeping the single-part contiguous-selection model used elsewhere (§3.7) — it does not introduce cross-part selection.
 - **`Ctrl+D`** duplicates the cursor's entire measure column (every part) and inserts it immediately after. The duplicate's `measureProperties` entry (v30) carries `barlineEnd` forward and resets `keyChange`/`timeSignatureChange`/`collapsed`/`collapseGroupSize`/`partialLength` to their defaults (a clone is a full bar, so duplicating a pickup yields a flagged bar until fixed) — the first two are point events and would corrupt the event stream if copied. Fresh note IDs, lyric syllables, slurs fully inside the measure, and annotations anchored in it are copied as before. Every later `Score.measureProperties` entry, `Score.lineBreaks` entry, and annotation measure anchor shifts by one to make room.
 
+#### Chord Mode (format 3.8)
+
+`Ctrl+Alt+C` (or the Chord button) enters Chord Mode from any mode. The chord cursor starts on the chord slot where the note under the cursor starts. The note cursor stays on the active part's note sounding at that tick, so leaving the mode needs no extra move.
+
+A chord slot is any tick where a visible part starts a note, dot or rest, plus any tick that already holds a chord. A chord keeps its slot even after the notes under it change.
+
+| Key | Action |
+|---|---|
+| printable key, including `-` and `_` | Append to the chord draft. Only `Space` advances |
+| `Backspace` | Delete the draft's last character |
+| `Space` | Save the draft (empty draft removes the chord), move to the next slot. On the last slot: save and stay |
+| `←` / `→` | Save, move to the previous / next slot, across measures and rows. Collapsed blocks are skipped |
+| `Shift+←` / `Shift+→` | Extend or shrink a slot range from a fixed anchor |
+| `Delete` | Clear the chords in the range, or at the cursor, as one undo step |
+| `Ctrl+C` / `X` / `V` | Chord clipboard, its own slot: copy / cut / paste slot for slot. Paste stops at the last slot, one undo step. The note and lyric clipboard is untouched |
+| `↑` `↓` `Tab` | Consumed, no effect |
+| `Enter` / `Escape` | Save the draft, return to select mode |
+
+- The draft lives outside the score: typing makes no undo entries. Each save is one undo step.
+- Clicking a drawn chord enters Chord Mode on its slot. Clicking never creates a chord.
+- **Show Chords** (score settings, next to Show Bar Numbers, default on) hides every chord and the chord band, on screen and in print. Chords stay in the file. While it is off, entering Chord Mode is refused with a toast.
+- Chords follow measure edits: insert shifts them, delete removes them, duplicate copies them, and a meter or partial-bar change drops chords at or past the new length.
+- Chord text is free text. `#` is drawn as ♯. A lowercase `b` is drawn as ♭ right after a root letter `A`–`G` or right before a digit. The stored text is not changed.
+
 #### Voice-line keys (divisi, format 3.7)
 
 The cursor has a **voice line** (`editorState.cursorVoiceLine`, 1–3, outside undo; line 1 = the note's own pitch). While it is on line 2 or 3:
@@ -528,7 +559,7 @@ A row of **clickable square buttons** for each duration. The active duration is 
 
 #### Mode buttons
 
-Four buttons at the right end of the toolbar — **Select**, **Input**, **Annotation**, **Lyrics** — replace the former read-only mode indicator. The active mode's button is pressed (`aria-pressed`) and each keeps its mode colour dot. Each button does exactly what its keyboard entry does, through the one shared `enterMode` helper: Select = `Ctrl+Alt+S`, Input = `Ctrl+Alt+I`, Annotation = `Ctrl+Alt+K`, Lyrics = `Ctrl+Alt+L` (lazily creating verse 1 on an empty part). Leaving lyrics mode, by any route, commits the typed draft first, so a draft is never lost to a click. Clicks do not steal focus from the score, so the arrow keys keep acting on the score cursor afterwards. A pure mode switch makes no undo entry.
+Five buttons at the right end of the toolbar — **Select**, **Input**, **Annotation**, **Lyrics**, **Chord** — replace the former read-only mode indicator. The active mode's button is pressed (`aria-pressed`) and each keeps its mode colour dot. Each button does exactly what its keyboard entry does, through the one shared `enterMode` helper: Select = `Ctrl+Alt+S`, Input = `Ctrl+Alt+I`, Annotation = `Ctrl+Alt+K`, Lyrics = `Ctrl+Alt+L` (lazily creating verse 1 on an empty part), Chord = `Ctrl+Alt+C` (refused with a toast while Show Chords is off). Leaving lyrics mode, by any route, commits the typed draft first, so a draft is never lost to a click. Clicks do not steal focus from the score, so the arrow keys keep acting on the score cursor afterwards. A pure mode switch makes no undo entry.
 
 **Mode changes are explicit.** Mode changes only through these buttons or the keyboard entries (`Ctrl+Alt+S` / `Ctrl+Alt+I` / `Ctrl+Alt+K` / `Ctrl+Alt+L`). A click on the void always clears the selection and cursor but never changes mode; `Escape` changes mode only as its last step (no cursor left → select mode). Clicks otherwise follow the target: clicking an **annotation** enters annotation mode; **double-clicking** a lyric slot selects that syllable and enters lyrics mode (committing any draft first; a single click does nothing); clicking a **note** keeps the current mode — select stays select, input stays input, and annotation / lyrics mode are kept too, so the user can jump around without falling back to select mode. Double-click no longer enters input mode.
 
@@ -600,6 +631,13 @@ Annotations float above the voice row, anchored to a specific note slot. M5 ship
   - A newly created `text` annotation starts italic (`italic: true`) — `cresc.`, `rit.` and similar markings are conventionally italic. `modulationCue` and `tempoChange` start upright.
   - Every new annotation starts not bold. Neither toggle is offered for `dynamic` or `navigation`, which force their own styling (see §4.3 Annotation).
 - **Tempo change:** a `tempoChange` annotation stores the bare tempo text in `value` (e.g. `"120"`); the renderer always prepends a `♩=` prefix (rendering `♩=120`). The prefix is presentation-only and is not stored.
+- **Rehearsal mark (format 3.8):** a short boxed label (`A`, `B`, `12`) at the start of a measure.
+  - Stored as an annotation of type `"rehearsal"`: `partId`, `noteId`, `endNoteId` all null, one per measure.
+  - Added in annotation mode with the toolbar's Rehearsal mark button, at the measure under the annotation cursor, whatever band the cursor is in. It is selected so its text can be edited in the panel. Pressing it on a measure that already has a mark selects that mark.
+  - Text is 1 to 4 characters. The panel refuses a fifth character. Emptying the field keeps the previous text. No presets, no italic or bold toggle.
+  - A new mark's text follows the closest earlier mark: letters continue (`A` → `B`, `Z` → `AA`), numbers continue (`12` → `13`), anything else or no earlier mark gives `A`. Existing marks are never renumbered.
+  - Drawn bold in a box, in the row's topmost band (above the key/meter label band), starting at the same x as a segno. It claims no horizontal space and does not touch the bar-number box.
+  - Click selects it and enters annotation mode. `Delete` removes it. Dragging does not move it.
 - **Modulation cue:** `[1=7]` style — entered as a free-text `modulationCue` annotation, no structural effect. The value stays raw text. A numeral `1`–`7` inside it can carry marks (v34, drawn like the note pass):
   - `5/` or `5\` — a sharp / flat stroke through the numeral.
   - `5.` or `5..` — one or two dots above.
@@ -625,7 +663,7 @@ Annotations float above the voice row, anchored to a specific note slot. M5 ship
 - Stored indices (line breaks, voltas, annotations) are unaffected.
 - Auto-updates when measures are inserted or deleted.
 - Toggleable in Print Settings (on by default).
-- **Placement:** the box lives in the left gutter and **reserves no height of its own**. It shares height with the row's top bands (key/meter-change label, volta, system annotation, and the first part's annotation band). The height reserved above the first part's notes is `max(box height, band stack height)`, not their sum. The bands sit at the bottom of that region directly above the notes (keeping their distance to the notes); the box sits at the top. So with bands at least box-tall, the box's top is level with the highest band; with shorter or no bands, the box's bottom rests on the notes' reserved top. The box never extends below it. Rows with tall bands are therefore up to one box height shorter than before.
+- **Placement:** the box lives in the left gutter and **reserves no height of its own**. It shares height with the row's top bands (rehearsal, key/meter-change label, volta, system annotation, chord, and the first part's annotation band). The height reserved above the first part's notes is `max(box height, band stack height)`, not their sum. The bands sit at the bottom of that region directly above the notes (keeping their distance to the notes); the box sits at the top. So with bands at least box-tall, the box's top is level with the highest band; with shorter or no bands, the box's bottom rests on the notes' reserved top. The box never extends below it. Rows with tall bands are therefore up to one box height shorter than before.
 
 ### 3.13 Layout Control
 
@@ -668,6 +706,10 @@ Global setting in Score Settings panel. Can also be overridden per-row by using 
 - **M7:** reachable keyboard-first — a toolbar button and `Ctrl+Shift+M` collapse the current rest-only selection, or expand the block the cursor is currently on.
 - **M7.5:** a single click on a collapsed block selects it (the existing block-spanning cursor rect over the group head, no note-level cursor inside); a double click expands it via `expandMeasures` (one undo step) without entering input mode afterward. The right-click context-menu path ("Collapse to multi-rest" / "Expand") is also M7.5, alongside the rest of the mouse-driven editing UX (§5.2). **M7.5-fix:** the context-menu "Collapse to multi-rest" item honors an active multi-measure range selection when the right-clicked measure falls inside it — collapsing the whole selected range in one action, the same as `Ctrl+Shift+M`/the toolbar button — falling back to just the single right-clicked measure when there is no such selection.
 - A range containing a partial bar (a pickup or closing bar, `partialLength` non-null) cannot be collapsed; it is rejected like any other structural event in the range.
+- **Rehearsal marks and chords (format 3.8):**
+  - A rehearsal mark on any measure of the range except the first rejects the collapse. A mark on the first measure is allowed: it sits at the block's left edge.
+  - Any chord in the range rejects the collapse, because a collapsed block has no chord slots.
+  - The toast for a mark names it: `Can't collapse across rehearsal mark "B" (bar 12). Collapse each side separately.`
 - Visual: a thick horizontal bar spanning the collapsed measures in every visible part's band, with the measure count above the top part's band; normal barlines remain at both edges of the block.
 - The cursor treats a collapsed block as a single navigation stop; any content-changing key pressed while on the block first expands it (its own undo step), then applies the edit normally.
 - MusicXML export: individual rest measures are written normally (or using `<measure-rest/>`).
@@ -755,8 +797,13 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"3.7"` (adds optional `Note.divisi`, split pitches on one note; additive, no migration, absent means unsplit). `"3.6"` (v34 — adds optional `italic` / `bold` on `KeyChange` and `MeasureProperty.timeSignatureChange`; additive, no migration, absent means the per-kind default). `"3.5"` (adds `ScoreDisplaySettings.lyricSyllableMargin`; additive, no migration, older files read `1.5`). `"3.4"` (adds `MeasureProperty.partialLength`, a bar's own expected length — pickup and closing bars; additive, no migration, older files read `null`). `"3.3"` (adds `ScoreDisplaySettings.lyricFontSize`; additive, no migration, older files read `null`). `"3.2"` (v33 — adds the optional `Annotation.bold`; additive, no migration, and absent means `false`). `"3.1"` (v32) added `Part.hideWhenEmpty` and `ScoreDisplaySettings.showAllPartsOnFirstSystem`; additive, no migration). `"3.0"` (v31) was the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
-- The app defines a single constant `CURRENT_VERSION = "3.4"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
+- Initial version: `"1.0"`. Current version: `"3.8"`. It adds, all optional, with no migration:
+  - `Score.chords` (the chord line). Older files read `[]`.
+  - `ScoreDisplaySettings.showChords`. Older files read `true`.
+  - the `"rehearsal"` annotation type.
+  - It also limits `tuplet.ratio.actual` to whole numbers 2–11, and stops adding the `Arr. ` prefix to the arranger (§3.1). The stored arranger text is not rewritten.
+- Earlier versions: `"3.7"` (adds optional `Note.divisi`, split pitches on one note; additive, no migration, absent means unsplit). `"3.6"` (v34 — adds optional `italic` / `bold` on `KeyChange` and `MeasureProperty.timeSignatureChange`; additive, no migration, absent means the per-kind default). `"3.5"` (adds `ScoreDisplaySettings.lyricSyllableMargin`; additive, no migration, older files read `1.5`). `"3.4"` (adds `MeasureProperty.partialLength`, a bar's own expected length — pickup and closing bars; additive, no migration, older files read `null`). `"3.3"` (adds `ScoreDisplaySettings.lyricFontSize`; additive, no migration, older files read `null`). `"3.2"` (v33 — adds the optional `Annotation.bold`; additive, no migration, and absent means `false`). `"3.1"` (v32) added `Part.hideWhenEmpty` and `ScoreDisplaySettings.showAllPartsOnFirstSystem`; additive, no migration). `"3.0"` (v31) was the second MAJOR bump; see below. `"2.0"` was the first (v30). `"1.4"` added `Annotation.endNoteId`; `"1.2"` added `Score.pageBreaks`; `"1.1"` added `ScoreDisplaySettings.pageSize` and `.showBarNumbers` — all additive, no migration registered for any of those steps).
+- The app defines a single constant `CURRENT_VERSION = "3.8"` — the only place the current format version is stated. On load, if `score.version !== CURRENT_VERSION`, the migration module runs.
 - **The 1.4 → 2.0 migration (v30)** is the first registered MAJOR-bump step, moving `Measure.barlineEnd` / `.timeSignatureChange` / `.keyChange` / `.collapsed` / `.collapseGroupSize` and `.index` off every part's measures and into `Score.measureProperties` (§4.3). It also folds in the legacy bare-string `keyChange` normalization (previously a separate unconditional pre-pass) since this is the last point the pre-2.0 shape is in hand. Two conflicts a defective build's file could contain are handled without refusing the file: parts disagreeing on one of the five values resolve to `parts[0]`'s value, reported to the user as a soft-failure issue; parts with differing measure counts are padded — never truncated — up to the longest part's count with rest-filled measures.
 - **The 2.x → 3.0 migration (v31)** is matched by MAJOR version, so it applies uniformly to any pre-3.0 file. It coerces the retired `barlineEnd` values `"repeatOpen"`/`"repeatClose"` to `"normal"`, reporting one soft-failure issue per affected measure — neither the author's intent nor the rendered position is recoverable, since the value was never settable from the UI, so coercing rather than guessing a translation is the honest move (see decision-history.md). No repeat mark is ever inferred from the coerced value. Missing `Score.voltas` defaults to `[]`.
 
@@ -915,6 +962,7 @@ interface Score {
   slurs: Slur[];                     // all slur spans across all parts
   annotations: Annotation[];         // dynamics, text labels, key changes, modulation cues
   voltas: Volta[];                   // 1st/2nd-ending brackets (v31) — see Volta below
+  chords: ChordSymbol[];             // the score-wide chord line (format 3.8) — see ChordSymbol below
   displaySettings: ScoreDisplaySettings;  // persisted per-score; affects print output
   createdAt: string;                 // ISO timestamp
   updatedAt: string;
@@ -939,6 +987,7 @@ interface ScoreDisplaySettings {
   rowSpacing: number;                // extra px between system rows, default 0 (separate from lineSpacing, which separates parts). Format 3.3.
   lyricFontSize: number | null; // lyric text size in px; null = follow fontSize × 0.82 (default: null). Format 3.3. Resolved by resolveLyricFontSize().
   lyricSyllableMargin: number;  // min clearance in px on each side of a lyric syllable in slot widths (default: 1.5). Format 3.5.
+  showChords: boolean;          // false = chords not drawn and no chord band reserved; Score.chords is kept (default: true). Format 3.8.
 }
 // pageSize and showBarNumbers were introduced in format version 1.1 (§3.18) and are
 // optional on read: a score saved at 1.0 omits them and takes the defaults above.
@@ -1095,6 +1144,31 @@ interface Note {
 
 **Dot note duration:** A dot's `duration` is independent of the preceding note. There is no mapping table — when the user presses `.`, the dot is created with the currently-active duration mode (just like pressing `1`–`7` for a regular note). The "standard dotted note" pattern (where `dot.duration = preceding_note.duration / 2`) is recognized only by the MusicXML serializer; the data layer never assumes it.
 
+> **Tuplet size limit (format 3.8):** `tuplet.ratio.actual` is a whole number from `MIN_TUPLET_ACTUAL` (2) to `MAX_TUPLET_ACTUAL` (11). Both live once in `src/model/constants.ts`. The file schema and the chord tick unit read them, so there is no second copy of either number.
+
+#### ChordSymbol (format 3.8)
+
+```typescript
+interface ChordSymbol {
+  id: string;
+  measureIndex: number;              // which measure the chord is in
+  tickOffset: number;                // whole ticks from the measure's start, in the chord tick unit (below)
+  text: string;                      // as typed, never empty, e.g. "Bbm7b5"
+}
+```
+
+A chord belongs to the score, not to a part, a measure or a note. `Score.chords` is one list, like `slurs`, `annotations` and `voltas`.
+
+- **One chord per position.** No two chords share a `measureIndex` and `tickOffset`.
+- **Chord tick unit.** `tickOffset` counts in `CHORD_TICKS_PER_QUARTER` ticks per quarter note.
+  - Its value is the least common multiple of `DEFAULT_DIVISION` (120) and every allowed tuplet size (2 to 11). That is 27720 today.
+  - It is computed from those constants in `src/model/accessors/ticks.ts`. The number 27720 is never typed as a constant.
+  - Example: beat 3 of a 4/4 bar is `tickOffset: 55440` (two quarter notes × 27720).
+- **Why a fixed unit.** A measure's layout division changes when a tuplet is added (120, or 840 with a septuplet). A chord stored in layout ticks would move. A chord stored in the fixed unit never moves.
+- **Why it converts exactly.** Every measure's layout division divides the chord unit. So `chordTick = layoutTick × (CHORD_TICKS_PER_QUARTER / division)` is always a whole number.
+- **If the bounds change.** Changing `DEFAULT_DIVISION` or the tuplet bounds changes the unit. That change must ship with a migration that rescales every stored `tickOffset`. A unit test pins the value at 27720 so it cannot change unnoticed.
+- **Text.** Free text. No chord grammar is parsed. `b` / `#` become flat / sharp signs only when drawn (§4.5 Pass 12).
+
 #### Slur
 
 ```typescript
@@ -1116,7 +1190,7 @@ interface Annotation {
   measureIndex: number;              // horizontal anchor
   noteId: string | null;             // precise horizontal anchor within the measure
   endNoteId: string | null;          // non-null = SPAN annotation, covering noteId..endNoteId inclusive
-  type: "dynamic" | "text" | "modulationCue" | "tempoChange" | "hairpin" | "navigation";
+  type: "dynamic" | "text" | "modulationCue" | "tempoChange" | "hairpin" | "navigation" | "rehearsal";
   value: string;                     // e.g. "mf", "cresc.", "[1=7]", "a tempo", "120" (tempoChange, rendered "♩=120");
                                       // "cresc"/"dim" for hairpin (discriminator, not display text); template id or free text for navigation
   italic: boolean;                   // forced true for "dynamic", forced false for "navigation", regardless of stored value
@@ -1125,6 +1199,12 @@ interface Annotation {
 ```
 
 > **Key changes are not annotations.** `"keyChange"` is intentionally **not** an `AnnotationType` value. A key change is a measure-boundary event (mid-measure pitch shifts are written as accidentals, not key changes), so it is stored on `Score.measureProperties[i].keyChange` (v30) and rendered by the dedicated key-change label pass. The annotation renderer never handles key changes.
+>
+> **Rehearsal marks (format 3.8).** A `"rehearsal"` annotation is anchored to a measure, like a navigation mark:
+> - `partId`, `noteId` and `endNoteId` are all `null`.
+> - `value` is 1 to 4 characters (`A`, `B`, `12`).
+> - A measure holds at most one.
+> - The file schema rejects anything else on load. Behaviour is in §3.11.
 >
 > **`endNoteId` is general to every annotation type**, not hairpin-specific — keeps a future span-shaped direction (a dashed `rit.`/`accel.` line) expressible without another model change. `null` is the point-annotation default. Both endpoints of a span must reference notes in the same part and `endNoteId` must not precede `noteId` — except for a hairpin, where the two may be equal (single-note hairpin).
 
@@ -1164,6 +1244,8 @@ All core music data maps to standard MusicXML 4.0 with **no custom extensions ne
 | Accents, staccato, fermata | `<accent>`, `<staccato>`, `<fermata>` in `<notations>` | Standard |
 | Tuplets | `<time-modification>` + `<tuplet>` in `<notations>` | Standard |
 | Divisi (`Note.divisi`) | A chord: the host `<note>`, then one `<note>` with `<chord/>` per split pitch, copying the host's duration, type, time-modification and voice | Ties, slurs, articulations, lyrics on the host only. Import: a `<chord/>` note becomes a split pitch on the preceding note (own files keep file order; foreign chords sort high → low; more than 3 pitches keeps the top 3 and warns). A chord can't hold a rest, hence no rest in `DivisiPitch`. |
+| Chords (`Score.chords`) | `<harmony>` with `<root>`, `<kind>`, `<bass>` and an `<offset>` for the position in the measure | **Not yet implemented.** Chords are neither exported nor imported in v1. Chord text is free text, so export would need a chord parser first. |
+| Rehearsal marks (`"rehearsal"` annotation) | `<rehearsal>` in `<direction>` at the start of the measure | **Not yet implemented.** Neither exported nor imported in v1. |
 | Forced line breaks | `<print new-system="yes"/>` | Standard |
 | Bar numbers | Derived from measure ordering | Standard (not stored separately) |
 | Collapsed multi-rest | `<measure-rest/>` or individual rest measures | Standard |
@@ -1326,7 +1408,7 @@ The part's note baseline is then `partTops[partId] + maxAbove[partId]`, and the 
 
 **Per-part lyric bands (M4):** Below each part's note content (its `maxBelow` extent), the layout reserves a lyric band of `part.lyricLines.length` verse lines and advances the next part's top by that height, so each part's verses render directly beneath its own notes and push subsequent parts down. `RowLayout.partLyricTops[partId]` gives the absolute SVG y baseline of that part's verse 0; verse *v* renders at `partLyricTops[partId] + v × lineHeight`, where `lineHeight = max(LYRIC_LINE_H, round(lyricSize × LYRIC_LINE_H_RATIO))` and the gap above verse 0 scales the same way from `LYRIC_FIRST_BASELINE_GAP` — both keep today's values at the default size and never shrink (`lyricSize` = `resolveLyricFontSize`, §3.10). Syllable widths for slot sizing are measured at `lyricSize`. A part with no `lyricLines` reserves no lyric height. Derived geometry (`rowContentBottom`, barline spans) includes the per-part lyric bands. This replaces the M1 simplification of a single row-bottom lyric block. (Horizontal handling is unchanged: TickSlot widths already incorporate syllable widths, see the Lyric Width section.)
 
-**Conditional key/meter-change label band (select-mode-editing-and-layout-fixes, spec v24):** rows containing a `keyChange` or `timeSignatureChange` on any of their measures' `Score.measureProperties` entries (v30 — was `Measure.keyChange`/`.timeSignatureChange`) reserve a `labelBandH` as the **top band of the first part's band stack** (label → volta → system annotation → first part's annotation band, then notes) — the same conditional-reservation pattern already used for the system annotation band. `labelBandH` is folded into the first part's `minAboveForBox` floor computation, whose reserved height is `max(bar-number box height, band stack height)` (§3.12), pushing that guaranteed floor down further so a key-change/meter-change label always has room to render without colliding with tall overline stacks or tuplet brackets in that row. Rows without either kind of change get `labelBandH = 0` — pixel-identical to a build without this band. One shared band serves both label kinds, since they already render side-by-side on one baseline (`renderKeyChangeLabels`, §4.5 Pass 6) — a row carrying both a key change and a meter change on the same measure still only reserves one band's worth of height. `renderKeyChangeLabels` anchors the label to `RowLayout.bandStackTop` (the top of the band stack; the text hangs from it) — the band guarantees clearance by pushing note content further down, rather than the label being repositioned to chase available space. `RowLayout` exposes `bandStackTop` (= first part's notes top − band stack height) and `barNumberBoxTop`; the former box-bottom anchor field was removed. The volta band, system annotation band and repetition-count label also anchor on `bandStackTop`.
+**Conditional key/meter-change label band (select-mode-editing-and-layout-fixes, spec v24):** rows containing a `keyChange` or `timeSignatureChange` on any of their measures' `Score.measureProperties` entries (v30 — was `Measure.keyChange`/`.timeSignatureChange`) reserve a `labelBandH` as the **top band of the first part's band stack** (rehearsal → label → volta → system annotation → chord → first part's annotation band, then notes; the rehearsal and chord bands are reserved only in rows that have a mark or a shown chord, format 3.8) — the same conditional-reservation pattern already used for the system annotation band. `labelBandH` is folded into the first part's `minAboveForBox` floor computation, whose reserved height is `max(bar-number box height, band stack height)` (§3.12), pushing that guaranteed floor down further so a key-change/meter-change label always has room to render without colliding with tall overline stacks or tuplet brackets in that row. Rows without either kind of change get `labelBandH = 0` — pixel-identical to a build without this band. One shared band serves both label kinds, since they already render side-by-side on one baseline (`renderKeyChangeLabels`, §4.5 Pass 6) — a row carrying both a key change and a meter change on the same measure still only reserves one band's worth of height. `renderKeyChangeLabels` anchors the label to `RowLayout.bandStackTop` (the top of the band stack; the text hangs from it) — the band guarantees clearance by pushing note content further down, rather than the label being repositioned to chase available space. `RowLayout` exposes `bandStackTop` (= first part's notes top − band stack height) and `barNumberBoxTop`; the former box-bottom anchor field was removed. The volta band, system annotation band and repetition-count label also anchor on `bandStackTop`.
 
 **Dynamic measure division (MusicXML `<divisions>` concept):**
 - The division value = number of ticks per quarter note for a given measure.
@@ -1465,7 +1547,7 @@ Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]`
 
 **Pass 6 — Header renderer**
 
-Renders title, subtitle, the credit columns, the key block (two lines, left: line 1 `Do = G    4/4`, line 2 `♩ = 120  Moderato`, no `|` separators; `estimateHeaderHeight` reserves both), part labels, inline key change and meter change labels. Credits (v34): `creditColumns(score)` in `layout.ts` splits lyricist (left) and composer-then-arranger (right) into lines. `renderHeader` draws one `<text>` per line. The key block sits below the taller column. `estimateHeaderHeight` uses the same helper, so estimate and drawing can't drift. Inline change labels (v34) draw with each change's resolved style, and the key → meter gap is measured with that style. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.) — the score header always formats with `Score.tonicMode`, while `renderKeyChangeLabels` formats each inline key-change label with **that change's own** `tonicMode` (v24, `Score.measureProperties[i].keyChange.tonicMode` — moved off `Measure` in v30, see §4.3), so one key change's tonic mode never leaks into the header or into any other key change's own label.
+Renders title, subtitle, the credit columns, the key block (two lines, left: line 1 `Do = G    4/4`, line 2 `♩ = 120  Moderato`, no `|` separators; `estimateHeaderHeight` reserves both), part labels, inline key change and meter change labels. Credits (v34): `creditColumns(score)` in `layout.ts` splits lyricist (left) and composer-then-arranger (right) into lines. `renderHeader` draws one `<text>` per line, composer and arranger lines at one font size, the arranger with no automatic prefix (format 3.8). The key block sits below the taller column. `estimateHeaderHeight` uses the same helper, so estimate and drawing can't drift. Inline change labels (v34) draw with each change's resolved style, and the key → meter gap is measured with that style. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.) — the score header always formats with `Score.tonicMode`, while `renderKeyChangeLabels` formats each inline key-change label with **that change's own** `tonicMode` (v24, `Score.measureProperties[i].keyChange.tonicMode` — moved off `Measure` in v30, see §4.3), so one key change's tonic mode never leaks into the header or into any other key change's own label.
 
 **Page furniture (print-pagination, v27).** The full title block (`renderHeader`) draws on page 0 only. Pages after the first instead draw a **running head** — a short one-line heading distinct from the full title block. `renderFooter` takes a page index rather than `canvasHeight` and draws the footer text plus a page number at the bottom of every page's own band, not only the last page's. `renderKeyChangeLabels` and `renderPartLabels` bucket their output by the page each row belongs to.
 
@@ -1493,7 +1575,17 @@ The layout engine reserves lyric space **per part** — each part's verse lines 
 
 Key-change labels remain a **separate** pass driven by `Score.measureProperties[i].keyChange` (v30); the annotation renderer never handles key changes.
 
-These future passes (M6+) will be inserted after Pass 10 as needed.
+**Pass 12 — Chord renderer (format 3.8)**
+
+`renderChords(plan, score, editorState)` draws `Score.chords` once per row, on `RowLayout.chordBandTop`, above the row's first shown part.
+- Order of the top bands, top down: rehearsal, key/meter label, volta, system annotation, chord, first part's annotation, notes.
+- A row reserves the chord band only when it holds a shown chord. Rows without chords keep their old height.
+- Text is upright, regular weight. Its left edge is the left edge of the slot's numeral. Pass 1 merges chord slots into the measure's ticks and widens each slot to fit its chord plus a small gap, in every part.
+- In Chord Mode it also draws the cursor box, the draft (in place of the stored chord), a caret and the range highlight. These are screen-only and reserve no height, so entering the mode never reflows the page. In a row with no chord band they use `RowLayout.chordCursorBaseline`.
+- Each chord carries a `data-hit="chord:<measure>:<tick>"` for click-to-edit.
+- Rehearsal marks are drawn by Pass 11 (the annotation renderer), in their own top band.
+
+These future passes (M6+) will be inserted after Pass 12 as needed.
 
 **Hit testing (M7.5):** a hybrid of pure geometric lookup and declarative overlay attributes — **not** DOM bounding-box tracking (no refs, no `getBoundingClientRect` measurement of individual note elements).
 
@@ -1574,9 +1666,10 @@ All gestures below resolve through the hit-testing pipeline (§4.5) and dispatch
 
 Pressing `?` opens a modal overlay with all shortcuts organized by category.
 
-- **Modes** comes first (v34): one row per mode — Select, Input, Lyrics, Annotation. Each row shows the enter keys, the leave keys, a short purpose, and a link that scrolls to (and opens) the section to read next. Mode-only bindings live here and in Essentials only, not in the other groups.
+- **Modes** comes first (v34): one row per mode — Select, Input, Lyrics, Annotation, Chord. The Chord row shows `Ctrl+Alt+C` to enter and `Enter` / `Escape` to leave. Each row shows the enter keys, the leave keys, a short purpose, and a link that scrolls to (and opens) the section to read next. Mode-only bindings live here and in Essentials only, not in the other groups.
 - **Essentials** follows: the ~10 most-used bindings in a blue (info-tinted) box. It is a quick reference that repeats entries from the sections below, and it is always open (no collapse control).
 - Everything else is grouped into collapsible **sections** (Writing notes, Moving & selecting, Editing & measures, Marks, Lyrics, File & help), each open by default. Each section heading carries small mode labels (12px minimum) for the modes its keys work in: Writing notes = Input, Select; Moving & selecting = Select, Input; Editing & measures = Select, Input; Marks = Select, Input, Annotation; Lyrics = Lyrics; File & help = all four. A section's groups sit in columns: three on wide screens, then two, then one, with no horizontal scroll.
+- **Chords** (format 3.8) is its own section, labelled Chord. It lists `Space`, `←` / `→`, `Shift+←/→`, `Backspace`, `Delete` and `Ctrl+C` / `X` / `V`, and notes that `-` and `_` are typed as text and that `b` / `#` after a root are drawn as flat / sharp signs.
 - Marks also lists the annotation-mode keys (slot and band arrows, `Delete`) and a **Modulation cue text** sub-list (`5/`, `5\`, `5.`, `.5`), drawn as typed text and not as key bindings.
 - **Writing notes** also lists the voice-line rows: `Alt+↓` / `Alt+↑` and the on-line pitch behaviour (v35 divisi).
 - The two bar-length-changing bindings (`Ctrl+Alt+Shift+Delete` / `Insert`, §3.8) live in their own **Emergency** section, not under Editing. It is always last, warning-tinted, and **collapsed by default**.

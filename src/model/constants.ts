@@ -1,6 +1,6 @@
 import type { Duration, PageSize, ScoreDisplaySettings } from "./types"
 
-export const CURRENT_VERSION = "3.7"
+export const CURRENT_VERSION = "3.8"
 
 // Page dimensions at 96dpi.
 export const PAGE_PIXEL_SIZES: Record<PageSize, { width: number; height: number }> = {
@@ -16,6 +16,12 @@ export const PX_PER_MM = 96 / 25.4
 // 120 = 2³×3×5 — natively covers 32nd notes (÷8), triplets (÷3), quintuplets (÷5).
 export const DEFAULT_DIVISION = 120
 
+// Allowed tuplet sizes (Note.tuplet.ratio.actual), both ends included.
+// Read by the file schema and by the chord tick unit (CHORD_TICKS_PER_QUARTER in accessors/ticks.ts).
+// Changing either bound changes that unit: ship a migration that rescales Score.chords[].tickOffset.
+export const MIN_TUPLET_ACTUAL = 2
+export const MAX_TUPLET_ACTUAL = 11
+
 export const DEFAULT_DISPLAY_SETTINGS: ScoreDisplaySettings = {
   fontSize: 16,
   lineSpacing: 6,
@@ -28,6 +34,7 @@ export const DEFAULT_DISPLAY_SETTINGS: ScoreDisplaySettings = {
   rowSpacing: 0,
   lyricFontSize: null,
   lyricSyllableMargin: 1,
+  showChords: true,
 }
 
 // Upper bound for the Row Spacing slider (px) — keeps rows on a page, not a page apart.
@@ -89,10 +96,20 @@ export const MAX_OCTAVE_SHIFT = 2
 export const MAX_DIVISI_LINES = 3
 
 // Toast reject messages
-export const COLLAPSE_REJECT_MESSAGE: Record<string, string> = {
+const COLLAPSE_REJECT_MESSAGE: Record<string, string> = {
   "not-all-rest": "Every part must be rest-only across the selected measures.",
   "structural-event-in-range": "The range contains a key change, time signature change, a pickup or closing bar, or a non-final special barline.",
   "invalid-range": "Select a range of complete measures first.",
+  "chords": "The range has chords. Clear them first, or collapse a range without chords.",
+}
+
+// Toast text for a refused collapse. A rehearsal-mark refusal names the mark and its bar,
+// so the user knows where to split the range.
+export function collapseRejectMessage(reason: string, blockingMark?: { value: string; barNumber: number }): string {
+  if (reason === "rehearsal" && blockingMark) {
+    return `Can't collapse across rehearsal mark "${blockingMark.value}" (bar ${blockingMark.barNumber}). Collapse each side separately.`
+  }
+  return COLLAPSE_REJECT_MESSAGE[reason] ?? "These measures can't be collapsed."
 }
 
 // setAnacrusis reject toasts. "note-in-trimmed-region" is a lead-in; the mutation appends details.

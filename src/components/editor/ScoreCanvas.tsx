@@ -12,6 +12,7 @@ import { renderSlurs } from "@/src/renderer/slur-renderer"
 import { renderVoltas } from "@/src/renderer/volta-renderer"
 import { renderLyrics } from "@/src/renderer/lyric-renderer"
 import { renderAnnotations } from "@/src/renderer/annotation-renderer"
+import { renderChords } from "@/src/renderer/chord-renderer"
 import { hitTest, parseDataHit, resolveAnnotationDropTarget, DATA_HIT_ATTR, type HitRegion } from "@/src/renderer/hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
 
@@ -23,7 +24,7 @@ export interface ScoreCanvasProps {
   zoom: number
   viewMode: ViewMode
   selectedNoteId: string | null
-  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activeLyricLine" | "lyricDraft" | "selectedAnnotationId" | "annotationBand" | "activePart" | "selectedSlurId" | "selectedVoltaId" | "cursorVoiceLine">
+  editorState: Pick<EditorState, "mode" | "cursorPosition" | "selection" | "activeLyricLine" | "lyricDraft" | "selectedAnnotationId" | "annotationBand" | "activePart" | "selectedSlurId" | "selectedVoltaId" | "cursorVoiceLine" | "chordTickOffset" | "chordDraft" | "chordSelectionAnchor">
   onHit: (region: HitRegion, gesture: { kind: "click" | "dblclick" | "contextmenu"; shiftKey: boolean }) => void
   onAnnotationReanchor?: (annotationId: string, target: { partId: string | null; measureIndex: number; noteId: string | null }) => void
 }
@@ -148,6 +149,11 @@ export function ScoreCanvas({
     [plan, score, editorState.mode, editorState.cursorPosition, editorState.selectedAnnotationId, editorState.annotationBand],
   )
 
+  const chordElements = useMemo(
+    () => renderChords(plan, score, editorState),
+    [plan, score, editorState.mode, editorState.cursorPosition, editorState.chordTickOffset, editorState.chordDraft, editorState.chordSelectionAnchor],
+  )
+
   // Dev-mode tick alignment smoke test
   useEffect(() => {
     if (import.meta.env.DEV) {
@@ -236,6 +242,7 @@ export function ScoreCanvas({
     if (!region || region.kind !== "annotation") return
     const annotation = score.annotations.find((a) => a.id === region.annotationId)
     if (!annotation) return
+    if (annotation.type === "rehearsal") return   // never dragged: the click still selects it
     e.currentTarget.setPointerCapture(e.pointerId)
     const p = clientToScore(e.clientX, e.clientY)
     setDragState({
@@ -341,6 +348,7 @@ export function ScoreCanvas({
             <g id="footer">{footerElementsByPage[page.pageIndex]}</g>
             <g id="lyrics">{lyricElements[page.pageIndex]}</g>
             <g id="annotations">{annotationElements[page.pageIndex]}</g>
+            <g id="chords">{chordElements[page.pageIndex]}</g>
             <g id="cursor" className="score-cursor-overlay">{cursorElements[page.pageIndex]}</g>
             <g id="slurs">{slurElements[page.pageIndex]}</g>
             <g id="voltas">{voltaElements[page.pageIndex]}</g>

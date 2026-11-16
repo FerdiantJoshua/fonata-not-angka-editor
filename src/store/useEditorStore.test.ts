@@ -146,3 +146,26 @@ describe("useEditorStore exportPrefs", () => {
     expect(useEditorStore.getState().exportPrefs).toEqual({ musicXmlRegisterAnchor: "middle-c" })
   })
 })
+
+describe("useEditorStore chord mode state", () => {
+  it("typing a chord draft changes no score and adds no undo entry", async () => {
+    const { useEditorStore } = await import("./useEditorStore")
+    const scoreBefore = useEditorStore.getState().score
+    const { setEditorState } = useEditorStore.getState()
+    setEditorState({ mode: "chord", cursorPosition: { partId: "part-soprano", measureIndex: 0, noteIndex: 0 }, chordTickOffset: 0 })
+    setEditorState({ chordDraft: "C" })
+    setEditorState({ chordDraft: "Cm" })
+    expect(useEditorStore.getState().editorState).toMatchObject({ mode: "chord", chordDraft: "Cm", chordTickOffset: 0 })
+    expect(useEditorStore.getState().score).toBe(scoreBefore)
+    expect(useEditorStore.temporal.getState().pastStates).toHaveLength(0)
+  })
+
+  it("leaving chord mode by any setEditorState clears the tick, the draft and the range anchor", async () => {
+    const { useEditorStore } = await import("./useEditorStore")
+    const { setEditorState } = useEditorStore.getState()
+    const cursorPosition = { partId: "part-soprano", measureIndex: 2, noteIndex: 1 }
+    setEditorState({ mode: "chord", cursorPosition, chordTickOffset: 27720, chordDraft: "G7", chordSelectionAnchor: { measureIndex: 1, tickOffset: 0 } })
+    setEditorState({ mode: "select" })
+    expect(useEditorStore.getState().editorState).toMatchObject({ mode: "select", chordTickOffset: null, chordDraft: "", chordSelectionAnchor: null, cursorPosition })
+  })
+})

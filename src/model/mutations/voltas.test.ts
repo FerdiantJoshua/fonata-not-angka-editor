@@ -24,6 +24,9 @@ function makeEditorState(overrides: Partial<EditorState> = {}): EditorState {
     selectedMeasureIndex: null,
     selectedVoltaId: null,
     cursorVoiceLine: 1,
+    chordTickOffset: null,
+    chordDraft: "",
+    chordSelectionAnchor: null,
     ...overrides,
   }
 }

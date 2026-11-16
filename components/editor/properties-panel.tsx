@@ -56,6 +56,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion"
 import { keySignatureToName, nameToKeySignature } from "@/src/model/key-mapping"
+import { REHEARSAL_TEXT_MAX_LENGTH } from "@/src/model/mutations"
 import type { Score, ScoreDisplaySettings, PageSize, Duration, Accidental, ArticulationMark, Annotation, Slur, MeasureProperty, BarlineType, Volta } from "@/src/model"
 import { NAVIGATION_TEMPLATES, resolveLyricFontSize, ROW_SPACING_MAX, LYRIC_SYLLABLE_MARGIN_MAX } from "@/src/model"
 import { displayBarNumber, effectiveTimeSignatures, lengthToPickupBeats, pickupBeatsToLength } from "@/src/model/accessors"
@@ -79,6 +80,7 @@ const ANNOTATION_TYPE_LABELS: Record<Annotation["type"], string> = {
   tempoChange: "Tempo change (♩=)",
   hairpin: "Hairpin",
   navigation: "Navigation mark",
+  rehearsal: "Rehearsal mark",
 }
 
 interface NoteProperties {
@@ -621,6 +623,16 @@ function ScoreSettingsForm({
               />
             </div>
 
+            {/* Show Chords */}
+            <div className="flex items-center justify-between">
+              <Label htmlFor="showChords" className="text-xs text-muted-foreground">Show Chords</Label>
+              <Switch
+                id="showChords"
+                checked={displaySettings.showChords}
+                onCheckedChange={(checked) => onDisplayChange({ showChords: checked })}
+              />
+            </div>
+
             {/* Always show every part on the first system */}
             <div className="flex items-center justify-between gap-2">
               <Label htmlFor="showAllPartsOnFirstSystem" className="text-xs text-muted-foreground">Always show every part on the first system</Label>
@@ -700,6 +712,34 @@ function ScoreSettingsForm({
   )
 }
 
+// Text field of a rehearsal mark. Keeps its own draft so the field can be emptied while typing:
+//   - a non-empty draft is saved at once,
+//   - an empty draft is never saved, and leaving the field restores the mark's text,
+//   - a fifth character is refused (maxLength).
+function RehearsalTextField({ value, onValueChange }: { value: string; onValueChange?: (value: string) => void }) {
+  const [draft, setDraft] = useState(value)
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor="rehearsal-text" className="text-xs text-muted-foreground">
+        Text (1–{REHEARSAL_TEXT_MAX_LENGTH} characters)
+      </Label>
+      <Input
+        id="rehearsal-text"
+        value={draft}
+        maxLength={REHEARSAL_TEXT_MAX_LENGTH}
+        onChange={(e) => {
+          const next = e.target.value.slice(0, REHEARSAL_TEXT_MAX_LENGTH)
+          setDraft(next)
+          if (next !== "") onValueChange?.(next)
+        }}
+        onBlur={() => { if (draft === "") setDraft(value) }}
+        placeholder="A"
+        className="h-8"
+      />
+    </div>
+  )
+}
+
 function AnnotationForm({
   annotation,
   onValueChange,
@@ -729,6 +769,23 @@ function AnnotationForm({
   const isDynamic = annotation.type === "dynamic"
   const isTempo = annotation.type === "tempoChange"
   const isHairpin = annotation.type === "hairpin"
+
+  // Rehearsal mark: text only (1-4 characters). No presets, no italic / bold.
+  if (annotation.type === "rehearsal") {
+    return (
+      <div className="flex flex-col gap-3 p-3">
+        <div className="rounded-md bg-secondary/50 p-3">
+          <div className="text-xs text-muted-foreground">Type</div>
+          <div className="text-sm font-medium">{ANNOTATION_TYPE_LABELS[annotation.type]}</div>
+        </div>
+        <RehearsalTextField key={annotation.id} value={annotation.value} onValueChange={onValueChange} />
+        <Separator />
+        <Button variant="outline" className="text-destructive" onClick={() => onDelete?.()}>
+          Delete annotation
+        </Button>
+      </div>
+    )
+  }
 
   if (isHairpin) {
     return (

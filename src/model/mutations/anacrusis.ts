@@ -4,6 +4,7 @@ import { effectiveTimeSignatures, displayBarNumber, type TimeSignature } from ".
 import { noteTicks } from "../accessors/ticks"
 import { makeRest, greedyFill } from "../accessors/note-factory"
 import { detachNotes } from "./clipboard-ops"
+import { dropChordsPastChangedLengths } from "./chords"
 
 // Pickup (anacrusis) mutations. A pickup is bar 0's partialLength.
 // - setMeasurePartialLength: one bar, from the measure panel.
@@ -168,7 +169,7 @@ export function setAnacrusis(score: Score, length: TimeSignature | null): Anacru
     return mp
   })
 
-  return { score: detachNotes({ ...score, parts, measureProperties }, droppedIds) }
+  return { score: dropChordsPastChangedLengths(score, detachNotes({ ...score, parts, measureProperties }, droppedIds)) }
 }
 
 // One bar's partialLength (null = full bar). Resizes its rests in every part: at the END, or at
@@ -203,5 +204,5 @@ export function setMeasurePartialLength(score: Score, measureIndex: number, leng
   }
 
   const measureProperties = score.measureProperties.map((mp, i) => (i === measureIndex ? { ...mp, partialLength: length } : mp))
-  return { score: detachNotes({ ...score, parts, measureProperties }, droppedIds) }
+  return { score: dropChordsPastChangedLengths(score, detachNotes({ ...score, parts, measureProperties }, droppedIds)) }
 }

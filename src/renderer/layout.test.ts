@@ -534,15 +534,15 @@ describe("creditColumns / header height (Pass 1)", () => {
     expect(creditColumns(baseScore({}))).toMatchObject({ left: [], right: [] })
   })
 
-  it("composer + arranger make two right-hand lines, with their prefixes on the first line only", () => {
+  it("composer + arranger make two right-hand lines; only the composer gets a prefix", () => {
     const columns = creditColumns(baseScore({ composer: "Bach", composerLabel: "Music", arranger: "Me" }))
-    expect(columns.right).toEqual(["Music: Bach", "Arr. Me"])
+    expect(columns.right).toEqual(["Music: Bach", "Me"])
     expect(columns.arrangerStart).toBe(1)
   })
 
-  it("prefixes only the first line of a multi-line credit", () => {
+  it("keeps multi-line credits as typed, with no arranger prefix", () => {
     const columns = creditColumns(baseScore({ composer: "A\nB", arranger: "C\nD" }))
-    expect(columns.right).toEqual(["A", "B", "Arr. C", "D"])
+    expect(columns.right).toEqual(["A", "B", "C", "D"])
   })
 
   it("drops trailing empty lines and keeps inner ones", () => {

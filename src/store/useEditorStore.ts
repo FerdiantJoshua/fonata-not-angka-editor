@@ -114,7 +114,7 @@ export interface CursorPosition {
 }
 
 export interface EditorState {
-  mode: "select" | "input" | "lyrics" | "annotation"
+  mode: "select" | "input" | "lyrics" | "annotation" | "chord"
   cursorPosition: CursorPosition | null
   selectionAnchor: CursorPosition | null
   selection: string[] | null
@@ -129,6 +129,10 @@ export interface EditorState {
   selectedMeasureIndex: number | null  // measure selected via barline click or context menu; outside `score` (no undo entries)
   selectedVoltaId: string | null       // volta selected by bracket click (v31); outside `score` (no undo entries)
   cursorVoiceLine: 1 | 2 | 3           // cursor's voice line on a split note (divisi); outside undo
+  // Chord Mode (v3.8). All three live outside `score` (no undo entries) and are cleared on leaving the mode.
+  chordTickOffset: number | null       // chord cursor's tick inside cursorPosition.measureIndex, in the chord tick unit; non-null only in chord mode
+  chordDraft: string                   // in-progress chord text; written to Score.chords only on a save
+  chordSelectionAnchor: { measureIndex: number; tickOffset: number } | null   // fixed end of a chord-slot range; null = no range
 }
 
 export interface UiState {
@@ -180,6 +184,9 @@ export const useEditorStore = create<EditorStore>()(
         selectedMeasureIndex: null,
         selectedVoltaId: null,
         cursorVoiceLine: 1,
+        chordTickOffset: null,
+        chordDraft: "",
+        chordSelectionAnchor: null,
       },
       uiState: {
         leftPanelCollapsed: initialPanelsCollapsed,
@@ -257,10 +264,13 @@ export const useEditorStore = create<EditorStore>()(
               prev.cursorPosition.noteIndex === next.cursorPosition.noteIndex
             cursorVoiceLine = resets ? 1 : clampVoiceLine(state.score, next.cursorPosition, prev.cursorVoiceLine, samePosition)
           }
+          // Chord cursor state only exists in chord mode. Cleared here so no exit path can leave it stale.
+          const clearsChordState = next.mode !== "chord"
           return {
             editorState: {
               ...next,
               cursorVoiceLine,
+              ...(clearsChordState ? { chordTickOffset: null, chordDraft: "", chordSelectionAnchor: null } : {}),
               ...(clearsSlur ? { selectedSlurId: null } : {}),
               ...(clearsMeasure ? { selectedMeasureIndex: null } : {}),
               ...(clearsVolta ? { selectedVoltaId: null } : {}),

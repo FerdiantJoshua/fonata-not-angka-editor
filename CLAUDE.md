@@ -38,6 +38,8 @@ src/model/                              data layer
     id.ts        makeId() — the only id generator
     factory.ts   createMeasure(timeSignature) — pre-fills rests per §3.1; createMeasureProperty(barlineEnd) — one Score.measureProperties entry
     note-factory.ts   makeRest, makeDot, remapNoteIds, greedyFill
+  accessors/chords.ts                   chordSlotTicks (the one slot definition), soundingNoteAt, chord position helpers
+  mutations/chords.ts                   setChord, clearChordsInRange, chord shifts for measure edits
   mutations/                            all score mutations — import path @/src/model/mutations
     entry.ts        placeSequence, insert note/rest/dot, replaceInPlaceAtCursor, replaceDurationAtCursor,
                      insertIntoTupletGroup, deleteAtCursor, per-note toggles
@@ -60,7 +62,7 @@ src/io/                                 bytes ↔ Score pipeline, shared by file
   score-schema.ts    scoreSchema (zod) — validates untrusted input; length-invariant .superRefine (measureProperties.length === every part's measure count)
   migrations.ts      resolveMigrationChain/applyMigrationChain (matched by MAJOR version) + the 1.4 → 2.0 migration (lifts Measure's five score-wide fields into Score.measureProperties) + the 2.0 → 3.0 migration (coerces retired repeatOpen/repeatClose barlineEnd values, defaults voltas)
 
-src/renderer/                           11-pass pure SVG renderer, see CLAUDE.md §Rendering below
+src/renderer/                           12-pass pure SVG renderer, see CLAUDE.md §Rendering below
   cue-syntax.ts         parseCue(value) — modulationCue mark syntax (5/ 5\ 5. .5), pure; used by layout (low-dot band) and Pass 11
   layout.ts             Pass 1 — computeLayout, TickSlot/NoteLayout/LayoutPlan, computeInvalidMeasures
   note-renderer.tsx      Pass 2 — numerals, octave dots, accidentals, dots
@@ -74,9 +76,11 @@ src/renderer/                           11-pass pure SVG renderer, see CLAUDE.md
   volta-renderer.tsx     Pass 9 — 1st/2nd-ending brackets from Score.voltas, split across row/page breaks
   lyric-renderer.tsx     Pass 10 — syllables, hyphens, melisma lines
   annotation-renderer.tsx Pass 11 — dynamics/text/modulationCue/tempoChange/hairpin (span lane, wedge)/navigation (right-aligned, except segno which left-aligns at the measure's left edge)
+  chord-text.ts           formatChordText(text) — b/# → flat/sharp runs, pure; used by layout (slot width) and Pass 12
+  chord-renderer.tsx      Pass 12 — chords on RowLayout.chordBandTop + Chord Mode cursor/draft/caret/range overlays (screen-only)
   hit-testing.ts          hitTest(), data-hit vocabulary, resolveAnnotationDropTarget
 
-src/components/editor/ScoreCanvas.tsx   composes passes 2–11 (Pass 1's plan arrives as a prop); pure renderer, no score-mutating state
+src/components/editor/ScoreCanvas.tsx   composes passes 2–12 (Pass 1's plan arrives as a prop); pure renderer, no score-mutating state
 src/store/useEditorStore.ts             Zustand store: score/editorState/uiState; zundo; localStorage autosave
 src/hooks/useKeyboardHandler.ts         global keydown — module-level per-mode handlers over KeyContext
 src/hooks/useLayoutPlan.ts              runs Pass 1 (computeLayout) + print detection for App; plan/isPrinting go to ScoreCanvas as props, and buildPartShownLookup(plan) feeds navigation (isPartShownAt)
@@ -133,6 +137,11 @@ Other docs: `fonata-spec-v34.md` (source of truth), `decision-history.md` (why),
 - Saved files use the `.fonata` extension; Open also accepts legacy `.notangka` and `.json`. The file contents are still the `notangka` envelope.
 - `ScoreDisplaySettings.lyricFontSize: number | null` — `null` = follow `fontSize × LYRIC_FONT_SCALE`. Always read it through `resolveLyricFontSize()` (format v3.3).
 - `ScoreDisplaySettings.lyricSyllableMargin: number` — min clearance in px on each side of a lyric syllable in slot-width layout (default 1.5, Syllable Gap slider in Score settings, format v3.5).
+- `Score.chords: ChordSymbol[]` — one score-wide chord line (`{ id, measureIndex, tickOffset, text }`, format v3.8). Never on a part, measure or note. `tickOffset` is in `CHORD_TICKS_PER_QUARTER` units (27720 today), derived in `accessors/ticks.ts` from `DEFAULT_DIVISION` and the tuplet bounds. Never type 27720 as a constant. One chord per `(measureIndex, tickOffset)`, text non-empty.
+- `ScoreDisplaySettings.showChords: boolean` — default true. Off = no chord drawn, no chord band reserved, `Score.chords` kept (format v3.8).
+- `Note.tuplet.ratio.actual` is a whole number from `MIN_TUPLET_ACTUAL` (2) to `MAX_TUPLET_ACTUAL` (11), enforced by the file schema. Changing a bound changes the chord tick unit: ship a migration that rescales `Score.chords[].tickOffset`.
+- `AnnotationType` includes `"rehearsal"` (format v3.8): `partId` / `noteId` / `endNoteId` all null, value 1–4 characters, at most one per measure.
+- `Score.arranger` is drawn as typed: no automatic `Arr. ` prefix, same font size as the composer (v3.8, no migration).
 - `Score.voltas: Volta[]` — 1st/2nd-ending brackets as score-level spans (`{ id, startIndex, endIndex, text }`), same pattern as `slurs`/`annotations`, never per-measure flags. Ranges never overlap.
 
 ## Out of Scope for v1

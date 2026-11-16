@@ -228,7 +228,7 @@ describe("parseNotangka — part-hiding fields (v3.1)", () => {
     if (result.kind === "success") {
       expect(result.score.parts[0].hideWhenEmpty).toBe(true)
       expect(result.score.displaySettings.showAllPartsOnFirstSystem).toBe(true)
-      expect(result.score.version).toBe("3.7")
+      expect(result.score.version).toBe(CURRENT_VERSION)
     }
   })
 
@@ -237,5 +237,75 @@ describe("parseNotangka — part-hiding fields (v3.1)", () => {
     raw.parts[0].hideWhenEmpty = "yes"
     const result = parseNotangka(JSON.stringify(raw))
     expect(result.kind).not.toBe("success")
+  })
+})
+
+describe("parseNotangka — chords, rehearsal marks, tuplet sizes (v3.8)", () => {
+  const rehearsal = (overrides: Record<string, unknown> = {}) => ({
+    id: "r1", partId: null, measureIndex: 0, noteId: null, endNoteId: null, type: "rehearsal", value: "A", italic: false, ...overrides,
+  })
+  const kindOf = (raw: unknown) => parseNotangka(JSON.stringify(raw)).kind
+  const rawScore = (overrides: Partial<Score> = {}) => JSON.parse(JSON.stringify(makeScore(overrides)))
+  const withTupletActual = (actual: number) => {
+    const raw = rawScore()
+    raw.parts[0].measures[0].notes[0].tuplet = { position: "start", ratio: { actual, normal: 2 } }
+    return raw
+  }
+
+  it("loads a 3.7 file without chords or showChords: no chords, chords shown, arranger text unchanged", () => {
+    const raw = rawScore({ version: "3.7", arranger: "Jane" })
+    delete raw.chords
+    delete raw.displaySettings.showChords
+    const result = parseNotangka(JSON.stringify(raw))
+    expect(result.kind).toBe("success")
+    if (result.kind !== "success") return
+    expect(result.score.chords).toEqual([])
+    expect(result.score.displaySettings.showChords).toBe(true)
+    expect(result.score.arranger).toBe("Jane")
+    const saved = parseNotangka(serializeNotangka(result.score, {}))
+    expect(saved.kind === "success" && saved.score.arranger).toBe("Jane")
+  })
+
+  it("round-trips two chords, a rehearsal mark and showChords: false at 3.8", () => {
+    const base = makeScore()
+    const score: Score = {
+      ...base,
+      chords: [
+        { id: "c1", measureIndex: 0, tickOffset: 0, text: "C" },
+        { id: "c2", measureIndex: 0, tickOffset: 55440, text: "G7" },
+      ],
+      annotations: [rehearsal() as Score["annotations"][number]],
+      displaySettings: { ...base.displaySettings, showChords: false },
+    }
+    const result = parseNotangka(serializeNotangka(score, {}))
+    expect(result.kind).toBe("success")
+    if (result.kind !== "success") return
+    expect(result.score.chords).toEqual(score.chords)
+    expect(result.score.annotations).toEqual(score.annotations)
+    expect(result.score.displaySettings.showChords).toBe(false)
+    expect(result.score.version).toBe("3.8")
+  })
+
+  it.each([
+    ["a chord past the last measure", { chords: [{ id: "c1", measureIndex: 1, tickOffset: 0, text: "C" }] }],
+    ["two chords at one position", { chords: [{ id: "c1", measureIndex: 0, tickOffset: 0, text: "C" }, { id: "c2", measureIndex: 0, tickOffset: 0, text: "F" }] }],
+    ["a fractional chord tick", { chords: [{ id: "c1", measureIndex: 0, tickOffset: 0.5, text: "C" }] }],
+    ["a negative chord tick", { chords: [{ id: "c1", measureIndex: 0, tickOffset: -1, text: "C" }] }],
+    ["an empty chord text", { chords: [{ id: "c1", measureIndex: 0, tickOffset: 0, text: "" }] }],
+    ["a rehearsal mark longer than 4 characters", { annotations: [rehearsal({ value: "Intro" })] }],
+    ["an empty rehearsal mark", { annotations: [rehearsal({ value: "" })] }],
+    ["a rehearsal mark on a part", { annotations: [rehearsal({ partId: "s" })] }],
+    ["a rehearsal mark on a note", { annotations: [rehearsal({ noteId: "n0" })] }],
+    ["two rehearsal marks in one measure", { annotations: [rehearsal(), rehearsal({ id: "r2", value: "B" })] }],
+  ])("fails schema validation for %s", (_label, overrides) => {
+    expect(kindOf({ ...rawScore(), ...overrides })).not.toBe("success")
+  })
+
+  it("loads an 11-tuplet", () => {
+    expect(kindOf(withTupletActual(11))).toBe("success")
+  })
+
+  it.each([12, 2.5, 1])("rejects a tuplet with actual: %s", (actual) => {
+    expect(kindOf(withTupletActual(actual))).not.toBe("success")
   })
 })

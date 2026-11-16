@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { makeTestPart as makePart, makeTestScore as makeScore } from "@/src/model/test-helpers"
 import { computeLayout } from "./layout"
-import { hitTest, parseDataHit, slurHitValue, annotationHitValue, lyricHitValue, lineBreakHitValue, barlineHitValue } from "./hit-testing"
+import { hitTest, parseDataHit, slurHitValue, annotationHitValue, lyricHitValue, lineBreakHitValue, barlineHitValue, chordHitValue } from "./hit-testing"
 
 describe("hitTest", () => {
   it("resolves a note slot hit", () => {
@@ -234,5 +234,19 @@ describe("hitTest — divisi voice line", () => {
     const nl = at(1)
     expect(lineAt(hitTest(nl.x, nl.lineYs[0] - 3, plan, score))).toBe(1)
     expect(lineAt(hitTest(nl.x, nl.lineYs[2] - 3, plan, score))).toBe(3)
+  })
+})
+
+describe("chord hit kind", () => {
+  it("round-trips a chord's measure and tick through its data-hit value", () => {
+    expect(parseDataHit(chordHitValue(4, 55440))).toEqual({ kind: "chord", measureIndex: 4, tickOffset: 55440 })
+    expect(parseDataHit(chordHitValue(0, 0))).toEqual({ kind: "chord", measureIndex: 0, tickOffset: 0 })
+  })
+
+  it("rejects malformed chord values", () => {
+    expect(parseDataHit("chord:")).toBeNull()
+    expect(parseDataHit("chord:3")).toBeNull()
+    expect(parseDataHit("chord:x:10")).toBeNull()
+    expect(parseDataHit("chord:1:2:3")).toBeNull()
   })
 })

@@ -6,17 +6,34 @@
 // but never blocks the internal clipboard from working.
 
 import { toast } from "@/hooks/use-toast"
-import type { ClipboardPayload, ClipboardContent, LyricClipboard } from "./types"
+import type { ClipboardPayload, ClipboardContent, LyricClipboard, ChordClipboard } from "./types"
 
-let _clipboard: ClipboardContent | null = null
+// Notes and lyrics share this slot. Chords never land here.
+type NoteOrLyricClipboard = ClipboardPayload | LyricClipboard
+
+let _clipboard: NoteOrLyricClipboard | null = null
+// Chord Mode's own slot: a chord copy leaves the note / lyric slot untouched, and the reverse.
+let _chordClipboard: ChordClipboard | null = null
+
+export function isChordClipboard(content: ClipboardContent | null): content is ChordClipboard {
+  return content !== null && (content as ChordClipboard).kind === "chords"
+}
+
+export function getChordClipboard(): ChordClipboard | null {
+  return _chordClipboard
+}
 
 export function isLyricClipboard(content: ClipboardContent | null): content is LyricClipboard {
   return content !== null && (content as LyricClipboard).kind === "lyrics"
 }
 
-// One slot for both kinds: a later copy of either kind replaces the earlier one. Only note
-// payloads are mirrored to the system clipboard; lyric runs stay in memory.
+// Notes and lyrics: one slot, a later copy of either kind replaces the earlier one.
+// Chords: their own slot. Only note payloads are mirrored to the system clipboard.
 export function setClipboard(payload: ClipboardContent): void {
+  if (isChordClipboard(payload)) {
+    _chordClipboard = payload
+    return
+  }
   _clipboard = payload
   if (isLyricClipboard(payload)) return
   void navigator.clipboard?.writeText(JSON.stringify(payload)).catch((err) => {
@@ -29,7 +46,7 @@ export function setClipboard(payload: ClipboardContent): void {
   })
 }
 
-export function getClipboard(): ClipboardContent | null {
+export function getClipboard(): NoteOrLyricClipboard | null {
   return _clipboard
 }
 
@@ -44,7 +61,7 @@ function isClipboardPayload(value: unknown): value is ClipboardPayload {
 
 // Internal clipboard wins; falls back to the system clipboard only when it holds a
 // schemaVersion-tagged payload. Returns null (with a toast) when nothing usable is available.
-export async function readClipboardForPaste(): Promise<ClipboardContent | null> {
+export async function readClipboardForPaste(): Promise<NoteOrLyricClipboard | null> {
   if (_clipboard) return _clipboard
   try {
     const text = await navigator.clipboard?.readText()

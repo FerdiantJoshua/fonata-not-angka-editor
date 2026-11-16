@@ -47,7 +47,7 @@ function renderSegment(
   selected: boolean,
   fontSize: number,
 ): React.ReactElement[] {
-  const lineY = row.voltaBandTop ?? row.bandStackTop
+  const lineY = row.voltaBandTop ?? row.labelBandTop
   const hitValue = voltaHitValue(volta.id)
   const d = `M ${x1} ${lineY + VOLTA_HOOK_HEIGHT} L ${x1} ${lineY} L ${x2} ${lineY} L ${x2} ${lineY + VOLTA_HOOK_HEIGHT}`
   const stroke = selected ? VOLTA_SELECTED_COLOR : VOLTA_STROKE_COLOR

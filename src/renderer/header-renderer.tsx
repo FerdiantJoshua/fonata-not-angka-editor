@@ -13,7 +13,6 @@ const SUBTITLE_FONT_SCALE = 1.1
 const SUBTITLE_BOTTOM_GAP = 4       // px below subtitle before next element
 const ATTR_FONT_SCALE = 0.9         // font scale for composer / lyricist / info lines
 const ATTR_BOTTOM_GAP = 4           // px below attribute line
-const ARRANGER_FONT_SCALE = 0.85
 const KEY_TIME_BOTTOM_GAP = 6       // px gap above the key/meter line
 const KEY_METER_GAP = 24            // px between the key label and the meter on line 1 (tspan dx — SVG collapses spaces)
 const TEMPO_LABEL_GAP = 12          // px between ♩ = <bpm> and the tempo label on line 2
@@ -166,7 +165,7 @@ export function renderHeader(score: Score, plan: LayoutPlan): React.ReactElement
           x={canvasWidth - marginR} y={firstCreditY + lineIndex * lineStep}
           textAnchor="end" dominantBaseline="auto"
           fontFamily={SCORE_FONT}
-          fontSize={fs * (isArrangerLine ? ARRANGER_FONT_SCALE : ATTR_FONT_SCALE)}
+          fontSize={fs * ATTR_FONT_SCALE}
           fill="#1a1a1a"
         >
           {line}
@@ -351,7 +350,7 @@ export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.Rea
       const keyStyle = resolveChangeLabelStyle("key", measureProperty.keyChange)
       const meterStyle = resolveChangeLabelStyle("meter", measureProperty.timeSignatureChange)
 
-      const y = row.bandStackTop + labelFontSize   // label band is the top band of the stack; text hangs from its top
+      const y = row.labelBandTop + labelFontSize   // text top is the label band's top (below the rehearsal band, when there is one)
       let x = measure.x + KEY_CHANGE_X_INSET
 
       if (keyLabelText) {
