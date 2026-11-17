@@ -77,6 +77,8 @@ The project was formerly "Not Angka Editor". Some internal names (repo folder, `
 
 Fonata's source code is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). If you modify Fonata and run it as a network service, you must make your modified source available to its users under the same license.
 
+The repository is private for now. Publicly (site and About page), Fonata describes itself as "maybe open source": the license stays AGPL-3.0, and the code may be shared on request or opened later.
+
 Copyright (c) Fonata contributors.
 
 ## Trademark

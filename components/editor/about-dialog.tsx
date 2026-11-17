@@ -7,6 +7,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import principlesContent from "@/src/content/principles.json"
+import { handleLinkClick, preferredPrinciplesLanguage } from "@/src/routing"
 import { APP_LICENSE, APP_NAME, APP_AUTHOR, APP_RELEASE_DATE, APP_URL, APP_VERSION } from "@/src/app-info"
 
 interface AboutDialogProps {
@@ -15,6 +17,9 @@ interface AboutDialogProps {
 }
 
 export function AboutDialog({ open, onOpenChange }: AboutDialogProps) {
+  const principlesLanguage = preferredPrinciplesLanguage()
+  const principlesPath = principlesContent[principlesLanguage].path
+  const principlesLabel = principlesLanguage === "id" ? "Prinsip Fonata" : "Our principles"
   const rows: { label: string; value: React.ReactNode }[] = [
     { label: "Version", value: APP_VERSION },
     { label: "Last release", value: APP_RELEASE_DATE },
@@ -28,6 +33,18 @@ export function AboutDialog({ open, onOpenChange }: AboutDialogProps) {
       ),
     },
     { label: "License", value: APP_LICENSE },
+    {
+      label: "Principles",
+      value: (
+        <a
+          href={principlesPath}
+          onClick={(event) => handleLinkClick(event, principlesPath)}
+          className="text-primary hover:underline"
+        >
+          {principlesLabel}
+        </a>
+      ),
+    },
   ]
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

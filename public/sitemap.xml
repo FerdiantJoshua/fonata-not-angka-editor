@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url><loc>https://fonata.justquarter.com/</loc></url>
+  <url>
+    <loc>https://fonata.justquarter.com/en/about/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://fonata.justquarter.com/en/about/"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://fonata.justquarter.com/id/tentang/"/>
+  </url>
+  <url>
+    <loc>https://fonata.justquarter.com/id/tentang/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://fonata.justquarter.com/en/about/"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://fonata.justquarter.com/id/tentang/"/>
+  </url>
 </urlset>
