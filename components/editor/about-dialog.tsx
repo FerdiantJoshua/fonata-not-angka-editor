@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog"
 import principlesContent from "@/src/content/principles.json"
 import { handleLinkClick, preferredPrinciplesLanguage } from "@/src/routing"
-import { APP_LICENSE, APP_NAME, APP_AUTHOR, APP_RELEASE_DATE, APP_URL, APP_VERSION } from "@/src/app-info"
+import { APP_LICENSE, APP_NAME, APP_AUTHOR, APP_EMAIL, APP_RELEASE_DATE, APP_URL, APP_VERSION } from "@/src/app-info"
 
 interface AboutDialogProps {
   open: boolean
@@ -24,6 +24,7 @@ export function AboutDialog({ open, onOpenChange }: AboutDialogProps) {
     { label: "Version", value: APP_VERSION },
     { label: "Last release", value: APP_RELEASE_DATE },
     { label: "Author", value: APP_AUTHOR },
+    { label: "Email", value: APP_EMAIL },
     {
       label: "Website",
       value: (
