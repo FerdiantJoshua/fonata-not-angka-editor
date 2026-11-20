@@ -1,6 +1,6 @@
 # Exploration: MusicXML Import / Export (M8 change 2)
 
-**Status:** All questions resolved. Change 2a `musicxml-export` proposed (2026-11-18) at `openspec/changes/musicxml-export/` and refreshed against commits up to `4e02641` (2026-11-20). Import (2b) not yet scaffolded.
+**Status:** All questions resolved. Change 2a `musicxml-export` proposed (2026-11-18) at `openspec/changes/musicxml-export/` and refreshed against commits up to `4e02641` (2026-11-20). Export shipped and archived (`2026-11-20-musicxml-export`). Change 2b `musicxml-import` proposed (2026-11-20) at `openspec/changes/musicxml-import/`.
 **Last updated:** 2026-11-20
 
 ## What We're Exploring
@@ -132,6 +132,8 @@ None. All rounds answered.
 | 22 | Imported layout breaks (Q-J) | **Ignored.** `<print new-system/new-page>` are not imported; Fonata reflows with `measuresPerRow`. One report line ("N system/page breaks ignored"). Export still writes Fonata's own `lineBreaks` / `pageBreaks`. | User agreed. Foreign breaks reflect the source app's auto-layout. |
 | 23 | Tie export rule | Follow `buildTieTargets`: `tied` lives on the head note; the tie runs to the next non-dot note of the same voice, skipping the head's sustain dots, across barlines. A rest first → no tie written. | Code since v35 (`ties.ts`); export must match what the editor draws. |
 | 24 | Volta end type | Always `<ending type="stop">` (hook), never `discontinue`. | Fonata draws the closing hook on every volta's true end (v35). |
+| 25 | Same-pitch ties on import | **Merged into sustain dots**, also across a barline (leading dot). Stays a tie when a note is in a tuplet, the pitches differ, or the second note has a lyric or articulation. Revises spec §4.4.1 "tied chains import as-is". | User, 2026-11-20. Usual not angka writing; Fonata's own tied-chain exports round-trip. |
+| 26 | Off-beat notes on import | **Split at beats** into note + sustain dots, the same as typing them (pickup beats from the bar end). | User, 2026-11-20. Overlines group by beat. |
 | 16 | File types (Q-E) | `.musicxml` and `.xml` accepted. `.mxl` deferred. | User (typo fixed). |
 | 12 | Import timing (revises Aug A21) | Note durations come from `<type>` + `<dot/>` + `<time-modification>`, **not** from `<duration>`. `<divisions>` / `<duration>` are only used to place things (`<backup>`, `<forward>`, `<harmony><offset>`, direction positions) and to check measure sums. | Aug A21 said "normalise to 120", which can't represent 7/9/11-tuplets. Reading `<type>` avoids rounding entirely. |
 
@@ -149,6 +151,8 @@ Decided by default (obvious calls, flagged rather than asked — object if any i
 | D8 | Export: octave shift range | −2…+2; base octave 1…7. | Covers soprano-to-bass registers with margin. |
 | D10 | Heavy first barline | Not exported. | Render-only style from `2e6beb8`; staff notation has no opening barline. |
 | D11 | "Created with Fonata" watermark | Not exported as a credit; `<encoding><software>Fonata</software>` names the app. | Page furniture, not score text. |
+| D12 | Import: keys of ±7 fifths | C♯ is stored as Db and C♭ as B; degrees use the file's true tonic, so numerals are identical. Reported. **Revises A22**: `key-mapping.ts` stays at 13 keys. | Avoids a model and dialog change for keys almost no hymn uses. |
+| D13 | Import: settings carry to export | The import's base octave, shifts and each staff's clef are saved to `exportPrefs.musicxml`. | A later export reproduces the source register. |
 | D9 | Spike for import octave UX | Import dialog shows each part's resulting dot range (e.g. "−2 … +1 dots") live as the shift changes, and flags notes beyond ±4. | Makes the manual T/B shift (decision 5) easy to get right. |
 
 Carried forward from Aug (unchanged):
@@ -187,4 +191,4 @@ Carried forward from Aug (unchanged):
 1. ~~Propose `musicxml-export`~~ — done 2026-11-18, refreshed 2026-11-20. Next: `/opsx:apply` (task 1.1 is the `kind@text` MuseScore spike).
 2. ~~Scaffold change 2a~~ — done.
 3. Product spec (now `fonata-spec-v37.md`): rewrite §2 line 83 (natural = courtesy), §3.18 Open row (line 766), §3.19, §4.4 (add repeats, voltas, anacrusis, barlines, page breaks, chords, rehearsal, hairpin, navigation, modulationCue), remove the §6 MusicXML row.
-4. Change 2b `musicxml-import` (+ range octave shift, unless split out) after 2a ships.
+4. ~~Change 2b `musicxml-import`~~ — proposed 2026-11-20, with the range octave shift. Next: `/opsx:apply`.
