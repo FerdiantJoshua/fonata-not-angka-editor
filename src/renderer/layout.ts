@@ -1200,14 +1200,24 @@ function computePartHeightBudgets(
       // ANNOTATION_BAND_BOTTOM_GAP, else the system band sits too close to the notes below.
       // Not needed when a chord band sits between them: the chord band has its own bottom gap.
       const noFirstPartBandExtraGap = firstPartBandH === 0 && chordBandH === 0 && sysAnnotationBandH > 0 ? ANNOTATION_BAND_BOTTOM_GAP : 0
-      // Rehearsal → label → volta → system → chord band, then the part band below.
+      // Top down: rehearsal → label → volta → system → part band → chord band → notes.
       const bandsAboveNotesH = rehearsalBandH + labelBandH + voltaBandH + sysAnnotationBandH + chordBandH +
         (firstPartBandH > 0 ? PART_ANNOTATION_TOP_GAP : noFirstPartBandExtraGap)
       bandStackH = bandsAboveNotesH + firstPartBandH
       aboveReserveH = Math.max(barNumberBoxHeight(fontSize), bandStackH)
+      // Room above the first part's notes:
+      // - Under a band stack: full natural height when something rises above the numeral
+      //   (beams, brackets, articulations, octave dots). Keeps the barline top out of the bands.
+      // - Otherwise: the numeral cap only (the bar-number box sits in the left gutter).
+      // - "Rises" skips OVERLINE_BOTTOM_GAP: a plain numeral's natural height includes it unused.
+      const numeralAboveH = numeralCapH(fontSize) + NOTE_TOP_CLEARANCE + stackHalfH
+      const contentRisesAboveNumeral = firstPartNaturalAbove > numeralAboveH + OVERLINE_BOTTOM_GAP
       const minAboveForBox = firstPartBandH > 0
         ? aboveReserveH - firstPartBandH + firstPartNaturalAbove
-        : aboveReserveH + numeralCapH(fontSize) + NOTE_TOP_CLEARANCE + stackHalfH
+        : Math.max(
+            aboveReserveH + numeralAboveH,
+            bandStackH > 0 && contentRisesAboveNumeral ? aboveReserveH + firstPartNaturalAbove : 0,
+          )
       aboveH = Math.max(aboveH, minAboveForBox)
     }
     maxAbove[part.id] = aboveH
@@ -1247,9 +1257,9 @@ function computeRowPositions(
   const systemAnnotationTop: number | null = sysMaxDepth > 0
     ? labelBandTop + labelBandH + voltaBandH + ascent
     : null
-  // Chord band: directly below the system band. When no band is reserved, the cursor overlay
-  // still draws at this position, so entering Chord Mode never changes row geometry.
-  const chordBandTopEdge = labelBandTop + labelBandH + voltaBandH + sysAnnotationBandH
+  // Chord band = bottom of the band stack, directly above the notes.
+  // With no band reserved, the Chord Mode cursor still draws here (no reflow on entering the mode).
+  const chordBandTopEdge = notesTop - chordBandH
   const chordBandTop: number | null = chordBandH > 0 ? chordBandTopEdge + fontSize * CHORD_FONT_SCALE : null
   const chordCursorBaseline = chordBandTop ?? chordBandTopEdge - CHORD_BAND_BOTTOM_GAP
 
@@ -1269,9 +1279,11 @@ function computeRowPositions(
     const boxPad = isFirst ? maxAbove[part.id] - firstPartNaturalAbove : 0
 
     partTops[part.id] = partY
-    partContentTops[part.id] = partY + boxPad
+    // First part only: its annotation band moves up to sit above the chord band.
+    const chordShift = isFirst && aboveBand > 0 ? chordBandH : 0
+    partContentTops[part.id] = partY + boxPad - chordShift
     if (aboveBand > 0) {
-      partAnnotationTops[part.id] = partY + boxPad + ascent
+      partAnnotationTops[part.id] = partY + boxPad + ascent - chordShift
     }
     partBaselines[part.id] = partY + maxAbove[part.id] + aboveBand
     if (isFirst) {

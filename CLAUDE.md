@@ -64,6 +64,7 @@ src/model/                              data layer
 src/io/                                 bytes ↔ Score pipeline, shared by file open and localStorage hydration
   notangka-file.ts   parseNotangka, serializeNotangka — envelope/bare-score/storage-dump shapes, two-tier failure model
   score-schema.ts    scoreSchema (zod) — validates untrusted input; length-invariant .superRefine (measureProperties.length === every part's measure count)
+  recent-scores.ts   File → Recent: IndexedDB list of up to 10 scores, stored right before New/Open/restore replaces the current one; planRecentScoresWrite is the pure dedup/prune rule
   migrations.ts      resolveMigrationChain/applyMigrationChain (matched by MAJOR version) + the 1.4 → 2.0 migration (lifts Measure's five score-wide fields into Score.measureProperties) + the 2.0 → 3.0 migration (coerces retired repeatOpen/repeatClose barlineEnd values, defaults voltas)
 
 src/renderer/                           12-pass pure SVG renderer, see CLAUDE.md §Rendering below
@@ -88,6 +89,7 @@ src/components/editor/ScoreCanvas.tsx   composes passes 2–12 (Pass 1's plan ar
 src/store/useEditorStore.ts             Zustand store: score/editorState/uiState; zundo; localStorage autosave
 src/hooks/useKeyboardHandler.ts         global keydown — module-level per-mode handlers over KeyContext
 src/hooks/useLayoutPlan.ts              runs Pass 1 (computeLayout) + print detection for App; plan/isPrinting go to ScoreCanvas as props, and buildPartShownLookup(plan) feeds navigation (isPartShownAt)
+src/hooks/useRecentScores.ts          File → Recent's list, loaded when the File menu opens
 src/hooks/useUnsavedChangesGuard.ts   beforeunload listener, attached only while uiState.isDirty
 src/hooks/usePrintDocumentTitle.ts     swaps document.title to the score title during print (PDF filename)
 src/hooks/useScrollCursorIntoView.ts   scrolls the canvas the minimum distance to show every [data-scroll-anchor] (note cursor, lyric caret, chord cursor)

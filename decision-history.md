@@ -6,6 +6,27 @@ Organized newest-first by change/milestone.
 
 ---
 
+## Feedback round 4 (2026-11-20)
+
+- **Chord band now sits directly above the notes**, below every annotation band.
+  - Reverses 3.8, which put it between the system and part bands.
+  - Why: the user wants chords to read as part of the music line, with marks above them.
+  - Layout only, no format change.
+- **Volta hooks no longer merge with barlines.**
+  - Cause: with no first-part annotation band, the notes only cleared the band stack by the numeral cap. Beams and brackets rose into the band, and the barline top rose with them, past the hook's 4px gap.
+  - Fix: under a band stack, the first part reserves its full natural height when something rises above the numeral.
+  - Rows of plain numerals keep their old height.
+- **"Saved" is now two states: "kept in this browser" and "in a file".**
+  - Loss case: edit → close → reopen → Open. Autosave had restored the score, but `isDirty` restarted false, so Open replaced the edits with no warning.
+  - Fix, three layers:
+    1. `isDirty` + `currentFilename` persist under `not-angka-file-state-v1`. A reload remembers the score isn't in a file.
+    2. Top bar says "Not in a file" / "Saved to file". The replace dialog offers **Download first**.
+    3. **File → Recent** (IndexedDB, 10 entries) stores the current score before anything replaces it.
+  - Layer 3 is the real safety net: a dialog can be clicked through, the list can't be skipped.
+  - Reverses the old "recent files: deferred" call. That was about re-opening files from disk. This keeps the scores themselves.
+
+---
+
 ## Feedback round 3 (2026-11-20)
 
 Spec v37, format 3.8 → 3.9 (additive).

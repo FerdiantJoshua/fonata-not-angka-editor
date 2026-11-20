@@ -11,6 +11,44 @@ import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile"
 const LOCALSTORAGE_KEY = "not-angka-score-v1"
 const RECOVERY_LOCALSTORAGE_KEY = `${LOCALSTORAGE_KEY}-recovery`
 const VIEW_STATE_LOCALSTORAGE_KEY = "not-angka-view-state-v1"
+const FILE_STATE_LOCALSTORAGE_KEY = "not-angka-file-state-v1"
+
+// File name + "not in a file" flag (spec §3.18).
+// Stored beside the autosaved score, so a reload still knows the score isn't in a file.
+export interface FileState {
+  currentFilename: string
+  isDirty: boolean
+}
+
+export function parseFileState(raw: string | null): FileState {
+  const fallback: FileState = { currentFilename: "", isDirty: false }
+  if (!raw) return fallback
+  try {
+    const parsed = JSON.parse(raw)
+    return {
+      currentFilename: typeof parsed?.currentFilename === "string" ? parsed.currentFilename : "",
+      isDirty: parsed?.isDirty === true,
+    }
+  } catch {
+    return fallback
+  }
+}
+
+function loadFileState(): FileState {
+  try {
+    return parseFileState(localStorage.getItem(FILE_STATE_LOCALSTORAGE_KEY))
+  } catch {
+    return parseFileState(null)
+  }
+}
+
+function saveFileState(fileState: FileState) {
+  try {
+    localStorage.setItem(FILE_STATE_LOCALSTORAGE_KEY, JSON.stringify(fileState))
+  } catch {
+    // localStorage may be unavailable (private mode quota)
+  }
+}
 
 // Per-user, never part of Score or the .notangka envelope — its own localStorage key.
 function loadViewMode(): "page" | "pageless" {
@@ -78,6 +116,18 @@ function backUpRawStorage(raw: string) {
 }
 
 const hydration = loadScore()
+// No stored score (sample) or a failed hydration → start clean.
+const hydratedFileState: FileState = hydration.recovery === null && hasStoredScore()
+  ? loadFileState()
+  : { currentFilename: "", isDirty: false }
+
+function hasStoredScore(): boolean {
+  try {
+    return localStorage.getItem(LOCALSTORAGE_KEY) !== null
+  } catch {
+    return false
+  }
+}
 
 // Panels start collapsed on a phone-width viewport. Read here, not via useIsMobile (undefined
 // on first render), so they never flash open. Initial state only.
@@ -202,8 +252,8 @@ export const useEditorStore = create<EditorStore>()(
         timeSignatureMeasureIndex: null,
         zoom: 1,
         viewMode: loadViewMode(),
-        currentFilename: "",
-        isDirty: false,
+        currentFilename: hydratedFileState.currentFilename,
+        isDirty: hydratedFileState.isDirty,
         validationWarningOpen: false,
         storageRecovery: hydration.recovery,
       },
@@ -306,6 +356,17 @@ useEditorStore.subscribe((state) => {
     _lastPersistedViewMode = state.uiState.viewMode
     saveViewMode(state.uiState.viewMode)
   }
+})
+
+// File state saves immediately, not debounced: Save → close must never leave a stale "dirty".
+// Paused while a storage recovery is pending, like autosave.
+let _lastPersistedFileState: FileState = hydratedFileState
+useEditorStore.subscribe((state) => {
+  const { currentFilename, isDirty, storageRecovery } = state.uiState
+  if (storageRecovery !== null) return
+  if (currentFilename === _lastPersistedFileState.currentFilename && isDirty === _lastPersistedFileState.isDirty) return
+  _lastPersistedFileState = { currentFilename, isDirty }
+  saveFileState(_lastPersistedFileState)
 })
 
 // Hook to access zundo's temporal store for undo/redo.

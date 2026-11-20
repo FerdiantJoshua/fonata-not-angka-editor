@@ -14,22 +14,45 @@ import {
   BookOpen,
   Keyboard,
   Printer,
+  History,
+  X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { AboutDialog } from "@/components/editor/about-dialog"
 import { shortcutLabel } from "@/src/lib/platform"
+import type { RecentScoreEntry } from "@/src/io/recent-scores"
+
+// "2 min ago" style label for a Recent entry's storedAt.
+function relativeTimeLabel(iso: string, now = Date.now()): string {
+  const minutes = Math.round((now - new Date(iso).getTime()) / 60000)
+  if (minutes < 1) return "just now"
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
+  return new Date(iso).toLocaleDateString()
+}
 
 interface TopBarProps {
   filename: string
   isDirty: boolean
+  hasFile: boolean   // the score was saved or opened at least once (has a file name)
+  recentScores: RecentScoreEntry[]
+  recentScoresUnavailable: boolean
+  onFileMenuOpen: () => void
+  onOpenRecent: (entry: RecentScoreEntry) => void
+  onRemoveRecent: (id: string) => void
   onNewFile: () => void
   onOpenFile: () => void
   onSaveFile: () => void
@@ -50,6 +73,12 @@ interface TopBarProps {
 export function TopBar({
   filename,
   isDirty,
+  hasFile,
+  recentScores,
+  recentScoresUnavailable,
+  onFileMenuOpen,
+  onOpenRecent,
+  onRemoveRecent,
   onNewFile,
   onOpenFile,
   onSaveFile,
@@ -80,7 +109,7 @@ export function TopBar({
         <div className="mx-2 h-5 w-px bg-border" />
 
         {/* File Menu */}
-        <DropdownMenu>
+        <DropdownMenu onOpenChange={(open) => { if (open) onFileMenuOpen() }}>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-sm">
               File
@@ -98,6 +127,50 @@ export function TopBar({
               Open...
               <DropdownMenuShortcut>{shortcutLabel("Ctrl+O")}</DropdownMenuShortcut>
             </DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <History className="mr-2 h-4 w-4" />
+                Recent
+              </DropdownMenuSubTrigger>
+              {/* Portaled: the File menu's overflow clips a nested submenu. */}
+              <DropdownMenuPortal>
+                <DropdownMenuSubContent className="w-72">
+                  {recentScoresUnavailable ? (
+                    <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                      Recent scores aren't available in this browser (storage is blocked).
+                    </div>
+                  ) : recentScores.length === 0 ? (
+                    <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                      Scores you replace with New or Open are kept here, in this browser.
+                    </div>
+                  ) : (
+                    recentScores.map((entry) => (
+                      // Remove is its own menu item. A button nested in the entry also opened
+                      // the score: Radix selects an item on pointer-up.
+                      <div key={entry.id} className="flex items-stretch gap-0.5">
+                        <DropdownMenuItem onSelect={() => onOpenRecent(entry)} className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm">{entry.title}</div>
+                            <div className="truncate text-xs text-muted-foreground">
+                              {relativeTimeLabel(entry.storedAt)}
+                              {entry.notInFile ? " · not in a file" : entry.filename ? ` · ${entry.filename}` : ""}
+                            </div>
+                          </div>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={(event) => { event.preventDefault(); onRemoveRecent(entry.id) }}   // keep the menu open
+                          className="shrink-0 px-2"
+                          title="Remove from Recent (permanent)"
+                          aria-label={`Remove ${entry.title} from Recent`}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </DropdownMenuItem>
+                      </div>
+                    ))
+                  )}
+                </DropdownMenuSubContent>
+              </DropdownMenuPortal>
+            </DropdownMenuSub>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onSaveFile}>
               <FileText className="mr-2 h-4 w-4" />
@@ -188,13 +261,19 @@ export function TopBar({
       {/* Center section: Filename */}
       <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
         <span className="truncate text-sm text-muted-foreground">{filename}</span>
-        {isDirty && (
+        {/* Spec §3.18: every edit is kept in this browser. Only Save puts it in a file. */}
+        {isDirty ? (
           <span
-            className="h-1.5 w-1.5 rounded-full bg-muted-foreground"
-            title="Unsaved changes"
-            aria-label="Unsaved changes"
-          />
-        )}
+            className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-900/40 dark:text-amber-200"
+            title={`Kept in this browser, but not in a file yet. Save (${shortcutLabel("Ctrl+S")}) downloads a .fonata file.`}
+          >
+            Not in a file
+          </span>
+        ) : hasFile ? (
+          <span className="shrink-0 text-xs text-muted-foreground" title="No changes since the last Save or Open.">
+            Saved to file
+          </span>
+        ) : null}
       </div>
 
       {/* Right section: Guide + Shortcuts + Export + Settings */}

@@ -420,6 +420,14 @@ describe("computeLayout — bar-number box shares height with the top bands (Pas
     expect(withVolta.voltaBandTop!).toBeGreaterThanOrEqual(withVolta.partTops["s"])
   })
 
+  it("beamed notes under a volta band never lift the barline top into the band", () => {
+    const part = makePart("s", "S", 1)
+    part.measures[0].notes[0] = { ...part.measures[0].notes[0], type: "note", degree: 1, duration: "sixteenth" }
+    const row = rowOf(makeScore([part], { voltas: [{ id: "v1", startIndex: 0, endIndex: 0, text: "1." }] }))
+    const bandBottom = row.voltaBandTop! + voltaBandHeight(DEFAULT_DISPLAY_SETTINGS.fontSize)
+    expect(row.barlineTop).toBeGreaterThanOrEqual(bandBottom)
+  })
+
   it("a stack taller than the box reserves the stack alone, with the box level with its top", () => {
     const part = makePart("s", "S", 1)
     const bare = rowOf(makeScore([part]))

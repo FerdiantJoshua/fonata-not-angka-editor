@@ -87,7 +87,7 @@ describe("computeLayout — chord slots (Pass 1)", () => {
 })
 
 describe("computeLayout — chord band (Pass 1)", () => {
-  it("stacks rehearsal, key-change label, volta, system, chord, part annotation, notes, top down", () => {
+  it("stacks rehearsal, key-change label, volta, system, part annotation, chord, notes, top down", () => {
     const part = makePart("s", "S", 4)
     const score = makeScore([part], {
       chords: [chord("c1", 0, 0, "C")],
@@ -106,9 +106,9 @@ describe("computeLayout — chord band (Pass 1)", () => {
     expect(row.rehearsalBandTop! + rehearsalBoxHeight(fontSize)).toBeLessThanOrEqual(row.labelBandTop)
     expect(row.labelBandTop).toBeLessThan(row.voltaBandTop!)
     expect(row.voltaBandTop!).toBeLessThan(row.systemAnnotationTop!)
-    expect(row.systemAnnotationTop!).toBeLessThanOrEqual(row.chordBandTop! - chordFontSize)   // chord text top is below the system baseline
-    expect(row.chordBandTop!).toBeLessThan(row.partAnnotationTops["s"] - fontSize * 0.85)       // chord baseline above the mf text top
-    expect(row.partAnnotationTops["s"]).toBeLessThan(row.partBaselines["s"])
+    expect(row.systemAnnotationTop!).toBeLessThan(row.partAnnotationTops["s"] - fontSize * 0.85)  // mf text top is below the system baseline
+    expect(row.partAnnotationTops["s"]).toBeLessThanOrEqual(row.chordBandTop! - chordFontSize)    // chord text top is below the mf baseline
+    expect(row.chordBandTop!).toBeLessThan(row.partBaselines["s"] - fontSize * 0.7)               // chord baseline above the numeral tops
     expect(row.chordCursorBaseline).toBe(row.chordBandTop)
   })
 

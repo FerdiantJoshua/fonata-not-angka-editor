@@ -51,6 +51,10 @@ import { toast } from "@/hooks/use-toast"
 import { collapseRejectMessage } from "@/src/model"
 import type { CursorPosition, EditorState } from "@/src/store/useEditorStore"
 import { parseNotangka, serializeNotangka, type ExportPrefs } from "@/src/io/notangka-file"
+import { storeRecentScore, type RecentScoreEntry } from "@/src/io/recent-scores"
+import { useRecentScores } from "@/src/hooks/useRecentScores"
+
+type ReplaceAction = { kind: "new" } | { kind: "open" } | { kind: "recent"; entry: RecentScoreEntry }
 
 export default function NotAngkaEditor() {
   const { score, editorState, uiState, exportPrefs, setScore, setEditorState, setUiState, setExportPrefs } = useEditorStore()
@@ -76,7 +80,9 @@ export default function NotAngkaEditor() {
   // File open/save (M8): hidden file input for Open, plus two confirmation dialogs
   // gating destructive actions (discard-unsaved, invalid-file-load-anyway).
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [pendingDiscardAction, setPendingDiscardAction] = useState<"new" | "open" | null>(null)
+  // New / Open / Recent request, held while the "not in a file" dialog is open.
+  const [pendingReplaceAction, setPendingReplaceAction] = useState<ReplaceAction | null>(null)
+  const recentScores = useRecentScores()
   const [pendingInvalidFile, setPendingInvalidFile] = useState<{
     score: Score
     exportPrefs: ExportPrefs
@@ -127,21 +133,65 @@ export default function NotAngkaEditor() {
 
   const openFilePicker = () => fileInputRef.current?.click()
 
-  const handleOpenFileRequest = () => {
-    if (uiState.isDirty) { setPendingDiscardAction("open"); return }
-    openFilePicker()
+  // Stores the current score in Recent right before something replaces it (spec §3.18).
+  // Reads the store directly: a callback from an earlier render would hold a stale score.
+  const archiveCurrentScore = () => {
+    const current = useEditorStore.getState()
+    const { isDirty, currentFilename } = current.uiState
+    if (!isDirty && !currentFilename) return   // the untouched start-up sample
+    storeRecentScore({
+      id: makeId(),
+      title: current.score.title || "Untitled Score",
+      filename: currentFilename,
+      storedAt: new Date().toISOString(),
+      notInFile: isDirty,
+      contents: serializeNotangka(current.score, current.exportPrefs),
+    }).catch(() => {
+      toast({ title: "Couldn't keep a copy in Recent", description: "This browser blocked its storage. The replaced score was not kept.", variant: "destructive" })
+    })
   }
 
-  const handleNewFileRequest = () => {
-    if (uiState.isDirty) { setPendingDiscardAction("new"); return }
-    setUiState({ newScoreDialogOpen: true })
+  const runReplaceAction = (action: ReplaceAction) => {
+    if (action.kind === "open") openFilePicker()
+    else if (action.kind === "new") setUiState({ newScoreDialogOpen: true })
+    else restoreRecentScore(action.entry)
   }
 
-  const handleConfirmDiscard = () => {
-    const action = pendingDiscardAction
-    setPendingDiscardAction(null)
-    if (action === "open") openFilePicker()
-    else if (action === "new") setUiState({ newScoreDialogOpen: true })
+  const requestReplace = (action: ReplaceAction) => {
+    if (uiState.isDirty) { setPendingReplaceAction(action); return }
+    runReplaceAction(action)
+  }
+
+  const handleOpenFileRequest = () => requestReplace({ kind: "open" })
+  const handleNewFileRequest = () => requestReplace({ kind: "new" })
+  const handleOpenRecentRequest = (entry: RecentScoreEntry) => requestReplace({ kind: "recent", entry })
+
+  const handleReplaceDialogChoice = (downloadFirst: boolean) => {
+    const action = pendingReplaceAction
+    setPendingReplaceAction(null)
+    if (!action) return
+    if (downloadFirst) handleSaveFile()
+    runReplaceAction(action)
+  }
+
+  const restoreRecentScore = (entry: RecentScoreEntry) => {
+    const result = parseNotangka(entry.contents)
+    switch (result.kind) {
+      case "success":
+        archiveCurrentScore()
+        setScore(result.score)
+        setExportPrefs(result.exportPrefs)
+        setUiState({ currentFilename: entry.filename, isDirty: entry.notInFile })
+        setEditorState({ cursorPosition: null, selection: null, selectionAnchor: null })
+        return
+      case "soft-failure":
+        setPendingInvalidFile({ score: result.score, exportPrefs: result.exportPrefs, issues: result.issues, filename: entry.filename })
+        setUiState({ validationWarningOpen: true })
+        return
+      case "hard-failure":
+        toast({ title: "Couldn't open this recent score", description: result.message, variant: "destructive" })
+        return
+    }
   }
 
   const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -153,6 +203,7 @@ export default function NotAngkaEditor() {
       const result = parseNotangka(String(reader.result))
       switch (result.kind) {
         case "success":
+          archiveCurrentScore()
           setScore(result.score)
           setExportPrefs(result.exportPrefs)
           setUiState({ currentFilename: file.name, isDirty: false })
@@ -172,6 +223,7 @@ export default function NotAngkaEditor() {
 
   const handleLoadInvalidFileAnyway = () => {
     if (!pendingInvalidFile) return
+    archiveCurrentScore()
     setScore(pendingInvalidFile.score)
     setExportPrefs(pendingInvalidFile.exportPrefs)
     setUiState({ currentFilename: pendingInvalidFile.filename, isDirty: false, validationWarningOpen: false })
@@ -1043,6 +1095,7 @@ export default function NotAngkaEditor() {
 
   const handleCreateScore = (settings: NewScoreSettings) => {
     const { score: newScore, parts } = createNewScore(score, settings)
+    archiveCurrentScore()
     setScore(newScore)
     setEditorState({ activePart: parts[0]?.id ?? null, cursorPosition: null, selection: null, mode: "select" })
     setUiState({ newScoreDialogOpen: false, currentFilename: "" })
@@ -1080,6 +1133,12 @@ export default function NotAngkaEditor() {
       <TopBar
         filename={uiState.currentFilename || score.title || "Untitled Score"}
         isDirty={uiState.isDirty}
+        hasFile={uiState.currentFilename !== ""}
+        recentScores={recentScores.entries}
+        recentScoresUnavailable={recentScores.unavailable}
+        onFileMenuOpen={() => { void recentScores.refresh() }}
+        onOpenRecent={handleOpenRecentRequest}
+        onRemoveRecent={(id) => { void recentScores.remove(id) }}
         onNewFile={handleNewFileRequest}
         onOpenFile={handleOpenFileRequest}
         onSaveFile={handleSaveFile}
@@ -1294,22 +1353,33 @@ export default function NotAngkaEditor() {
       />
 
       <AlertDialog
-        open={pendingDiscardAction !== null}
-        onOpenChange={(open) => { if (!open) setPendingDiscardAction(null) }}
+        open={pendingReplaceAction !== null}
+        onOpenChange={(open) => { if (!open) setPendingReplaceAction(null) }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {pendingDiscardAction === "new"
-                ? "Starting a new score"
-                : "Opening another file"}{" "}
-              will discard the changes you haven't saved yet.
+            <AlertDialogTitle>Download your changes first?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2">
+                <p>
+                  Your changes to <span className="font-medium text-foreground">{score.title || "Untitled Score"}</span> are
+                  kept in this browser, but they aren't in a file yet.
+                </p>
+                <p>
+                  {pendingReplaceAction?.kind === "new"
+                    ? "Starting a new score"
+                    : pendingReplaceAction?.kind === "recent"
+                      ? "Opening a recent score"
+                      : "Opening another file"}{" "}
+                  replaces it here. A copy stays under File → Recent in this browser.
+                </p>
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setPendingDiscardAction(null)}>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleConfirmDiscard}>Discard and continue</AlertDialogAction>
+            <AlertDialogCancel onClick={() => setPendingReplaceAction(null)}>Cancel</AlertDialogCancel>
+            <Button variant="outline" onClick={() => handleReplaceDialogChoice(false)}>Continue without downloading</Button>
+            <AlertDialogAction onClick={() => handleReplaceDialogChoice(true)}>Download first</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

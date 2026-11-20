@@ -687,7 +687,7 @@ Annotations float above the voice row, anchored to a specific note slot. M5 ship
 - Stored indices (line breaks, voltas, annotations) are unaffected.
 - Auto-updates when measures are inserted or deleted.
 - Toggleable in Print Settings (on by default).
-- **Placement:** the box lives in the left gutter and **reserves no height of its own**. It shares height with the row's top bands (rehearsal, key/meter-change label, volta, system annotation, chord, and the first part's annotation band). The height reserved above the first part's notes is `max(box height, band stack height)`, not their sum. The bands sit at the bottom of that region directly above the notes (keeping their distance to the notes); the box sits at the top. So with bands at least box-tall, the box's top is level with the highest band; with shorter or no bands, the box's bottom rests on the notes' reserved top. The box never extends below it. Rows with tall bands are therefore up to one box height shorter than before.
+- **Placement:** the box lives in the left gutter and **reserves no height of its own**. It shares height with the row's top bands (rehearsal, key/meter-change label, volta, system annotation, the first part's annotation band, and chord). The height reserved above the first part's notes is `max(box height, band stack height)`, not their sum. The bands sit at the bottom of that region directly above the notes (keeping their distance to the notes); the box sits at the top. So with bands at least box-tall, the box's top is level with the highest band; with shorter or no bands, the box's bottom rests on the notes' reserved top. The box never extends below it. Rows with tall bands are therefore up to one box height shorter than before.
 
 ### 3.13 Layout Control
 
@@ -765,14 +765,33 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 | Save to file (`Ctrl+S`) | Exports a `.notangka`-format file (JSON) to disk with the `.fonata` extension (v33). A file that was opened under another name keeps that name as the suggested save name. The JSON is written compact — no indentation or whitespace — to keep files small. |
 | Open file (`Ctrl+O`) | Loads `.fonata`, legacy `.notangka`, `.json`, or MusicXML (`.xml` / `.mxl`) from disk. The extension is only a file-picker filter — the contents decide whether the file loads. |
 | New score (`Ctrl+N`) | Opens setup panel. Prompts to save if unsaved changes. |
-| Recent files | Deferred (§6) — browser security still forces a file picker on re-open, so a recent-files list would be a reminder, not a shortcut. |
+| Recent scores (browser) | **File → Recent**: up to 10 scores kept in this browser (IndexedDB). The current score is stored there before New, Open or a restore replaces it. Details below. |
 
-**Unsaved-changes tracking.** `uiState.isDirty` is true after any score edit and false after Save or Open. While it is true:
-- New / Open ask before discarding (above).
-- Closing the tab, reloading or navigating away shows the browser's own "Leave site?" prompt (`beforeunload`). The text can't be customised.
-- The listener exists only while dirty, so clean pages keep the back/forward cache.
-- Best effort: some mobile browsers ignore it.
-- Autosaved work restored after a reload starts clean (`isDirty` false), so it isn't guarded.
+**Two kinds of saved (2026-11-20).** The words "saved" and "unsaved" alone were misleading: every edit is already kept in the browser, but not in a file.
+- **Kept in this browser** — always true, through autosave. Survives reload and closing the tab, but not clearing site data, another browser or another device.
+- **In a file** — true only right after Save (download) or Open, until the next edit.
+
+**"Not in a file" tracking.** `uiState.isDirty` means "the score has changes that are not in a file". It is true after any score edit and false after Save or Open.
+- **It survives a reload.** `isDirty` and `currentFilename` are stored under their own localStorage key (`not-angka-file-state-v1`) and restored on load. Before this, a reload started clean, so Open replaced unsaved work without asking.
+- **Top bar status** next to the file name:
+  - `isDirty` → "Not in a file" (tooltip: kept in this browser; Save downloads a `.fonata` file).
+  - Clean after Save/Open → "Saved to file".
+  - A score never saved or opened, with no edits (the start-up sample) → nothing.
+- **New / Open / Recent ask first** while `isDirty`. The dialog says the changes are only in this browser, that they will be kept under File → Recent, and offers:
+  - **Download first** (primary) — saves the `.fonata` file, then continues.
+  - **Continue without downloading** — continues; the score is still kept in Recent.
+  - **Cancel**.
+- Closing the tab, reloading or navigating away shows the browser's own "Leave site?" prompt (`beforeunload`) while `isDirty`. The text can't be customised.
+  - The listener exists only while dirty, so clean pages keep the back/forward cache.
+  - Best effort: some mobile browsers ignore it.
+
+**Recent scores.** A safety net, so replacing the current score never loses it.
+- **What is stored** per entry: the score as a `.fonata` envelope string, its title, its file name (if any), when it was stored, and whether it was "not in a file".
+- **When.** Right before New, Open or a Recent restore replaces the current score. Skipped for a score that was never saved or opened and has no edits (the start-up sample).
+- **Limit.** The newest 10 entries. Storing an entry whose contents match an existing one refreshes that entry's time instead of adding a copy.
+- **Restore.** Asks first while the current score is not in a file (above). Runs the same parse pipeline as Open. A failed parse shows the Open error and leaves the current score untouched.
+- **Remove.** Each entry has a remove button. Removing is permanent.
+- **Browser only.** Entries never leave the browser. If IndexedDB is unavailable (some private modes), the menu says so and New/Open work as before.
 
 > **`.notangka` file** is UTF-8 JSON containing an envelope, not a bare `Score`:
 >
@@ -1608,7 +1627,7 @@ Key-change labels remain a **separate** pass driven by `Score.measureProperties[
 **Pass 12 — Chord renderer (format 3.8)**
 
 `renderChords(plan, score, editorState)` draws `Score.chords` once per row, on `RowLayout.chordBandTop`, above the row's first shown part.
-- Order of the top bands, top down: rehearsal, key/meter label, volta, system annotation, chord, first part's annotation, notes.
+- Order of the top bands, top down: rehearsal, key/meter label, volta, system annotation, first part's annotation, chord, notes. The chord band sits directly above the notes, below every annotation band (v37 revision, 2026-11-20; it used to sit between the system and part bands).
 - A row reserves the chord band only when it holds a shown chord. Rows without chords keep their old height.
 - Text is upright, regular weight. Its left edge is the left edge of the slot's numeral. Pass 1 merges chord slots into the measure's ticks and widens each slot to fit its chord plus a small gap, in every part.
 - In Chord Mode it also draws the cursor box, the draft (in place of the stored chord), a caret and the range highlight. These are screen-only and reserve no height, so entering the mode never reflows the page. In a row with no chord band they use `RowLayout.chordCursorBaseline`.
