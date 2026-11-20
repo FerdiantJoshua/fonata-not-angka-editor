@@ -1,10 +1,10 @@
-import type { Score, Syllable, LyricClipboard, PartShownLookup } from "../types"
-import { partById, noteAtCursor } from "../accessors/access"
-import { cursorSlotStep } from "./navigation"
+import type { Score, Syllable } from "../types"
+import { partById } from "../accessors/access"
 import type { CursorPosition } from "../../store/useEditorStore"
 
 // ── Lyric helpers & mutations ───────────────────────────────────────────────────
 // Slot navigation (lyricCursorStep) lives in ./navigation as an alias of cursorSlotStep.
+// Lyric copy/paste (copySyllables / pasteSyllables) lives with every other clipboard kind in ./clipboard-ops.
 
 // Internal: replace one part by id, leaving others untouched.
 function mapPartById(score: Score, partId: string, fn: (part: Score["parts"][number]) => Score["parts"][number]): Score {
@@ -113,59 +113,4 @@ export function clearSyllables(
     }),
   }))
   return { score: newScore }
-}
-
-// Copies one verse's syllables over the listed notes, one entry per slot. Gaps become null so
-// a paste can reproduce them. Empty hyphen/extend markers are real entries and are kept.
-export function copySyllables(
-  score: Score,
-  partId: string,
-  verseIndex: number,
-  noteIds: string[],
-): LyricClipboard {
-  const line = partById(score, partId)?.lyricLines[verseIndex]
-  return { kind: "lyrics", entries: noteIds.map((id) => line?.syllables[id] ?? null) }
-}
-
-// Pastes a lyric clipboard 1:1 over slots starting at the cursor, in the target part and verse.
-// A null entry deletes the target key; a syllable entry is written as-is. Stops at the part end
-// (or the end of the shown slots), so only the slots that fit are written. One score write.
-export function pasteSyllables(
-  score: Score,
-  cursor: CursorPosition,
-  verseIndex: number,
-  clip: LyricClipboard,
-  isPartShownAt?: PartShownLookup,
-): { score: Score; newCursor: CursorPosition } {
-  const part = partById(score, cursor.partId)
-  if (!part || verseIndex < 0 || verseIndex >= part.lyricLines.length || clip.entries.length === 0) {
-    return { score, newCursor: cursor }
-  }
-
-  const writes: { noteId: string; entry: Syllable | null }[] = []
-  let pos = cursor
-  let lastPos = cursor
-  for (let i = 0; i < clip.entries.length; i++) {
-    const note = noteAtCursor(score, pos)
-    if (!note) break
-    writes.push({ noteId: note.id, entry: clip.entries[i] })
-    lastPos = pos
-    const next = cursorSlotStep(score, pos, "next", isPartShownAt)
-    if (noteAtCursor(score, next)?.id === note.id) break
-    pos = next
-  }
-
-  const newScore = mapPartById(score, cursor.partId, (p) => ({
-    ...p,
-    lyricLines: p.lyricLines.map((l, i) => {
-      if (i !== verseIndex) return l
-      const syllables = { ...l.syllables }
-      for (const { noteId, entry } of writes) {
-        if (entry === null) delete syllables[noteId]
-        else syllables[noteId] = { ...entry }
-      }
-      return { ...l, syllables }
-    }),
-  }))
-  return { score: newScore, newCursor: lastPos }
 }

@@ -47,11 +47,13 @@ src/model/                              data layer
     navigation.ts    moveCursor, moveToNext/PrevMeasure, groupHeadAndSize, resolveNoteSequence
     selection.ts     extendSelection, collapseSelection, toggleSlurOnSelection, removeSlurById
     annotations.ts   annotation CRUD, findAnnotationAtSlot, setMeasureKeyChange, setMeasureTimeSignatureChange
-    lyrics.ts        ensureFirstVerse, addVerse, removeVerse, setSyllable
-    annotation-clipboard.ts  copyAnnotations / pasteAnnotations / annotationIdsInRun — Annotation mode's marks-only clipboard (slot-indexed, like lyrics)
+    lyrics.ts        ensureFirstVerse, addVerse, removeVerse, setSyllable, clearSyllables (copy/paste is in clipboard-ops)
     parts.ts         addPart, removePart, reorderParts
     divisi.ts        setDivisiPitch, updateDivisiPitch, removeDivisiLine — split pitches (Note.divisi) on voice lines 2–3
-    clipboard-ops.ts normalizeSelectionForClipboard, buildClipboardPayload, pasteAtCursor, cutSelection
+    clipboard-ops.ts EVERY clipboard kind's copy/paste/cut, one section each — put new clipboard code here:
+                     notes (normalizeSelectionForClipboard, buildClipboardPayload, pasteAtCursor, cutSelection),
+                     lyrics (copySyllables, pasteSyllables), annotations (copyAnnotations, pasteAnnotations,
+                     annotationIdsInRun), chords (copyChords, pasteChords)
     measure-ops.ts   insert/delete/duplicate measure, toggleLineBreak, collapse/expandMeasures
     tuplets.ts       toggleTupletOnSelection (apply/un-tuplet), locateTupletGroupRange
     new-score.ts     createNewScore — pure New Score builder, extracted from App.tsx for testability
@@ -156,9 +158,15 @@ Audio playback, Mode B (2 voices/row), cloud sync, mobile/touch, MIDI import. Se
 
 ## Current Known Limitations
 
-- **Above**-facing slur arcs have no term in the row height budget: they overflow their row band upward by up to ~28px (~31px including the invisible hit corridor). Safe today only because a page viewport is far larger than 28px — would not be safe under row-level viewports. Below-facing arcs (ties and `below` slurs) ARE budgeted since v35: `belowArcH` + `belowArcAnchorOffset` in `layout.ts`, which also owns the shared `ARC_HEIGHT_MAX` / `SLUR_ANCHOR_GAP`.
+- **Above**-facing slur arcs are not in the row height budget.
+  - They overflow their row band upward by up to ~28px (~31px with the invisible hit corridor).
+  - Safe today only because a page viewport is far larger than 28px. Unsafe under row-level viewports.
+  - Below-facing arcs (ties, `below` slurs) ARE budgeted since v35: `belowArcH` + `belowArcAnchorOffset` in `layout.ts`, which also owns `ARC_HEIGHT_MAX` / `SLUR_ANCHOR_GAP`.
 - Segno/Coda render as literal Unicode glyphs (`𝄋`/`𝄌`), unverified against the deployed font stack; SVG-path fallback if they don't render.
-- The combined back-to-back repeat glyph (`repeatEnd` + `repeatStart` at a shared boundary, `:|‖|:` since v36) spans ±9px (18px) against `MEASURE_LEFT_PAD`/`MEASURE_RIGHT_PAD`'s 18px of slack — no spare pad, it relies on the half-slot space beside each numeral (~4px each side at default size). If that glyph is ever restyled, re-measure before assuming the pads still absorb it — see `openspec/changes/repeat-system/design.md`.
+- The back-to-back repeat glyph (`repeatEnd` + `repeatStart` at a shared boundary, `:|‖|:`, v36) has no spare pad.
+  - It spans ±9px (18px) against `MEASURE_LEFT_PAD`/`MEASURE_RIGHT_PAD`'s 18px of slack.
+  - It relies on the half-slot space beside each numeral (~4px per side at default size).
+  - If the glyph is restyled, re-measure first. See `openspec/changes/repeat-system/design.md`.
 
 - No coalesce arbitrary-content-to-tuplet outside the `Alt+2`–`Alt+7` selection flow.
 - Septuplet's alternate `normal:6` (3-beat span) ratio not wired in — only `normal:4`.

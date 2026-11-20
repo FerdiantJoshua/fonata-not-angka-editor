@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { makeTestPart, makeTestScore } from "../test-helpers"
-import { clearSyllables, copySyllables, pasteSyllables } from "./lyrics"
+import { clearSyllables } from "./lyrics"
+import { copySyllables, pasteSyllables } from "./clipboard-ops"
 import { setClipboard, getClipboard, isLyricClipboard } from "../clipboard"
 import type { Score } from "../types"
 

@@ -1,18 +1,23 @@
-import type { Score, Note, ClipboardPayload, AnnotationSeed, ChordClipboard } from "../types"
+import type { Score, Note, ClipboardPayload, AnnotationSeed, ChordClipboard, Syllable, LyricClipboard, AnnotationClipboard, AnnotationClipEntry, PartShownLookup } from "../types"
 import { makeId } from "../accessors/id"
 import { noteTicks } from "../accessors/ticks"
 import { remapNoteIds, withoutDivisi } from "../accessors/note-factory"
-import { partById } from "../accessors/access"
+import { partById, noteAtCursor } from "../accessors/access"
 import { chordAt, chordSlotsInRange, type ChordPosition } from "../accessors/chords"
 import { setChord } from "./chords"
-import { resolveNoteSequence, noteIdToCursorPosition, chordSlotStep } from "./navigation"
+import { resolveNoteSequence, noteIdToCursorPosition, chordSlotStep, cursorSlotStep } from "./navigation"
 import { placeSequence } from "./entry"
 import { createAnnotation } from "./annotations"
 import { addVerse, setSyllable } from "./lyrics"
 import type { CursorPosition } from "../../store/useEditorStore"
 
 // ── Clipboard engine ─────────────────────────────────────────────────────────
-// Pure functions only — the internal clipboard singleton lives in ./clipboard.ts. Note IDs inside a
+// Every clipboard kind's copy / paste lives in this file, one section per kind:
+//   notes        — Select / Input mode (the full payload: notes + slurs + marks + lyrics)
+//   lyrics       — Lyrics mode (syllables only)
+//   annotations  — Annotation mode (marks only)
+//   chords       — Chord Mode
+// Pure functions only — the internal clipboard singleton lives in ../clipboard.ts. Note IDs inside a
 // ClipboardPayload are internal cross-references until remapIds() gives them fresh ones.
 
 // Widens the range so no tuplet group is split and no dot note is separated from its head note.
@@ -328,4 +333,219 @@ export function pasteChords(score: Score, start: ChordPosition, clipboard: Chord
     nextScore = setChord(nextScore, target.measureIndex, target.tickOffset, clipboard.entries[index] ?? "").score
   })
   return { score: nextScore, end: targets[targets.length - 1] ?? start }
+}
+
+// ── Lyric clipboard ──────────────────────────────────────────────────────────
+// Lyrics mode's Ctrl+C / Ctrl+X / Ctrl+V: syllables only, never notes.
+
+function mapPart(score: Score, partId: string, fn: (part: Score["parts"][number]) => Score["parts"][number]): Score {
+  return { ...score, parts: score.parts.map((p) => (p.id === partId ? fn(p) : p)) }
+}
+
+// Copies one verse's syllables over the listed notes, one entry per slot. Gaps become null so
+// a paste can reproduce them. Empty hyphen/extend markers are real entries and are kept.
+export function copySyllables(
+  score: Score,
+  partId: string,
+  verseIndex: number,
+  noteIds: string[],
+): LyricClipboard {
+  const line = partById(score, partId)?.lyricLines[verseIndex]
+  return { kind: "lyrics", entries: noteIds.map((id) => line?.syllables[id] ?? null) }
+}
+
+// Pastes a lyric clipboard 1:1 over slots starting at the cursor, in the target part and verse.
+// A null entry deletes the target key; a syllable entry is written as-is. Stops at the part end
+// (or the end of the shown slots), so only the slots that fit are written. One score write.
+export function pasteSyllables(
+  score: Score,
+  cursor: CursorPosition,
+  verseIndex: number,
+  clip: LyricClipboard,
+  isPartShownAt?: PartShownLookup,
+): { score: Score; newCursor: CursorPosition } {
+  const part = partById(score, cursor.partId)
+  if (!part || verseIndex < 0 || verseIndex >= part.lyricLines.length || clip.entries.length === 0) {
+    return { score, newCursor: cursor }
+  }
+
+  const writes: { noteId: string; entry: Syllable | null }[] = []
+  let pos = cursor
+  let lastPos = cursor
+  for (let i = 0; i < clip.entries.length; i++) {
+    const note = noteAtCursor(score, pos)
+    if (!note) break
+    writes.push({ noteId: note.id, entry: clip.entries[i] })
+    lastPos = pos
+    const next = cursorSlotStep(score, pos, "next", isPartShownAt)
+    if (noteAtCursor(score, next)?.id === note.id) break
+    pos = next
+  }
+
+  const newScore = mapPart(score, cursor.partId, (p) => ({
+    ...p,
+    lyricLines: p.lyricLines.map((l, i) => {
+      if (i !== verseIndex) return l
+      const syllables = { ...l.syllables }
+      for (const { noteId, entry } of writes) {
+        if (entry === null) delete syllables[noteId]
+        else syllables[noteId] = { ...entry }
+      }
+      return { ...l, syllables }
+    }),
+  }))
+  return { score: newScore, newCursor: lastPos }
+}
+
+// ── Annotation clipboard (v36) ────────────────────────────────────────────────
+// Annotation mode's Ctrl+C / Ctrl+X / Ctrl+V: the current band's marks (one part's band, or the
+// system band) over the selected slots. Never the notes (same as lyrics mode: syllables only).
+// Entries are stored by slot index in the run, so a paste re-anchors slot by slot from the cursor.
+
+const SYSTEM_BAND = "__sys__"
+
+// noteId → "measureIndex:tickOffset" for every note in the score.
+// System marks may anchor to another part's note, so they match the selection by position, not id.
+function notePositionKeys(score: Score): Map<string, string> {
+  const keys = new Map<string, string>()
+  for (const part of score.parts) {
+    part.measures.forEach((measure, measureIndex) => {
+      const offsetByVoice = new Map<number, number>()
+      for (const note of measure.notes) {
+        const offset = offsetByVoice.get(note.voice) ?? 0
+        keys.set(note.id, `${measureIndex}:${offset}`)
+        offsetByVoice.set(note.voice, offset + noteTicks(note))
+      }
+    })
+  }
+  return keys
+}
+
+// The marks in `band` over the selected run (`noteIds`, in sequence order).
+// - Hairpin: only when both ends are in the run.
+// - Measure-anchored mark: when its measure is in the run.
+// - Rehearsal mark: never (one per measure, own band).
+function collectAnnotationRun(
+  score: Score,
+  partId: string,
+  noteIds: string[],
+  band: "part" | "system",
+): { ids: string[]; entries: AnnotationClipEntry[] } {
+  const positions = notePositionKeys(score)
+  const slotByPosition = new Map<string, number>()
+  noteIds.forEach((id, slot) => {
+    const key = positions.get(id)
+    if (key !== undefined && !slotByPosition.has(key)) slotByPosition.set(key, slot)
+  })
+  const measures = noteIds
+    .map((id) => Number(positions.get(id)?.split(":")[0]))
+    .filter((measureIndex) => !Number.isNaN(measureIndex))
+  const firstMeasure = measures.length > 0 ? Math.min(...measures) : 0
+  const measureSet = new Set(measures)
+  const bandKey = band === "system" ? SYSTEM_BAND : partId
+
+  const ids: string[] = []
+  const entries: AnnotationClipEntry[] = []
+  for (const annotation of score.annotations) {
+    if (annotation.type === "rehearsal") continue
+    if ((annotation.partId ?? SYSTEM_BAND) !== bandKey) continue
+    const slotOf = (noteId: string) => {
+      const key = positions.get(noteId)
+      return key === undefined ? undefined : slotByPosition.get(key)
+    }
+    let slot: number | null = null
+    let endSlot: number | null = null
+    if (annotation.noteId !== null) {
+      const found = slotOf(annotation.noteId)
+      if (found === undefined) continue
+      slot = found
+      if (annotation.endNoteId !== null) {
+        const foundEnd = slotOf(annotation.endNoteId)
+        if (foundEnd === undefined) continue
+        endSlot = foundEnd
+      }
+    } else if (!measureSet.has(annotation.measureIndex)) {
+      continue
+    }
+    ids.push(annotation.id)
+    entries.push({
+      system: annotation.partId === null,
+      slot,
+      endSlot,
+      measureOffset: annotation.measureIndex - firstMeasure,
+      type: annotation.type,
+      value: annotation.value,
+      italic: annotation.italic,
+      ...(annotation.bold !== undefined ? { bold: annotation.bold } : {}),
+    })
+  }
+  return { ids, entries }
+}
+
+export function copyAnnotations(score: Score, partId: string, noteIds: string[], band: "part" | "system"): AnnotationClipboard {
+  return { kind: "annotations", slotCount: noteIds.length, entries: collectAnnotationRun(score, partId, noteIds, band).entries }
+}
+
+// Ids of the marks copyAnnotations copies = what a cut removes.
+export function annotationIdsInRun(score: Score, partId: string, noteIds: string[], band: "part" | "system"): string[] {
+  return collectAnnotationRun(score, partId, noteIds, band).ids
+}
+
+// Writes the clipboard's marks slot by slot from the cursor. One score write.
+// - Part marks go on the cursor's part, system marks on the system band.
+// - An entry whose slot (or hairpin end) runs past the part is dropped.
+// - A pasted dynamic replaces a dynamic already on its target slot.
+export function pasteAnnotations(
+  score: Score,
+  cursor: CursorPosition,
+  clip: AnnotationClipboard,
+  isPartShownAt?: PartShownLookup,
+): { score: Score; pastedIds: string[] } {
+  // Target slots: the same walk pasteSyllables uses, so both paste the same way.
+  const targets: { noteId: string; measureIndex: number }[] = []
+  let pos = cursor
+  for (let i = 0; i < clip.slotCount; i++) {
+    const note = noteAtCursor(score, pos)
+    if (!note) break
+    targets.push({ noteId: note.id, measureIndex: pos.measureIndex })
+    const next = cursorSlotStep(score, pos, "next", isPartShownAt)
+    if (noteAtCursor(score, next)?.id === note.id) break
+    pos = next
+  }
+
+  let next = score
+  const pastedIds: string[] = []
+  const measureCount = score.measureProperties.length
+  for (const entry of clip.entries) {
+    const partId = entry.system ? null : cursor.partId
+    let measureIndex: number
+    let noteId: string | null = null
+    let endNoteId: string | null = null
+    if (entry.slot !== null) {
+      const target = targets[entry.slot]
+      if (!target) continue
+      noteId = target.noteId
+      measureIndex = target.measureIndex
+      if (entry.endSlot !== null) {
+        const endTarget = targets[entry.endSlot]
+        if (!endTarget) continue
+        endNoteId = endTarget.noteId
+      }
+    } else {
+      measureIndex = cursor.measureIndex + entry.measureOffset
+      if (measureIndex >= measureCount) continue
+    }
+    if (entry.type === "dynamic" && noteId !== null) {
+      next = {
+        ...next,
+        annotations: next.annotations.filter((a) => !(a.type === "dynamic" && a.partId === partId && a.noteId === noteId && a.endNoteId === null)),
+      }
+    }
+    const created = createAnnotation(next, {
+      partId, measureIndex, noteId, endNoteId, type: entry.type, value: entry.value, italic: entry.italic, bold: entry.bold,
+    })
+    next = created.score
+    pastedIds.push(created.id)
+  }
+  return { score: next, pastedIds }
 }

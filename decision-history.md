@@ -14,6 +14,7 @@ Spec v37, format 3.8 → 3.9 (additive).
 - **Annotation mode copies marks only, like lyrics mode.** Reverses v35's "copy notes in annotation mode": the user wants each mode to copy what it edits.
   - Stored by slot index in the run, so a paste re-anchors by position. System marks are matched to the run by position (measure + tick), since they may anchor to another part's note.
   - Shares the note/lyric clipboard slot rather than getting its own: one "last copy wins" rule for everything except chords.
+  - **All clipboard code now lives in `clipboard-ops.ts`**, one section per kind (notes, lyrics, annotations, chords). The annotation clipboard first went into its own file, and lyric copy/paste sat in `lyrics.ts` while chords sat in `clipboard-ops.ts`: three homes for one concern. Rule now: clipboard code goes by *operation*, not by the data it copies.
 - **`titleCreditGap`.** A new display setting, not a constant change: spacing taste varies per score. Applies only when there are credit lines.
 
 ---

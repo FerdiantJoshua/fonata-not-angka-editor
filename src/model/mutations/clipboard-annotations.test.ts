@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { copyAnnotations, pasteAnnotations, annotationIdsInRun } from "./annotation-clipboard"
+import { copyAnnotations, pasteAnnotations, annotationIdsInRun } from "./clipboard-ops"
 import { makeTestPart, makeTestScore } from "../test-helpers"
 import type { Score } from "../types"
 

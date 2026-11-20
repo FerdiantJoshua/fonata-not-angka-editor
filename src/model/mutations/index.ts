@@ -7,10 +7,11 @@
 //                      resolution, cursorSlotStep (+ annotation/lyric aliases)
 //   selection.ts     — range selection + slur toggle
 //   annotations.ts   — annotation CRUD + Measure.keyChange writes (M5)
-//   lyrics.ts        — verse management + syllable commits (M4)
+//   lyrics.ts        — verse management + syllable commits (M4); lyric copy/paste is in clipboard-ops
 //   annotation-clipboard.ts — annotation-only copy / paste (Annotation mode, v37)
 //   parts.ts         — addPart / removePart (M6)
-//   clipboard-ops.ts — copy-range normalization, payload build, paste, cut (M7)
+//   clipboard-ops.ts — every clipboard kind's copy / paste / cut: notes (M7), lyrics,
+//                      annotations (v36), chords (v3.8)
 //   measure-ops.ts   — measure insert/delete/duplicate, line breaks,
 //                      multi-rest collapse/expand (M2b + M7)
 //   tuplets.ts       — selection-first tuplet toggle (apply / un-tuplet), spec §3.5
@@ -25,7 +26,6 @@ export * from "./navigation"
 export * from "./selection"
 export * from "./annotations"
 export * from "./lyrics"
-export * from "./annotation-clipboard"
 export * from "./parts"
 export * from "./clipboard-ops"
 export * from "./measure-ops"
