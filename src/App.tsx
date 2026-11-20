@@ -5,6 +5,7 @@ import { VoicePanel } from "@/components/editor/voice-panel"
 import { PropertiesPanel } from "@/components/editor/properties-panel"
 import { ScoreCanvas, type ScoreCanvasProps } from "@/src/components/editor/ScoreCanvas"
 import { KeyboardShortcutsModal } from "@/components/editor/keyboard-shortcuts-modal"
+import { QuickGuideDialog } from "@/components/editor/quick-guide-dialog"
 import { NewScoreDialog } from "@/components/editor/new-score-dialog"
 import { KeyChangeDialog } from "@/components/editor/key-change-dialog"
 import { TimeSignatureDialog } from "@/components/editor/time-signature-dialog"
@@ -1090,6 +1091,7 @@ export default function NotAngkaEditor() {
         canUndo={canUndo}
         canRedo={canRedo}
         onShowShortcuts={() => setUiState({ shortcutsModalOpen: true })}
+        onShowQuickGuide={() => setUiState({ quickGuideOpen: true })}
         onOpenSettings={() => setUiState({ panelMode: "score" })}
         viewMode={uiState.viewMode}
         onToggleViewMode={() => setUiState({ viewMode: uiState.viewMode === "page" ? "pageless" : "page" })}
@@ -1251,6 +1253,12 @@ export default function NotAngkaEditor() {
       <KeyboardShortcutsModal
         open={uiState.shortcutsModalOpen}
         onOpenChange={(open) => setUiState({ shortcutsModalOpen: open })}
+        onOpenQuickGuide={() => setUiState({ shortcutsModalOpen: false, quickGuideOpen: true })}
+      />
+      <QuickGuideDialog
+        open={uiState.quickGuideOpen}
+        onOpenChange={(open) => setUiState({ quickGuideOpen: open })}
+        onOpenShortcuts={() => setUiState({ quickGuideOpen: false, shortcutsModalOpen: true })}
       />
       <NewScoreDialog
         open={uiState.newScoreDialogOpen}

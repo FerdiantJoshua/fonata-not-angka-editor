@@ -1695,10 +1695,17 @@ All gestures below resolve through the hit-testing pipeline (§4.5) and dispatch
 
 ### 5.3 Keyboard Shortcut Reference
 
-Pressing `?` opens a modal overlay ("Help & Shortcuts") with all shortcuts organized by category.
+Pressing `?` opens a modal overlay ("Keyboard Shortcuts") with all shortcuts organized by category. Task-first help lives in a separate **Quick Guide** dialog (below), not in this one.
 
-- **Easy to find (v35).** A visible **Help** button sits in the top bar's right section, beside Export PDF. The Help menu entry reads "How do I… & Shortcuts". On a browser's first visit a one-time toast points to it (per-viewer flag in localStorage; storage blocked = the hint shows again).
-- **"How do I…?" comes right after Essentials (v35).** Task-first cards for new users: type notes, insert/delete a bar, change a note's length, hold a note longer (dots, tie), add a slur, copy and paste, add lyrics, make a triplet, change key/time, add repeats or voltas, add dynamics, start a new line, print a PDF. Each card names the keys and, where one exists, the mouse route. Collapsible, open by default.
+- **Two help entry points (v37).** The top bar's right section has two visible buttons beside Export PDF:
+  - **Guide** opens the Quick Guide.
+  - **Shortcuts** opens this modal (same as `?`).
+  - The Help menu lists both, plus About. Each dialog links to the other in its subtitle.
+  - On a browser's first visit a one-time toast points to Guide (per-viewer flag in localStorage; storage blocked = the hint shows again).
+- **Quick Guide (v37).** Built to be skimmed, never paragraphs. It replaces the v35 "How do I…?" cards, which read as a wall of text.
+  - **Start in 3 steps:** a visual stepper (click a bar → `Enter` for Input mode → type 1–7, with a sample bar), then one line of `Esc` / `Ctrl+Z` / `?`.
+  - **Modes strip:** five mode-coloured tiles, each with a 2-word purpose and its enter key.
+  - **Task tables:** Notes, Bars, Lyrics/chords/marks, File. One row = task + key sequence (`→` means "then"; an italic *select* step means "select first"), plus at most one mouse route and one short tip.
 - **Mac key names (v35).** On a Mac (detected from the browser's platform), every shortcut label reads `Cmd` for `Ctrl` and `Option` for `Alt` — in this modal, toolbar tooltips, menus, the properties panel and toasts. `Cmd` works wherever `Ctrl` does (the key handler treats Cmd as Ctrl); the Control key keeps working too. `Option+digit` tuplets are matched by physical key, since Option types a symbol. Browser-reserved Mac combos (e.g. `Cmd+Option+I` opens DevTools) can't be captured; their Control-key form still works.
 
 - **Modes** comes first (v34): one row per mode — Select, Input, Lyrics, Annotation, Chord. The Chord row shows `Ctrl+Alt+C` to enter and `Enter` / `Escape` to leave. Each row shows the enter keys, the leave keys, a short purpose, and a link that scrolls to (and opens) the section to read next. Mode-only bindings live here and in Essentials only, not in the other groups.

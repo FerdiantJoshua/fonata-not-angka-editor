@@ -4,6 +4,7 @@ import { useState } from "react"
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -17,9 +18,10 @@ import { keyTokenLabel, shortcutLabel } from "@/src/lib/platform"
 interface KeyboardShortcutsModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onOpenQuickGuide: () => void   // task-first help lives in its own dialog (quick-guide-dialog.tsx)
 }
 
-type EditorMode = EditorState["mode"]
+export type EditorMode = EditorState["mode"]
 
 interface ShortcutGroup {
   title: string
@@ -28,11 +30,11 @@ interface ShortcutGroup {
   typedText?: { title: string; note: string; examples: { keys: string[]; description: string }[] }
 }
 
-const MODE_LABELS: Record<EditorMode, string> = { select: "Select", input: "Input", lyrics: "Lyrics", annotation: "Annotation", chord: "Chord" }
+export const MODE_LABELS: Record<EditorMode, string> = { select: "Select", input: "Input", lyrics: "Lyrics", annotation: "Annotation", chord: "Chord" }
 
 // Same colours as the toolbar's mode buttons (green / yellow / blue / purple / pink), so a chip matches the button at a glance.
 // Section boxes avoid them: Essentials is cyan, Modes is neutral.
-const MODE_COLORS: Record<EditorMode, { chip: string; text: string; border: string }> = {
+export const MODE_COLORS: Record<EditorMode, { chip: string; text: string; border: string }> = {
   select: { chip: "border-green-500/50 bg-green-500/15 text-green-300", text: "text-green-300", border: "border-l-green-500" },
   input: { chip: "border-yellow-500/50 bg-yellow-500/15 text-yellow-300", text: "text-yellow-300", border: "border-l-yellow-500" },
   lyrics: { chip: "border-purple-500/50 bg-purple-500/15 text-purple-300", text: "text-purple-300", border: "border-l-purple-500" },
@@ -273,47 +275,6 @@ const sections: ShortcutSection[] = [
 // Sections that start collapsed. Every other collapsible section starts open.
 const COLLAPSED_BY_DEFAULT = new Set([emergencyGroup.title])
 
-// Task-first answers for new users ("how do I insert a bar?"): the keys, plus the mouse route
-// where one exists. Ctrl/Alt show as Cmd/Option on a Mac (shortcutLabel).
-interface HowToEntry { question: string; answer: string; keys: string[][] }
-
-const HOW_TO_TITLE = "How do I.. ?"
-
-const howToEntries: HowToEntry[] = [
-  { question: "Type notes", answer: "Click a note, press Enter for Input mode, then type 1–7 (0 for a rest). Pick the length first with Shift+1–6.", keys: [["Enter"], ["1 – 7"]] },
-  { question: "Insert a bar", answer: "Put the cursor in a bar and press Ctrl+Enter — a new empty bar goes after it. Or right-click a bar → Insert measure after.", keys: [["Ctrl", "Enter"]] },
-  { question: "Delete a bar", answer: "Put the cursor in the bar and press Ctrl+Backspace. Or right-click it → Delete measure.", keys: [["Ctrl", "Backspace"]] },
-  { question: "Change a note's length", answer: "In Select mode, put the cursor on the note and press Shift+1–6 (whole … 32nd).", keys: [["Shift", "1–6"]] },
-  { question: "Hold a note longer", answer: "In Input mode, press . after it — each dot holds the note one more step of the current duration. To hold it into the next bar, press - on the last note of the bar to tie it to the next bar's first note.", keys: [["."], ["-"]] },
-  { question: "Add a slur", answer: "Select the notes with Shift+→, then press Ctrl+Shift+S. Press x to flip it above/below.", keys: [["Shift", "→"], ["Ctrl", "Shift", "S"]] },
-  { question: "Copy and paste", answer: "Select notes with Shift+← / Shift+→, press Ctrl+C, move the cursor, press Ctrl+V. In Annotation mode the same keys copy just the marks; in Lyrics mode, just the lyrics.", keys: [["Ctrl", "C"], ["Ctrl", "V"]] },
-  { question: "Add lyrics", answer: "Press Ctrl+Alt+L (or click an existing lyric) and type. Space moves to the next note, - adds a hyphen, _ holds the syllable.", keys: [["Ctrl", "Alt", "L"]] },
-  { question: "Make a triplet", answer: "Put the cursor on the note (or select the notes) and press Alt+3. Alt+2–7 make other tuplets; press it again to undo.", keys: [["Alt", "3"]] },
-  { question: "Change key or time signature", answer: "Put the cursor in the bar where it changes, then press Ctrl+K (key) or Ctrl+Shift+K (time signature).", keys: [["Ctrl", "K"], ["Ctrl", "Shift", "K"]] },
-  { question: "Add repeats or 1st/2nd endings", answer: "Press B (or click a barline) to open that bar's properties: repeat start/end are there. Select bars and press Ctrl+Shift+B for a volta.", keys: [["B"], ["Ctrl", "Shift", "B"]] },
-  { question: "Add dynamics or text", answer: "Press Ctrl+Alt+K for Annotation mode, then use the properties panel on the right.", keys: [["Ctrl", "Alt", "K"]] },
-  { question: "Start a new line", answer: "Put the cursor in the last bar of the line and press Ctrl+Shift+Enter.", keys: [["Ctrl", "Shift", "Enter"]] },
-  { question: "Print or save a PDF", answer: "Click Export PDF at the top right. Save the score itself with Ctrl+S.", keys: [["Ctrl", "S"]] },
-]
-
-function HowToSection({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  return (
-    <Section title={HOW_TO_TITLE} tone="neutral" open={open} onOpenChange={onOpenChange}>
-      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-        {howToEntries.map((entry) => (
-          <div key={entry.question} className="flex flex-col gap-1 rounded-md border border-border/60 px-3 py-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-foreground">{entry.question}</span>
-              <KeyCombos combos={entry.keys} />
-            </div>
-            <p className="text-sm text-muted-foreground">{shortcutLabel(entry.answer)}</p>
-          </div>
-        ))}
-      </div>
-    </Section>
-  )
-}
-
 // Stable DOM id for a section, so a Modes row can scroll to it.
 function sectionDomId(title: string): string {
   return `shortcut-section-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
@@ -334,7 +295,7 @@ const TONE_HEADING: Record<Tone, string> = {
   warning: "text-amber-400",
 }
 
-function Kbd({ children, typed = false }: { children: React.ReactNode; typed?: boolean }) {
+export function Kbd({ children, typed = false }: { children: React.ReactNode; typed?: boolean }) {
   return (
     <kbd
       className={cn(
@@ -428,7 +389,7 @@ function Section({
 }
 
 // Alternative key combos for one action, e.g. "Enter  or  Ctrl + Alt + I".
-function KeyCombos({ combos }: { combos: string[][] }) {
+export function KeyCombos({ combos }: { combos: string[][] }) {
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {combos.map((combo, comboIndex) => (
@@ -480,6 +441,7 @@ function ModesSection({ onGoToSection }: { onGoToSection: (title: string) => voi
 export function KeyboardShortcutsModal({
   open,
   onOpenChange,
+  onOpenQuickGuide,
 }: KeyboardShortcutsModalProps) {
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({})
   const isSectionOpen = (title: string) => openSections[title] ?? !COLLAPSED_BY_DEFAULT.has(title)
@@ -495,7 +457,13 @@ export function KeyboardShortcutsModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-5xl" onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
-          <DialogTitle className="text-lg">Help &amp; Shortcuts</DialogTitle>
+          <DialogTitle className="text-lg">Keyboard Shortcuts</DialogTitle>
+          <DialogDescription>
+            New here?{" "}
+            <button type="button" onClick={onOpenQuickGuide} className="rounded text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Open the Quick Guide →
+            </button>
+          </DialogDescription>
         </DialogHeader>
         <ScrollArea className="max-h-[70vh]">
           <div className="flex flex-col gap-5 p-1">
@@ -507,8 +475,6 @@ export function KeyboardShortcutsModal({
             </Section>
 
             <ModesSection onGoToSection={goToSection} />
-
-            <HowToSection open={isSectionOpen(HOW_TO_TITLE)} onOpenChange={(value) => setSectionOpen(HOW_TO_TITLE, value)} />
 
             {sections.map((section) => {
               const groups = section.groupTitles.map((title) => shortcutGroups.find((group) => group.title === title)!)

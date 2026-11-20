@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { toast } from "@/hooks/use-toast"
 
-// One-time toast pointing a first-time visitor at the Help guide.
+// One-time toast pointing a first-time visitor at the Quick Guide.
 // Per-viewer only: blocked storage just means the hint shows again next visit.
 
 const HELP_HINT_LOCALSTORAGE_KEY = "not-angka-help-hint-seen-v1"
@@ -17,7 +17,7 @@ export function useFirstVisitHelpHint(): void {
     }
     toast({
       title: "New to Fonata?",
-      description: "Click Help (top right) or press ? for a quick user manual guide and every shortcut.",
+      description: "Click Guide (top right) for a quick tour, or press ? for every shortcut.",
       duration: HELP_HINT_DURATION_MS,
     })
   }, [])

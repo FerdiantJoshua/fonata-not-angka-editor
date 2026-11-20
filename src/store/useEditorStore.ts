@@ -140,6 +140,7 @@ export interface UiState {
   rightPanelCollapsed: boolean
   panelMode: "none" | "score" | "note" | "slur" | "annotation" | "measure" | "volta"
   shortcutsModalOpen: boolean
+  quickGuideOpen: boolean
   newScoreDialogOpen: boolean
   keyChangeDialogOpen: boolean
   keyChangeMeasureIndex: number | null
@@ -193,6 +194,7 @@ export const useEditorStore = create<EditorStore>()(
         rightPanelCollapsed: initialPanelsCollapsed,
         panelMode: "score",
         shortcutsModalOpen: false,
+        quickGuideOpen: false,
         newScoreDialogOpen: false,
         keyChangeDialogOpen: false,
         keyChangeMeasureIndex: null,

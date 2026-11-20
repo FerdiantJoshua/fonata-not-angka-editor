@@ -102,7 +102,8 @@ src/lib/platform.ts                    IS_MAC, shortcutLabel/keyTokenLabel — C
 ```
 components/editor/toolbar.tsx, top-bar.tsx, voice-panel.tsx, properties-panel.tsx,
                    keyboard-shortcuts-modal.tsx, new-score-dialog.tsx,
-                   key-change-dialog.tsx, time-signature-dialog.tsx
+                   key-change-dialog.tsx, time-signature-dialog.tsx,
+                   quick-guide-dialog.tsx (new, task-first help; reuses Kbd/KeyCombos from keyboard-shortcuts-modal)
 components/ui/                          ~50 shadcn files, used by the above
 hooks/use-mobile.ts, use-toast.ts       used by components/ui/sidebar.tsx, toaster.tsx
 ```

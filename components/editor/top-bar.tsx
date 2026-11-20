@@ -11,7 +11,8 @@ import {
   ChevronDown,
   Undo2,
   Redo2,
-  HelpCircle,
+  BookOpen,
+  Keyboard,
   Printer,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -40,6 +41,7 @@ interface TopBarProps {
   canUndo: boolean
   canRedo: boolean
   onShowShortcuts: () => void
+  onShowQuickGuide: () => void
   onOpenSettings: () => void
   viewMode: "page" | "pageless"
   onToggleViewMode: () => void
@@ -59,6 +61,7 @@ export function TopBar({
   canUndo,
   canRedo,
   onShowShortcuts,
+  onShowQuickGuide,
   onOpenSettings,
   viewMode,
   onToggleViewMode,
@@ -164,9 +167,13 @@ export function TopBar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuItem onClick={onShowQuickGuide}>
+              <BookOpen className="mr-2 h-4 w-4" />
+              Quick Guide
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={onShowShortcuts}>
-              <HelpCircle className="mr-2 h-4 w-4" />
-              Help &amp; Shortcuts
+              <Keyboard className="mr-2 h-4 w-4" />
+              Keyboard Shortcuts
               <DropdownMenuShortcut>?</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -190,18 +197,29 @@ export function TopBar({
         )}
       </div>
 
-      {/* Right section: Help + Export + Settings */}
+      {/* Right section: Guide + Shortcuts + Export + Settings */}
       <div className="flex shrink-0 items-center gap-2">
-        {/* Visible on purpose: the guide used to live only inside the Help menu, where new users missed it. */}
+        {/* Visible on purpose: the guide used to live only inside the Help menu, where new users missed it.
+            Two buttons: Guide = how to do common tasks, Shortcuts = the full key list. */}
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 gap-1.5 px-3"
+          onClick={onShowQuickGuide}
+          title="Quick guide: how to do common tasks"
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          Guide
+        </Button>
         <Button
           variant="outline"
           size="sm"
           className="h-8 gap-1.5 px-3"
           onClick={onShowShortcuts}
-          title="Help and shortcuts (?)"
+          title="Keyboard shortcuts (?)"
         >
-          <HelpCircle className="h-3.5 w-3.5" />
-          Help
+          <Keyboard className="h-3.5 w-3.5" />
+          Shortcuts
         </Button>
         <Button
           variant="default"
