@@ -1,5 +1,5 @@
 import type { Score, Note, Part, Annotation, LyricLine, PartShownLookup, ChordSymbol } from "@/src/model"
-import { computeNoteTicks, computeDivision, expectedMeasureLength, hasPickup, measureCount, voiceLineCount, voiceLinePitch, chordSlotTicks, chordTicksPerLayoutTick } from "@/src/model/accessors"
+import { computeNoteTicks, computeDivision, expectedMeasureLength, hasPickup, measureCount, voiceLineCount, voiceLinePitch, chordSlotTicks, chordTicksPerLayoutTick, buildTieTargets } from "@/src/model/accessors"
 import { parseCue, cueHasDotsBelow } from "./cue-syntax"
 import { chordTextWidth } from "./chord-text"
 import {
@@ -206,6 +206,53 @@ export function packSpanLevels(spans: SpanInterval[]): Map<string, number> {
   return result
 }
 
+// A point annotation (dynamic, text, …) as the lane packer sees it.
+// `order` = score position. `level` = its line (index among marks on the same slot).
+export interface LanePoint {
+  order: number
+  level: number
+  // A dynamic may share a line with a hairpin end ("p < mf"); the hairpin is trimmed to clear it.
+  // Any other mark on a hairpin's end slot pushes the hairpin up.
+  isDynamic: boolean
+}
+
+// Packs hairpins into the SAME lines as point annotations, lowest line first ("p < mf" = one line).
+// A span skips a line when:
+//   • another span there overlaps it (touching counts, as in packSpanLevels)
+//   • a point there sits strictly inside its range
+//   • a non-dynamic point there sits on its first or last slot
+// Returns each span's line + total depth. Used by Pass 1 (height) and the annotation renderer
+// (placement), so the two always agree.
+export function packAnnotationLanes(spans: SpanInterval[], points: LanePoint[]): { spanLevels: Map<string, number>; depth: number } {
+  const indexed = spans.map((span, i) => ({ ...span, i }))
+  indexed.sort((a, b) => a.start - b.start || a.i - b.i)
+  const placed: { start: number; end: number; level: number }[] = []
+  const spanLevels = new Map<string, number>()
+  let depth = points.reduce((max, point) => Math.max(max, point.level + 1), 0)
+  const blocked = (span: SpanInterval, level: number): boolean =>
+    placed.some((other) => other.level === level && span.start <= other.end && other.start <= span.end) ||
+    points.some((point) => point.level === level && (
+      (span.start < point.order && point.order < span.end) ||
+      (!point.isDynamic && (point.order === span.start || point.order === span.end))
+    ))
+  for (const span of indexed) {
+    let level = 0
+    while (blocked(span, level)) level++
+    placed.push({ start: span.start, end: span.end, level })
+    spanLevels.set(span.id, level)
+    depth = Math.max(depth, level + 1)
+  }
+  return { spanLevels, depth }
+}
+
+// Score-order key of a point annotation (same scale as noteOrderKey).
+// Measure-anchored = measure start. Right-aligned navigation = measure end.
+export function pointAnnotationOrder(a: Annotation, noteOrder: number | undefined): number {
+  if (isRightAlignedNavigation(a)) return noteOrderKey(a.measureIndex, ORDER_MEASURE_MULT - 1)
+  if (a.type !== "navigation" && a.noteId !== null && noteOrder !== undefined) return noteOrder
+  return noteOrderKey(a.measureIndex, 0)
+}
+
 // ── Numeral geometry helpers ─────────────────────────────────────────────────
 
 // Approximate cap height of a numeral glyph above its baseline; shared by layout and note/articulation renderers.
@@ -293,7 +340,7 @@ function estimateHeaderHeight(score: Score): number {
   if (score.subtitle) h += fontSize * HEADER_SUBTITLE_FONT_SCALE + HEADER_SUBTITLE_GAP
   const { left, right } = creditColumns(score)
   const creditLineCount = Math.max(left.length, right.length)
-  if (creditLineCount > 0) h += fontSize * HEADER_ATTRIBUTION_FONT_SCALE + (creditLineCount - 1) * creditLineStep(fontSize)
+  if (creditLineCount > 0) h += score.displaySettings.titleCreditGap + fontSize * HEADER_ATTRIBUTION_FONT_SCALE + (creditLineCount - 1) * creditLineStep(fontSize)
   h += fontSize * HEADER_KEYLINE_FONT_SCALE + HEADER_KEYLINE_GAP
   h += fontSize * HEADER_TEMPO_LINE_FONT_SCALE + HEADER_TEMPO_LINE_GAP
   h += HEADER_BOTTOM_GAP
@@ -313,6 +360,20 @@ function estimateRunningHeadHeight(score: Score): number {
 
 const NOTE_TOP_CLEARANCE = 4      // px gap between numeral cap and the note's visual top boundary
 export const NOTE_BOTTOM_CLEARANCE = 4   // px gap below numeral baseline for descenders and layout comfort
+// Arc geometry for slurs and ties. Lives here (not in the renderers) to avoid a circular import
+// with the row height budget.
+export const ARC_HEIGHT_MAX = 20         // px — max control-point offset of a slur/tie arc
+export const SLUR_ANCHOR_GAP = 2         // px clearance between a note's content and an arc's endpoints (above or below)
+const ARC_STROKE_ALLOWANCE = 1           // px — half a selected arc's stroke, rounded up
+const BELOW_ARC_LYRIC_GAP = 2            // px kept between a below arc's lowest point and the lyric band
+// A quadratic arc's apex is half its control-point offset: a below arc dips at most ARC_HEIGHT_MAX / 2.
+export const BELOW_ARC_DIP_H = ARC_HEIGHT_MAX / 2 + ARC_STROKE_ALLOWANCE
+
+// px from a note line's baseline down to a below arc's endpoints (ties, "below" slurs).
+// Just under the numeral, or under its below-octave dots. No descenders, so the arc hugs the glyph.
+export function belowArcAnchorOffset(octave: number): number {
+  return octaveDotsBelow(octave) + SLUR_ANCHOR_GAP
+}
 export const OCTAVE_DOT_STEP = 5         // px per additional octave level (stacked dot spacing)
 export const OCTAVE_BELOW_EXTRA = 4      // px extra clearance for the sub-baseline octave dot zone
 const MIN_SLOT_WIDTH = 4          // px — tick slots are never narrower than this
@@ -740,16 +801,32 @@ export function annotationAlignment(a: Annotation): "left" | "right" {
   return isRightAlignedNavigation(a) ? "right" : "left"
 }
 
-// Spans get their own lane, packed by interval overlap (not slot equality) — two spans starting
-// at different slots can still overlap. Returns per-part/system max overlap depth for this row.
-function computeSpanDepths(
+// Total lines per part/system band in this row: point marks stacked per slot, hairpins packed
+// into the same lines where they fit (packAnnotationLanes).
+function computeLaneDepths(
   annotations: Annotation[],
+  groupMeasureIdxs: Set<number>,
   noteOrderMap: Map<string, number>,
   rowMinMeasure: number,
   rowMaxMeasure: number,
-): { partSpanDepths: Record<string, number>; sysSpanMaxDepth: number } {
+): { partLaneDepths: Record<string, number>; sysLaneDepth: number } {
   const rowStart = noteOrderKey(rowMinMeasure, 0)
   const rowEnd = noteOrderKey(rowMaxMeasure, ORDER_MEASURE_MULT - 1)
+
+  // Points: level = index among marks on the same slot, in annotation order (as the renderer).
+  const pointsByGroup = new Map<string, LanePoint[]>()
+  const slotCount = new Map<string, number>()
+  for (const a of annotations) {
+    if (a.endNoteId !== null || a.type === "rehearsal") continue
+    if (!groupMeasureIdxs.has(a.measureIndex)) continue
+    const groupKey = a.partId ?? "__sys__"
+    const slotKey = `${groupKey}:${a.measureIndex}:${a.noteId ?? ""}:${annotationAlignment(a)}`
+    const level = slotCount.get(slotKey) ?? 0
+    slotCount.set(slotKey, level + 1)
+    const order = pointAnnotationOrder(a, a.noteId ? noteOrderMap.get(a.noteId) : undefined)
+    if (!pointsByGroup.has(groupKey)) pointsByGroup.set(groupKey, [])
+    pointsByGroup.get(groupKey)!.push({ order, level, isDynamic: a.type === "dynamic" })
+  }
 
   const byGroup = new Map<string, SpanInterval[]>()
   for (const a of annotations) {
@@ -765,15 +842,15 @@ function computeSpanDepths(
     byGroup.get(key)!.push({ id: a.id, start: localStart, end: localEnd })
   }
 
-  const partSpanDepths: Record<string, number> = {}
-  let sysSpanMaxDepth = 0
-  for (const [key, intervals] of byGroup) {
-    const levels = packSpanLevels(intervals)
-    const depth = Math.max(...levels.values()) + 1
-    if (key === "__sys__") sysSpanMaxDepth = depth
-    else partSpanDepths[key] = depth
+  const partLaneDepths: Record<string, number> = {}
+  let sysLaneDepth = 0
+  const groupKeys = new Set([...pointsByGroup.keys(), ...byGroup.keys()])
+  for (const key of groupKeys) {
+    const { depth } = packAnnotationLanes(byGroup.get(key) ?? [], pointsByGroup.get(key) ?? [])
+    if (key === "__sys__") sysLaneDepth = depth
+    else partLaneDepths[key] = depth
   }
-  return { partSpanDepths, sysSpanMaxDepth }
+  return { partLaneDepths, sysLaneDepth }
 }
 
 function computeAnnotationBandMetrics(
@@ -821,7 +898,7 @@ function computeAnnotationBandMetrics(
     }
   }
 
-  const { partSpanDepths, sysSpanMaxDepth } = computeSpanDepths(annotations, noteOrderMap, rowMinMeasure, rowMaxMeasure)
+  const { partLaneDepths, sysLaneDepth } = computeLaneDepths(annotations, groupMeasureIdxs, noteOrderMap, rowMinMeasure, rowMaxMeasure)
 
   // Low dots hang below the baseline: grow the band. Same parseCue as the renderer.
   const partCueExtra: Record<string, number> = {}
@@ -833,12 +910,12 @@ function computeAnnotationBandMetrics(
     else partCueExtra[a.partId] = CUE_LOW_DOT_EXTENT
   }
 
-  // Combined (point + span) depth per part/system — the layout-facing height reservation.
+  // Combined depth per part/system: hairpins share lines with point marks where they fit.
   const partDepths: Record<string, number> = { ...partPointDepths }
-  for (const [pid, depth] of Object.entries(partSpanDepths)) {
-    partDepths[pid] = (partPointDepths[pid] ?? 0) + depth
+  for (const [pid, depth] of Object.entries(partLaneDepths)) {
+    partDepths[pid] = Math.max(partDepths[pid] ?? 0, depth)
   }
-  const sysMaxDepth = sysPointMaxDepth + sysSpanMaxDepth
+  const sysMaxDepth = Math.max(sysPointMaxDepth, sysLaneDepth)
 
   const sysAnnotationBandH = sysMaxDepth === 0
     ? 0
@@ -879,8 +956,22 @@ function computeLabelBandH(score: Score, group: RowGroup, fontSize: number): num
 // touches — always exactly one bracket deep, since voltas never overlap (spec: repeat-structure
 // "Repeat and volta marks occupy dedicated vertical space").
 
-const VOLTA_BOTTOM_MARGIN = 4
-export const VOLTA_BAND_HEIGHT = 16 + VOLTA_BOTTOM_MARGIN // px — bracket stroke + text, one depth level
+// The band holds the whole bracket, text included, so a volta never crowds the row above.
+// Top down: margin, text, gap, bracket line, minimum hook, margin.
+export const VOLTA_TEXT_FONT_SCALE = 0.75
+export const VOLTA_TEXT_GAP = 3            // px between the text baseline and the bracket line below it
+export const VOLTA_HOOK_HEIGHT = 6         // px — the shortest a hook gets; it stretches down to the barline top
+const VOLTA_TOP_MARGIN = 3                 // px above the volta text
+const VOLTA_BOTTOM_MARGIN = 4              // px below the minimum hook
+
+// px from the band top to the bracket line.
+export function voltaLineOffset(fontSize: number): number {
+  return VOLTA_TOP_MARGIN + numeralCapH(fontSize * VOLTA_TEXT_FONT_SCALE) + VOLTA_TEXT_GAP
+}
+
+export function voltaBandHeight(fontSize: number): number {
+  return voltaLineOffset(fontSize) + VOLTA_HOOK_HEIGHT + VOLTA_BOTTOM_MARGIN
+}
 
 function groupTouchesVolta(score: Score, group: RowGroup): boolean {
   for (const pm of group.measures) {
@@ -893,8 +984,8 @@ function groupTouchesVolta(score: Score, group: RowGroup): boolean {
   return false
 }
 
-function computeVoltaBandH(score: Score, group: RowGroup): number {
-  return groupTouchesVolta(score, group) ? VOLTA_BAND_HEIGHT : 0
+function computeVoltaBandH(score: Score, group: RowGroup, fontSize: number): number {
+  return groupTouchesVolta(score, group) ? voltaBandHeight(fontSize) : 0
 }
 
 // ── Phase 3a4: chord band and rehearsal band heights (v3.8) ──────────────────
@@ -1006,6 +1097,59 @@ export function buildPartShownLookup(plan: LayoutPlan): PartShownLookup {
 
 // ── Phase 3b: per-part height budgets ───────────────────────────────────────
 
+interface BelowArcSpan { partId: string; startNoteId: string; endNoteId: string }
+
+// Every below-note arc: each tie (dots skipped) + each "below" slur. Built once per layout; rows filter it.
+function collectBelowArcSpans(score: Score): BelowArcSpan[] {
+  const spans: BelowArcSpan[] = []
+  for (const slur of score.slurs) {
+    if (slur.direction === "below") spans.push({ partId: slur.partId, startNoteId: slur.startNoteId, endNoteId: slur.endNoteId })
+  }
+  const tieTargets = buildTieTargets(score)
+  if (tieTargets.size === 0) return spans
+  for (const part of score.parts) {
+    for (const measure of part.measures) {
+      for (const note of measure.notes) {
+        const targetId = tieTargets.get(note.id)
+        if (targetId !== undefined) spans.push({ partId: part.id, startNoteId: note.id, endNoteId: targetId })
+      }
+    }
+  }
+  return spans
+}
+
+// Parts with a below-note arc in or through this row. Their budget covers the deepest possible
+// arc, so it never touches the lyrics.
+function partsWithBelowArcs(
+  spans: BelowArcSpan[],
+  noteOrderMap: Map<string, number>,
+  minMeasure: number,
+  maxMeasure: number,
+): Set<string> {
+  const rowStart = noteOrderKey(minMeasure, 0)
+  const rowEnd = noteOrderKey(maxMeasure, ORDER_MEASURE_MULT - 1)
+  const result = new Set<string>()
+  for (const span of spans) {
+    const startOrder = noteOrderMap.get(span.startNoteId)
+    const endOrder = noteOrderMap.get(span.endNoteId)
+    if (startOrder === undefined || endOrder === undefined) continue
+    if (!(endOrder < rowStart || startOrder > rowEnd)) result.add(span.partId)
+  }
+  return result
+}
+
+// Height below the baseline that the deepest possible below arc needs, over these notes.
+function belowArcH(notes: Note[], linePitch: number): number {
+  let maxH = belowArcAnchorOffset(0)
+  for (const note of notes) {
+    const lineCount = voiceLineCount(note)
+    const octave = (lineCount > 1 ? voiceLinePitch(note, lineCount)?.octave : note.octave) ?? 0
+    const stackHalfH = ((lineCount - 1) / 2) * linePitch
+    maxH = Math.max(maxH, stackHalfH + belowArcAnchorOffset(octave))
+  }
+  return maxH + BELOW_ARC_DIP_H + BELOW_ARC_LYRIC_GAP
+}
+
 // Every note of `part` inside the row's non-collapsed measures.
 function rowPartNotes(group: RowGroup, part: Part): Note[] {
   return group.measures.flatMap((pm) => (pm.isCollapsedBlock ? [] : (part.measures[pm.measureIndex]?.notes ?? [])))
@@ -1018,6 +1162,7 @@ function computePartHeightBudgets(
   annMetrics: AnnotationBandMetrics,
   bands: TopBandHeights,
   displaySettings: Score["displaySettings"],
+  belowArcParts: Set<string>,
 ): PartHeightBudgets {
   const { rehearsalBandH, labelBandH, voltaBandH, chordBandH } = bands
   const { partDepths, sysAnnotationBandH, bandH, stackStepH, partCueExtra } = annMetrics
@@ -1044,6 +1189,7 @@ function computePartHeightBudgets(
         belowH = Math.max(belowH, noteBelowBaselineH(note, fontSize, linePitch))
       }
     }
+    if (belowArcParts.has(part.id)) belowH = Math.max(belowH, belowArcH(rowPartNotes(group, part), linePitch))
     // First part reserves space above its notes for the top bands. The bar-number box shares
     // that height (it lives in the left gutter), so the reservation is the larger of the two,
     // not their sum. Bands sit at the bottom of it, the box at the top.
@@ -1308,6 +1454,8 @@ export function computeLayout(
     }
   }
 
+  const belowArcSpans = collectBelowArcSpans(score)
+
   // p===0 is guarded explicitly: 0 * Infinity is NaN in JS, not 0.
   function pageContentTop(p: number): number {
     return (p === 0 ? 0 : p * pageHeightPx) + marginsPx.top + (p === 0 ? headerH : runningHeadH)
@@ -1341,14 +1489,15 @@ export function computeLayout(
     const bands: TopBandHeights = {
       rehearsalBandH: computeRehearsalBandH(score, groupMeasureIdxs, displaySettings.fontSize),
       labelBandH: computeLabelBandH(score, group, displaySettings.fontSize),
-      voltaBandH: computeVoltaBandH(score, group),
+      voltaBandH: computeVoltaBandH(score, group, displaySettings.fontSize),
       chordBandH: computeChordBandH(group, displaySettings.fontSize),
     }
     // Hiding is vertical only: packing and widths above used every visible part; from here on
     // this row's own part set drives positions and the first-part anchors.
     const rowParts = computeRowPartSet(score, visibleParts, ri, rowMinMeasure, rowMaxMeasure, noteOrderMap)
     const rowPartOrder = rowParts.map((p) => p.id)
-    const heights = computePartHeightBudgets(group, rowParts, rowPartOrder, annMetrics, bands, displaySettings)
+    const belowArcParts = partsWithBelowArcs(belowArcSpans, noteOrderMap, rowMinMeasure, rowMaxMeasure)
+    const heights = computePartHeightBudgets(group, rowParts, rowPartOrder, annMetrics, bands, displaySettings, belowArcParts)
 
     // computeRowPositions is additive in rowY, so a y=0 trial call gives the row's true
     // height before we know where it'll land.

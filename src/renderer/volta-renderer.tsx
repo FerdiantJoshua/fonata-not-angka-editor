@@ -1,22 +1,22 @@
 import type { Score, Volta } from "@/src/model"
 import { SCORE_FONT } from "@/src/model"
 import type { LayoutPlan, MeasureLayout, RowLayout } from "./layout"
-import { flattenRows } from "./layout"
+import { flattenRows, voltaLineOffset, VOLTA_HOOK_HEIGHT, VOLTA_TEXT_GAP, VOLTA_TEXT_FONT_SCALE } from "./layout"
 import { voltaHitValue } from "./hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
 
-// Pure pass (v31) — draws 1st/2nd-ending brackets from Score.voltas. A range crossing a row
-// or page boundary splits into one segment per row it touches; every segment (not just the
-// volta's true start/end) closes with a downward hook at both ends (spec: repeat-structure
-// "Every volta bracket closes with an end hook" / "SHALL NOT vary the end hook").
+// Pure pass (v31): draws 1st/2nd-ending brackets from Score.voltas.
+// - One segment per row the volta touches.
+// - Hooks only at the true ends: left on the first segment, right on the last.
+//   A row-break edge stays open.
+// - Hooks reach down to just above the row's barline top, covering the bands under the volta.
 
 const VOLTA_STROKE_COLOR = "#1a1a1a"
 const VOLTA_SELECTED_COLOR = "rgba(30, 138, 94, 0.9)"
 const VOLTA_STROKE_WIDTH = 1
 const VOLTA_HIT_CORRIDOR_WIDTH = 6 // px — matches the slur-arc treatment
-const VOLTA_HOOK_HEIGHT = 6 // px the end hooks drop below the bracket line
-const VOLTA_TEXT_GAP = 3 // px between the bracket line and the text baseline above it
-const VOLTA_TEXT_FONT_SCALE = 0.75
+const VOLTA_TEXT_X_INSET = 4 // px from the segment's left edge to the text
+const VOLTA_BARLINE_GAP = 4 // px a hook stops above the barline top (else hook + barline read as one line)
 
 function lastUnderlyingIndex(m: MeasureLayout): number {
   return m.isCollapsedBlock ? m.measureIndex + (m.collapsedCount ?? 1) - 1 : m.measureIndex
@@ -43,13 +43,18 @@ function renderSegment(
   row: RowLayout,
   x1: number,
   x2: number,
-  showText: boolean,
+  isFirstSegment: boolean,
+  isLastSegment: boolean,
   selected: boolean,
   fontSize: number,
 ): React.ReactElement[] {
-  const lineY = row.voltaBandTop ?? row.labelBandTop
+  const lineY = (row.voltaBandTop ?? row.labelBandTop) + voltaLineOffset(fontSize)
+  const hookBottomY = Math.max(lineY + VOLTA_HOOK_HEIGHT, row.barlineTop - VOLTA_BARLINE_GAP)
+  const showText = isFirstSegment
   const hitValue = voltaHitValue(volta.id)
-  const d = `M ${x1} ${lineY + VOLTA_HOOK_HEIGHT} L ${x1} ${lineY} L ${x2} ${lineY} L ${x2} ${lineY + VOLTA_HOOK_HEIGHT}`
+  const leftEdge = isFirstSegment ? `M ${x1} ${hookBottomY} L ${x1} ${lineY}` : `M ${x1} ${lineY}`
+  const rightEdge = isLastSegment ? ` L ${x2} ${hookBottomY}` : ""
+  const d = `${leftEdge} L ${x2} ${lineY}${rightEdge}`
   const stroke = selected ? VOLTA_SELECTED_COLOR : VOLTA_STROKE_COLOR
 
   const elements: React.ReactElement[] = [
@@ -69,7 +74,7 @@ function renderSegment(
     elements.push(
       <text
         key={`volta-${volta.id}-r${row.rowIndex}-text`}
-        x={x1 + 4} y={lineY - VOLTA_TEXT_GAP}
+        x={x1 + VOLTA_TEXT_X_INSET} y={lineY - VOLTA_TEXT_GAP}
         fontFamily={SCORE_FONT}
         fontSize={fontSize * VOLTA_TEXT_FONT_SCALE}
         fill={stroke}
@@ -97,14 +102,15 @@ export function renderVoltas(
 
   for (const volta of score.voltas) {
     const selected = editorState?.selectedVoltaId === volta.id
-    let firstSegmentDrawn = false
-    for (const row of rows) {
+    const segments = rows.flatMap((row) => {
       const range = rowSegmentXRange(row.measures, volta.startIndex, volta.endIndex)
-      if (!range) continue
-      const showText = !firstSegmentDrawn
-      firstSegmentDrawn = true
-      elements[row.pageIndex].push(...renderSegment(volta, row, range.x1, range.x2, showText, selected, fontSize))
-    }
+      return range ? [{ row, range }] : []
+    })
+    segments.forEach(({ row, range }, index) => {
+      const isFirst = index === 0
+      const isLast = index === segments.length - 1
+      elements[row.pageIndex].push(...renderSegment(volta, row, range.x1, range.x2, isFirst, isLast, selected, fontSize))
+    })
   }
 
   return elements

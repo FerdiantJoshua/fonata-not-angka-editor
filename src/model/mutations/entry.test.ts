@@ -316,3 +316,28 @@ describe("placeSequence — auto-append measureProperties bookkeeping", () => {
     expect(result.score.measureProperties).toBe(score.measureProperties)
   })
 })
+
+describe("barline-crossing rejections explain what to do instead", () => {
+  // 4/4, beat 4.5 = the last eighth of bar 0; bar 1 exists so the overflow lands in it.
+  function lastEighthScore(): Score {
+    const bar0 = [makeNote(1), makeNote(2), makeNote(3), makeNote(4, "eighth"), makeNote(5, "eighth")]
+    const bar1 = [makeRest("quarter"), makeRest("quarter"), makeRest("quarter"), makeRest("quarter")]
+    const part = makePartWithNotes("s", "S", bar0)
+    part.measures.push({ notes: bar1 })
+    return makeScore([part])
+  }
+
+  it("select mode: a quarter at beat 4.5 names the eighth and the tie", () => {
+    const result = replaceDurationAtCursor(lastEighthScore(), { partId: "s", measureIndex: 0, noteIndex: 4 }, "quarter")
+    expect(result.warning?.type).toBe("dot-split")
+    expect(result.warning?.message).toMatch(/barline/)
+    expect(result.warning?.message).toMatch(/an eighth/)
+    expect(result.warning?.message).toMatch(/tie/)
+    expect(result.warning?.message).not.toMatch(/Paste/)
+  })
+
+  it("input mode: the same message for a typed quarter", () => {
+    const result = insertNoteAtCursor(lastEighthScore(), { partId: "s", measureIndex: 0, noteIndex: 4 }, { degree: 6, duration: "quarter", octave: 0 })
+    expect(result.warning?.message).toMatch(/an eighth/)
+  })
+})

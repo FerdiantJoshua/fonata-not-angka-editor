@@ -64,4 +64,39 @@ describe("renderVoltas", () => {
     const texts = elements.filter((el) => el.type === "text").map((el) => (el.props as { children?: unknown }).children)
     expect(texts.sort()).toEqual(["1.", "2."])
   })
+
+  it("a split volta hooks only at its true start and end; the row-break edges stay open", () => {
+    const score = makeScore([makePart("s", "S", 8)], {
+      lineBreaks: [4],
+      voltas: [{ id: "v1", startIndex: 2, endIndex: 5, text: "1." }],
+    })
+    const visible = flatten(score).filter((el) => el.type === "path" && !String(el.key).endsWith("-hit"))
+    const [first, second] = visible.map((el) => (el.props as { d: string }).d)
+    // M = start point, then L segments. First piece: hook down-left, line, no right hook.
+    expect(first.match(/L/g)).toHaveLength(2)
+    expect(second.match(/L/g)).toHaveLength(2)
+    // First piece starts at the hook bottom (below the line); second starts on the line itself.
+    const startY = (d: string) => Number(d.split(" ")[2])
+    const lineY = (d: string) => Number(d.split(" ").slice(-1)[0])
+    expect(startY(first)).toBeGreaterThan(Number(first.split(" ")[5]))
+    expect(startY(second)).toBe(Number(second.split(" ")[5]))
+    expect(lineY(second)).toBeGreaterThan(startY(second))
+  })
+
+  it("hooks stop just above the barline top, and the text sits inside the volta band", () => {
+    const score = makeScore([makePart("s", "S", 4)], {
+      voltas: [{ id: "v1", startIndex: 0, endIndex: 1, text: "1." }],
+    })
+    const plan = computeLayout(score, 794)
+    const row = plan.pages[0].rows[0]
+    const elements = renderVoltas(plan, score).flat()
+    const d = (elements.find((el) => el.type === "path" && !String(el.key).endsWith("-hit"))!.props as { d: string }).d
+    const numbers = d.split(" ").filter((token) => token !== "M" && token !== "L").map(Number)
+    const hookBottom = numbers[1]
+    expect(hookBottom).toBeLessThan(row.barlineTop)
+    expect(row.barlineTop - hookBottom).toBeLessThanOrEqual(6)
+    const text = elements.find((el) => el.type === "text")!.props as { y: number; fontSize: number }
+    expect(text.y - text.fontSize * 0.75).toBeGreaterThanOrEqual(row.voltaBandTop!)
+  })
 })
+

@@ -21,9 +21,10 @@ export interface BoundaryRight {
 
 const DOUBLE_BAR_GAP = 2 // px between the two thin lines of a double barline, or the two thick lines of a double-heavy one
 const FINAL_BAR_THIN_OFFSET = 4 // px left offset of the thin line from the thick line in a final barline
-const REPEAT_DOT_OFFSET_X = 5 // px a solo repeat mark's dots sit from its thick bar
-const COMBINED_BAR_OFFSET = 1 // px each thick bar of a combined back-to-back repeat sits from the boundary center
-const COMBINED_DOT_OFFSET_X = 6 // px a combined back-to-back repeat's dots sit from the boundary center
+// Standard repeat marks (v36): heavy bar outside, thin bar, dots facing the repeated music.
+// Start ‖:  End :‖  Back to back they share one heavy bar: :|‖|:
+const REPEAT_THIN_OFFSET_X = 4 // px from the heavy bar's centre to the thin bar
+const REPEAT_DOT_OFFSET_X = 7.5 // px from the heavy bar's centre to the dots' centre
 
 function resolveBarlineTypeGlyph(barlineEnd: BoundaryLeft["barlineEnd"]): GlyphPart[] {
   switch (barlineEnd) {
@@ -55,10 +56,11 @@ export function resolveBoundaryGlyph(
   const combined = effectiveLeft?.repeatEnd && effectiveRight?.repeatStart
   if (combined) {
     return [
-      { kind: "thick", dx: -COMBINED_BAR_OFFSET },
-      { kind: "thick", dx: COMBINED_BAR_OFFSET },
-      { kind: "dots", dx: -COMBINED_DOT_OFFSET_X },
-      { kind: "dots", dx: COMBINED_DOT_OFFSET_X },
+      { kind: "dots", dx: -REPEAT_DOT_OFFSET_X },
+      { kind: "thin", dx: -REPEAT_THIN_OFFSET_X },
+      { kind: "thick", dx: 0 },
+      { kind: "thin", dx: REPEAT_THIN_OFFSET_X },
+      { kind: "dots", dx: REPEAT_DOT_OFFSET_X },
     ]
   }
 
@@ -66,10 +68,10 @@ export function resolveBoundaryGlyph(
   // measure's barline type without discarding it") — repeatEnd and repeatStart are each a
   // complete barline replacement at the boundary, never combined with an ordinary barlineEnd.
   if (effectiveLeft?.repeatEnd) {
-    return [{ kind: "dots", dx: -REPEAT_DOT_OFFSET_X }, { kind: "thick", dx: 0 }]
+    return [{ kind: "dots", dx: -REPEAT_DOT_OFFSET_X }, { kind: "thin", dx: -REPEAT_THIN_OFFSET_X }, { kind: "thick", dx: 0 }]
   }
   if (effectiveRight?.repeatStart) {
-    return [{ kind: "thick", dx: 0 }, { kind: "dots", dx: REPEAT_DOT_OFFSET_X }]
+    return [{ kind: "thick", dx: 0 }, { kind: "thin", dx: REPEAT_THIN_OFFSET_X }, { kind: "dots", dx: REPEAT_DOT_OFFSET_X }]
   }
 
   if (effectiveLeft === null) {

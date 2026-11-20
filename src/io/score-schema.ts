@@ -163,6 +163,7 @@ const displaySettingsSchema = z.object({
   lyricFontSize: z.number().nullable().default(null),      // added in v3.3
   lyricSyllableMargin: z.number().default(1.5),            // added in v3.5
   showChords: z.boolean().default(true),                   // added in v3.8
+  titleCreditGap: z.number().min(0).default(0),            // added in v3.9
 })
 
 export const scoreSchema = z.object({

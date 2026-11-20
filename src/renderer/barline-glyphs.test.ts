@@ -12,14 +12,15 @@ function expectedGlyph(left: BoundaryLeft | null, right: BoundaryRight | null, p
 
   if (l?.repeatEnd && r?.repeatStart) {
     return [
-      { kind: "thick", dx: -1 },
-      { kind: "thick", dx: 1 },
-      { kind: "dots", dx: -6 },
-      { kind: "dots", dx: 6 },
+      { kind: "dots", dx: -7.5 },
+      { kind: "thin", dx: -4 },
+      { kind: "thick", dx: 0 },
+      { kind: "thin", dx: 4 },
+      { kind: "dots", dx: 7.5 },
     ]
   }
-  if (l?.repeatEnd) return [{ kind: "dots", dx: -5 }, { kind: "thick", dx: 0 }]
-  if (r?.repeatStart) return [{ kind: "thick", dx: 0 }, { kind: "dots", dx: 5 }]
+  if (l?.repeatEnd) return [{ kind: "dots", dx: -7.5 }, { kind: "thin", dx: -4 }, { kind: "thick", dx: 0 }]
+  if (r?.repeatStart) return [{ kind: "thick", dx: 0 }, { kind: "thin", dx: 4 }, { kind: "dots", dx: 7.5 }]
   if (l === null) return [{ kind: "thin", dx: 0 }]
 
   switch (l.barlineEnd) {
@@ -77,29 +78,30 @@ describe("resolveBoundaryGlyph — named scenarios", () => {
   it("repeatEnd + repeatStart at the same boundary merges into one combined form, not two glyphs", () => {
     const glyph = resolveBoundaryGlyph({ barlineEnd: "double", repeatEnd: true }, { repeatStart: true }, "mid")
     expect(glyph).toEqual([
-      { kind: "thick", dx: -1 },
-      { kind: "thick", dx: 1 },
-      { kind: "dots", dx: -6 },
-      { kind: "dots", dx: 6 },
+      { kind: "dots", dx: -7.5 },
+      { kind: "thin", dx: -4 },
+      { kind: "thick", dx: 0 },
+      { kind: "thin", dx: 4 },
+      { kind: "dots", dx: 7.5 },
     ])
   })
 
   it("a combined boundary split by a row break renders a close mark then, on the next row, an open mark", () => {
     const closeAtRowEnd = resolveBoundaryGlyph({ barlineEnd: "normal", repeatEnd: true }, { repeatStart: true }, "rowEnd")
-    expect(closeAtRowEnd).toEqual([{ kind: "dots", dx: -5 }, { kind: "thick", dx: 0 }])
+    expect(closeAtRowEnd).toEqual([{ kind: "dots", dx: -7.5 }, { kind: "thin", dx: -4 }, { kind: "thick", dx: 0 }])
 
     const openAtRowStart = resolveBoundaryGlyph({ barlineEnd: "normal", repeatEnd: true }, { repeatStart: true }, "rowStart")
-    expect(openAtRowStart).toEqual([{ kind: "thick", dx: 0 }, { kind: "dots", dx: 5 }])
+    expect(openAtRowStart).toEqual([{ kind: "thick", dx: 0 }, { kind: "thin", dx: 4 }, { kind: "dots", dx: 7.5 }])
   })
 
   it("repeatEnd supersedes barlineEnd rather than combining with it", () => {
     const glyph = resolveBoundaryGlyph({ barlineEnd: "double", repeatEnd: true }, { repeatStart: false }, "mid")
-    expect(glyph).toEqual([{ kind: "dots", dx: -5 }, { kind: "thick", dx: 0 }])
+    expect(glyph).toEqual([{ kind: "dots", dx: -7.5 }, { kind: "thin", dx: -4 }, { kind: "thick", dx: 0 }])
   })
 
   it("a repeatStart at a row's first boundary replaces the plain opening line", () => {
     const glyph = resolveBoundaryGlyph({ barlineEnd: "final", repeatEnd: false }, { repeatStart: true }, "rowStart")
-    expect(glyph).toEqual([{ kind: "thick", dx: 0 }, { kind: "dots", dx: 5 }])
+    expect(glyph).toEqual([{ kind: "thick", dx: 0 }, { kind: "thin", dx: 4 }, { kind: "dots", dx: 7.5 }])
   })
 
   it("no repeat marks and no left measure renders the plain opening line", () => {

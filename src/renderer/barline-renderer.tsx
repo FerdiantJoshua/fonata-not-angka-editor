@@ -35,6 +35,9 @@ function rowBottom(row: RowLayout): number {
 const THICK_STROKE_WIDTH = 3 // shared by final/heavy/double-heavy barlines and repeat marks (v31)
 const REPETITION_COUNT_FONT_SCALE = 0.7
 const REPETITION_COUNT_GAP = 2 // px above the boundary's y1 (or the volta band top, if present)
+// On a volta row the label shares a line with the volta text, which starts at a barline.
+// So the label sits just left of its barline (right-aligned), not centred on it.
+const REPETITION_COUNT_VOLTA_X_GAP = 3
 
 // Draws the GlyphPart[] a boundary resolves to (barline-glyphs.ts) at absolute x, spanning y1..y2.
 function drawGlyphParts(parts: GlyphPart[], x: number, y1: number, y2: number, key: string): React.ReactElement[] {
@@ -227,11 +230,12 @@ function drawRepetitionCountLabel(
   key: string,
 ): React.ReactElement {
   const y = (row.voltaBandTop ?? row.labelBandTop) + ds.fontSize * REPETITION_COUNT_FONT_SCALE - REPETITION_COUNT_GAP
+  const onVoltaRow = row.voltaBandTop !== null
   return (
     <text
       key={key}
-      x={x} y={y}
-      textAnchor="middle"
+      x={onVoltaRow ? x - REPETITION_COUNT_VOLTA_X_GAP : x} y={y}
+      textAnchor={onVoltaRow ? "end" : "middle"}
       fontFamily={SCORE_FONT}
       fontSize={ds.fontSize * REPETITION_COUNT_FONT_SCALE}
       fill="#1a1a1a"

@@ -2,7 +2,7 @@ import type { Score, Annotation } from "@/src/model"
 import { SCORE_FONT, MEASURE_LEFT_PAD } from "@/src/model"
 import { expectedMeasureLength } from "@/src/model/accessors"
 import type { LayoutPlan, RowLayout, NoteLayout, MeasureLayout, SpanInterval } from "./layout"
-import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA, CUE_LOW_DOT_EXTENT, REHEARSAL_FONT_SCALE, REHEARSAL_BOX_PAD_X, REHEARSAL_BOX_PAD_Y, rehearsalBoxHeight, annotationAlignment, isRightAlignedNavigation, noteOrderKey, packSpanLevels, flattenRows, numeralCapH } from "./layout"
+import { ANNOTATION_FONT_SCALE, ANNOTATION_STACK_STEP_EXTRA, CUE_LOW_DOT_EXTENT, REHEARSAL_FONT_SCALE, REHEARSAL_BOX_PAD_X, REHEARSAL_BOX_PAD_Y, rehearsalBoxHeight, annotationAlignment, isRightAlignedNavigation, noteOrderKey, packAnnotationLanes, pointAnnotationOrder, flattenRows, numeralCapH, type LanePoint } from "./layout"
 import { annotationHitValue } from "./hit-testing"
 import { parseCue, cueHasDotsBelow } from "./cue-syntax"
 import type { CueSegment } from "./cue-syntax"
@@ -21,6 +21,8 @@ const CURSOR_LABEL_SCALE = 0.62                      // cursor label size relati
 // Point types (endNoteId always null): the existing slot-equality-stacked lane. Also filters out
 // a stale legacy "keyChange" annotation if one is somehow still persisted.
 const RENDERABLE_POINT = new Set(["dynamic", "text", "modulationCue", "tempoChange", "navigation"])
+const HAIRPIN_TEXT_GAP = 3   // px between a hairpin end and a mark on the same line ("p < mf")
+const HAIRPIN_MIN_WIDTH = 12 // px — below this after trimming, the hairpin is drawn untrimmed
 
 // Hairpin mouth leans OUTWARD (opposite of slur's inward lean in slur-renderer.tsx). Don't merge
 // the two helpers — would break both.
@@ -244,8 +246,8 @@ export function renderAnnotations(
     return { x, row: mhit.row }
   }
 
-  // TOP of the combined (span-lane + point-lane) band. Points offset down by (totalDepth-1-level)
-  // * STACK_STEP; the span lane sits above the point lane.
+  // TOP of the band. Every mark (point or hairpin) sits on a line; line 0 = bottom, nearest the notes.
+  // baseline = top + (totalDepth - 1 - line) * STACK_STEP.
   function bandBaseline(partId: string | null, row: RowLayout): number | null {
     if (partId === null) return row.systemAnnotationTop
     const top = row.partAnnotationTops[partId]
@@ -294,10 +296,21 @@ export function renderAnnotations(
     rowSysPointDepthMap.set(anchor.row.rowIndex, Math.max(rowSysPointDepthMap.get(anchor.row.rowIndex) ?? 0, localDepth))
   }
 
-  // ── Span lane: interval-overlap packing, one pass per row. Mirrors layout.ts's Phase-1
-  // reservation exactly, so the two passes always agree on overlap/depth.
-  const spanLevelByRowAndId = new Map<string, number>()      // `${rowIndex}:${annotationId}` -> level
-  const spanRowDepthMap = new Map<string, number>()          // `${rowIndex}:${partKey}` -> depth
+  // ── Lines: points stack per slot; hairpins pack into the same lines where they fit.
+  // Same packer as Pass 1 (packAnnotationLanes), so height and placement agree.
+  const pointsByRowGroup = new Map<string, LanePoint[]>()    // `${rowIndex}:${partKey}` -> points
+  for (const a of score.annotations) {
+    if (!RENDERABLE_POINT.has(a.type)) continue
+    const anchor = resolveAnchor(a)
+    if (!anchor) continue
+    const noteHit = a.noteId ? noteMap.get(a.noteId) : undefined
+    const noteOrder = noteHit ? noteOrderKey(noteHit.nl.measureIndex, noteHit.nl.tickOffset) : undefined
+    const key = `${anchor.row.rowIndex}:${a.partId ?? "__sys__"}`
+    if (!pointsByRowGroup.has(key)) pointsByRowGroup.set(key, [])
+    pointsByRowGroup.get(key)!.push({ order: pointAnnotationOrder(a, noteOrder), level: stackIndexMap.get(a.id) ?? 0, isDynamic: a.type === "dynamic" })
+  }
+  const spanLevelByRowAndId = new Map<string, number>()      // `${rowIndex}:${annotationId}` -> line
+  const laneRowDepthMap = new Map<string, number>()          // `${rowIndex}:${partKey}` -> total lines
   for (const row of flattenRows(plan)) {
     const byGroup = new Map<string, SpanInterval[]>()
     for (const a of score.annotations) {
@@ -315,24 +328,32 @@ export function renderAnnotations(
       byGroup.get(key)!.push({ id: a.id, start: localStart, end: localEnd })
     }
     for (const [key, intervals] of byGroup) {
-      const levels = packSpanLevels(intervals)
-      let maxLevel = 0
-      for (const [id, lvl] of levels) {
-        spanLevelByRowAndId.set(`${row.rowIndex}:${id}`, lvl)
-        maxLevel = Math.max(maxLevel, lvl)
-      }
-      spanRowDepthMap.set(key, maxLevel + 1)
+      const { spanLevels, depth } = packAnnotationLanes(intervals, pointsByRowGroup.get(key) ?? [])
+      for (const [id, lvl] of spanLevels) spanLevelByRowAndId.set(`${row.rowIndex}:${id}`, lvl)
+      laneRowDepthMap.set(key, depth)
     }
   }
 
   function totalDepthFor(partId: string | null, rowIndex: number): number {
-    const partKey = partId ?? "__sys__"
     const pointDepth = partId === null ? (rowSysPointDepthMap.get(rowIndex) ?? 0) : (rowPartPointDepthMap.get(`${rowIndex}:${partId}`) ?? 0)
-    const spanDepth = spanRowDepthMap.get(`${rowIndex}:${partKey}`) ?? 0
-    return pointDepth + spanDepth
+    return Math.max(pointDepth, laneRowDepthMap.get(`${rowIndex}:${partId ?? "__sys__"}`) ?? 0)
   }
-  function pointDepthFor(partId: string | null, rowIndex: number): number {
-    return partId === null ? (rowSysPointDepthMap.get(rowIndex) ?? 0) : (rowPartPointDepthMap.get(`${rowIndex}:${partId}`) ?? 0)
+
+  // Drawn point boxes per row group and line, so a hairpin on the same line can stop short of them.
+  const pointBoxesByRowGroup = new Map<string, { level: number; left: number; right: number }[]>()
+  function trimAroundPoints(rowIndex: number, partId: string | null, level: number, startX: number, endX: number): { startX: number; endX: number } {
+    const boxes = (pointBoxesByRowGroup.get(`${rowIndex}:${partId ?? "__sys__"}`) ?? []).filter((box) => box.level === level)
+    let trimmedStart = startX
+    let trimmedEnd = endX
+    const middle = (startX + endX) / 2
+    for (const box of boxes) {
+      if (box.right + HAIRPIN_TEXT_GAP <= startX || box.left - HAIRPIN_TEXT_GAP >= endX) continue
+      if ((box.left + box.right) / 2 <= middle) trimmedStart = Math.max(trimmedStart, box.right + HAIRPIN_TEXT_GAP)
+      else trimmedEnd = Math.min(trimmedEnd, box.left - HAIRPIN_TEXT_GAP)
+    }
+    // Never let the wedge vanish: too short after trimming → draw it untrimmed.
+    if (trimmedEnd - trimmedStart < HAIRPIN_MIN_WIDTH) return { startX, endX }
+    return { startX: trimmedStart, endX: trimmedEnd }
   }
 
   // ── Point annotation glyphs (+ selection highlight) ──
@@ -360,6 +381,9 @@ export function renderAnnotations(
     const drawCueSegments = cueSegments !== null && hasMarkedNumeral(cueSegments)
     const w = drawCueSegments ? cueWidth(cueSegments, annotationFontSize, bold, italic) : measureText(text, annotationFontSize, bold, italic)
     const boxX = isRightAligned ? anchor.x - w : anchor.x
+    const boxKey = `${anchor.row.rowIndex}:${a.partId ?? "__sys__"}`
+    if (!pointBoxesByRowGroup.has(boxKey)) pointBoxesByRowGroup.set(boxKey, [])
+    pointBoxesByRowGroup.get(boxKey)!.push({ level: stackIdx, left: boxX, right: boxX + w })
     const boxHeight = annotationFontSize + SELECTION_PAD + (drawCueSegments && cueHasDotsBelow(cueSegments) ? CUE_LOW_DOT_EXTENT : 0)
 
     if (inAnnotationMode && a.id === editorState.selectedAnnotationId) {
@@ -490,9 +514,12 @@ export function renderAnnotations(
       if (baseline === null) continue
       const level = spanLevelByRowAndId.get(`${row.rowIndex}:${a.id}`) ?? 0
       const totalDepth = totalDepthFor(a.partId, row.rowIndex)
-      const combinedLevel = pointDepthFor(a.partId, row.rowIndex) + level
-      const stackedBaseline = baseline + (totalDepth - 1 - combinedLevel) * STACK_STEP
-      const { startX, endX } = leanOutward(startHit.nl.x, endHit.nl.x, ds.fontSize)
+      const stackedBaseline = baseline + (totalDepth - 1 - level) * STACK_STEP
+      const leaned = leanOutward(startHit.nl.x, endHit.nl.x, ds.fontSize)
+      // A single-note hairpin swells over the whole note, so it runs to its slot's right edge.
+      const isSingleNote = a.noteId === a.endNoteId
+      const rawEndX = isSingleNote ? Math.max(leaned.endX, endHit.nl.slotX + endHit.nl.slotWidth) : leaned.endX
+      const { startX, endX } = trimAroundPoints(row.rowIndex, a.partId, level, leaned.startX, rawEndX)
       renderHairpinSegment(elements[row.pageIndex], a, startX, endX, 0, 1, stackedBaseline, selected)
       continue
     }
@@ -524,8 +551,7 @@ export function renderAnnotations(
       if (baseline === null) continue
       const level = spanLevelByRowAndId.get(`${ri}:${a.id}`) ?? 0
       const totalDepth = totalDepthFor(a.partId, ri)
-      const combinedLevel = pointDepthFor(a.partId, ri) + level
-      const stackedBaseline = baseline + (totalDepth - 1 - combinedLevel) * STACK_STEP
+      const stackedBaseline = baseline + (totalDepth - 1 - level) * STACK_STEP
 
       const isStartRow = ri === startHit.row.rowIndex
       const isEndRow = ri === endHit.row.rowIndex
@@ -534,8 +560,9 @@ export function renderAnnotations(
 
       const pStart = isStartRow ? 0 : fractionAtRowStart(ri)
       const pEnd = isEndRow ? 1 : fractionAtRowStart(ri + 1)
-      const segStartX = isStartRow ? leanOutward(startHit.nl.x, endHit.nl.x, ds.fontSize).startX : row.contentX
-      const segEndX = isEndRow ? leanOutward(startHit.nl.x, endHit.nl.x, ds.fontSize).endX : rowRightEdge
+      const rawStartX = isStartRow ? leanOutward(startHit.nl.x, endHit.nl.x, ds.fontSize).startX : row.contentX
+      const rawEndX = isEndRow ? leanOutward(startHit.nl.x, endHit.nl.x, ds.fontSize).endX : rowRightEdge
+      const { startX: segStartX, endX: segEndX } = trimAroundPoints(ri, a.partId, level, rawStartX, rawEndX)
 
       renderHairpinSegment(elements[row.pageIndex], a, segStartX, segEndX, pStart, pEnd, stackedBaseline, selected)
     }

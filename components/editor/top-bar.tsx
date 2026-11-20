@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { AboutDialog } from "@/components/editor/about-dialog"
+import { shortcutLabel } from "@/src/lib/platform"
 
 interface TopBarProps {
   filename: string
@@ -87,18 +88,18 @@ export function TopBar({
             <DropdownMenuItem onClick={onNewFile}>
               <File className="mr-2 h-4 w-4" />
               New Score
-              <DropdownMenuShortcut>Ctrl+N</DropdownMenuShortcut>
+              <DropdownMenuShortcut>{shortcutLabel("Ctrl+N")}</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onOpenFile}>
               <Upload className="mr-2 h-4 w-4" />
               Open...
-              <DropdownMenuShortcut>Ctrl+O</DropdownMenuShortcut>
+              <DropdownMenuShortcut>{shortcutLabel("Ctrl+O")}</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onSaveFile}>
               <FileText className="mr-2 h-4 w-4" />
               Save
-              <DropdownMenuShortcut>Ctrl+S</DropdownMenuShortcut>
+              <DropdownMenuShortcut>{shortcutLabel("Ctrl+S")}</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onExportPdf}>
@@ -129,12 +130,12 @@ export function TopBar({
             <DropdownMenuItem onClick={onUndo} disabled={!canUndo}>
               <Undo2 className="mr-2 h-4 w-4" />
               Undo
-              <DropdownMenuShortcut>Ctrl+Z</DropdownMenuShortcut>
+              <DropdownMenuShortcut>{shortcutLabel("Ctrl+Z")}</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onRedo} disabled={!canRedo}>
               <Redo2 className="mr-2 h-4 w-4" />
               Redo
-              <DropdownMenuShortcut>Ctrl+Y</DropdownMenuShortcut>
+              <DropdownMenuShortcut>{shortcutLabel("Ctrl+Y")}</DropdownMenuShortcut>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -165,7 +166,7 @@ export function TopBar({
           <DropdownMenuContent align="start" className="w-56">
             <DropdownMenuItem onClick={onShowShortcuts}>
               <HelpCircle className="mr-2 h-4 w-4" />
-              Keyboard Shortcuts
+              Help &amp; Shortcuts
               <DropdownMenuShortcut>?</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -189,8 +190,19 @@ export function TopBar({
         )}
       </div>
 
-      {/* Right section: Export + Settings */}
+      {/* Right section: Help + Export + Settings */}
       <div className="flex shrink-0 items-center gap-2">
+        {/* Visible on purpose: the guide used to live only inside the Help menu, where new users missed it. */}
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 gap-1.5 px-3"
+          onClick={onShowShortcuts}
+          title="Help and shortcuts (?)"
+        >
+          <HelpCircle className="h-3.5 w-3.5" />
+          Help
+        </Button>
         <Button
           variant="default"
           size="sm"

@@ -8,6 +8,7 @@
 //   selection.ts     — range selection + slur toggle
 //   annotations.ts   — annotation CRUD + Measure.keyChange writes (M5)
 //   lyrics.ts        — verse management + syllable commits (M4)
+//   annotation-clipboard.ts — annotation-only copy / paste (Annotation mode, v37)
 //   parts.ts         — addPart / removePart (M6)
 //   clipboard-ops.ts — copy-range normalization, payload build, paste, cut (M7)
 //   measure-ops.ts   — measure insert/delete/duplicate, line breaks,
@@ -24,6 +25,7 @@ export * from "./navigation"
 export * from "./selection"
 export * from "./annotations"
 export * from "./lyrics"
+export * from "./annotation-clipboard"
 export * from "./parts"
 export * from "./clipboard-ops"
 export * from "./measure-ops"

@@ -6,6 +6,55 @@ Organized newest-first by change/milestone.
 
 ---
 
+## Feedback round 3 (2026-11-20)
+
+Spec v37, format 3.8 → 3.9 (additive).
+
+- **Single-note hairpins run to the slot's right edge.** The outward lean alone made a one-note swell barely wider than the numeral.
+- **Annotation mode copies marks only, like lyrics mode.** Reverses v35's "copy notes in annotation mode": the user wants each mode to copy what it edits.
+  - Stored by slot index in the run, so a paste re-anchors by position. System marks are matched to the run by position (measure + tick), since they may anchor to another part's note.
+  - Shares the note/lyric clipboard slot rather than getting its own: one "last copy wins" rule for everything except chords.
+- **`titleCreditGap`.** A new display setting, not a constant change: spacing taste varies per score. Applies only when there are credit lines.
+
+---
+
+## Feedback round 2 (2026-11-20)
+
+Follow-ups to batch 25–35. Spec v36, no format change.
+
+- **Below arcs moved back up to the numeral.** v35 anchored them under a whole descender + clearance; the user preferred the old narrow tie gap. Numerals have no descenders, so 2px under the baseline (or under the octave dots) is enough. Height reserve is now per note (`belowArcH`), not a flat add.
+- **Volta hooks stop 4px above the barline.** Reaching the barline exactly made hook + barline one unbroken line.
+- **Copy toast names the clipboard.** Notes, lyrics and chords live in different clipboard slots; the toast now says which one and what came along.
+- **Hairpins share lines with dynamics.** One packer (`packAnnotationLanes`) replaces "points on the bottom lines, spans above them". Only dynamics may sit on a hairpin's end slot on the same line — a longer text mark there would leave no room for the wedge. Trimming happens in the renderer (it knows text widths); Pass 1 only needs line counts.
+- **Repeat marks: standard heavy + thin + dots.** User supplied the reference shape. Back-to-back shares one heavy bar.
+
+---
+
+## Feedback batch 25–35 (2026-11-19)
+
+User-feedback fixes. Spec v35, no format change.
+
+- **Ties skip the tied note's dots.** `5 . . ‿ 5` is how not angka holds a note then ties it; the old "next note in voice" rule landed the arc on the first dot.
+  - One resolver (`buildTieTargets`) for the renderer and the height budget, so they can't disagree.
+- **Ties moved to the below-slur anchor and arc shape.** User saw ties sitting higher than below slurs. Sharing `noteBelowAnchorY` + `buildArcPath` makes them identical by construction.
+- **Below arcs are now budgeted; above arcs still aren't.** User asked for bottom room (arcs touched lyrics). Reserve is a worst case (`ARC_HEIGHT_MAX / 2` dip), not per-arc: the real dip depends on x-span, which Pass 1's height phase doesn't have yet.
+  - Arc constants moved into `layout.ts`: `slur-renderer` imports `layout`, so the reverse import would be circular.
+- **Volta hooks only at true ends; hook reaches the barline top.** A hook at a row break read as "volta ends here". A fixed 6px hook left a gap once marks pushed the bracket up.
+  - Volta text moved inside its band (it used to sit above the band's top edge, into the row above).
+  - Side effect: the `3x` repeat count used to sit under the old bracket line; on volta rows it is now right-aligned left of its barline.
+- **`x` flips a slur matching the range selection exactly.** Right after `Ctrl+Shift+S` the user still has the range, not a selected arc. Exact match only, so `x` never guesses between overlapping slurs.
+- **Clipboard keys extracted to `handleNoteClipboardKey`, shared with annotation mode.** Copying in annotation mode silently did nothing. Added a short "Copied N notes" toast so a copy is visibly confirmed.
+- **Barline-crossing entry rejection now explains itself.** The rejection reused paste's "sustain dot cannot be split" text even for typed notes, and input mode only logged it. The message is now rewritten per caller (entry: longest fitting duration + tie; paste: paste-specific advice).
+  - Not done: auto-tying across the barline (the `TODO (cross-bar tie improvement)` in `entry.ts`). That would remove the rejection entirely — a spec decision, not a message fix.
+- **Mac: labels say Cmd/Option, and Cmd works as Ctrl.** Labels alone would have lied, since handlers read `ctrlKey` only. A Proxy in the window listener presents Cmd as Ctrl (and upper-cases Shift+letter, which Mac browsers report lower-case with Cmd held). Option+digit tuplets match on `e.code`.
+- **Help is visible.** Users missed the guide inside the Help menu. Added a Help button, a task-first "How do I…?" section, and a one-time first-visit toast.
+- **Cursor auto-scroll is manual math, not `scrollIntoView`.** `scrollIntoView` also scrolls `overflow: hidden` ancestors (the editor body), which can shift the whole layout.
+- **Item 27 (lyrics sometimes don't show, seen in T & B): not reproduced, not fixed.** Leads, for whoever picks it up:
+  - Typing over a note in **input mode** replaces it with a new note id; lyrics are keyed by note id, so that syllable is orphaned (select-mode replace keeps the id).
+  - The lyric renderer walks voice 1 only (`resolveNoteSequence(…, 1)`); a syllable on a voice-2 note is stored but never drawn. No UI creates voice 2 today.
+
+---
+
 ## chords-rehearsal-credits (2026-11-16)
 
 Chord line, rehearsal marks, arranger cleanup. Spec v34, format 3.7 → 3.8 (additive). Full reasoning: `openspec/changes/chords-rehearsal-credits/design.md`.

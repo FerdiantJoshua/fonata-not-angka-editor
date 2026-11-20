@@ -1,6 +1,6 @@
 import type { Duration, PageSize, ScoreDisplaySettings } from "./types"
 
-export const CURRENT_VERSION = "3.8"
+export const CURRENT_VERSION = "3.9"
 
 // Page dimensions at 96dpi.
 export const PAGE_PIXEL_SIZES: Record<PageSize, { width: number; height: number }> = {
@@ -35,10 +35,14 @@ export const DEFAULT_DISPLAY_SETTINGS: ScoreDisplaySettings = {
   lyricFontSize: null,
   lyricSyllableMargin: 1,
   showChords: true,
+  titleCreditGap: 0,
 }
 
 // Upper bound for the Row Spacing slider (px) — keeps rows on a page, not a page apart.
 export const ROW_SPACING_MAX = 80
+
+// Upper bound for the Title–Credits Gap slider (px of extra space above the credit lines).
+export const TITLE_CREDIT_GAP_MAX = 60
 
 // Bounds for the Syllable Gap slider (px per side).
 export const LYRIC_SYLLABLE_MARGIN_MAX = 6

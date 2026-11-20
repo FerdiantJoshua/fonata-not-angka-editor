@@ -38,6 +38,7 @@ src/model/                              data layer
     id.ts        makeId() — the only id generator
     factory.ts   createMeasure(timeSignature) — pre-fills rests per §3.1; createMeasureProperty(barlineEnd) — one Score.measureProperties entry
     note-factory.ts   makeRest, makeDot, remapNoteIds, greedyFill
+    ties.ts      buildTieTargets — tied note → next non-dot note (skips its sustain dots, crosses barlines); used by the tie renderer and the row-height budget
   accessors/chords.ts                   chordSlotTicks (the one slot definition), soundingNoteAt, chord position helpers
   mutations/chords.ts                   setChord, clearChordsInRange, chord shifts for measure edits
   mutations/                            all score mutations — import path @/src/model/mutations
@@ -47,6 +48,7 @@ src/model/                              data layer
     selection.ts     extendSelection, collapseSelection, toggleSlurOnSelection, removeSlurById
     annotations.ts   annotation CRUD, findAnnotationAtSlot, setMeasureKeyChange, setMeasureTimeSignatureChange
     lyrics.ts        ensureFirstVerse, addVerse, removeVerse, setSyllable
+    annotation-clipboard.ts  copyAnnotations / pasteAnnotations / annotationIdsInRun — Annotation mode's marks-only clipboard (slot-indexed, like lyrics)
     parts.ts         addPart, removePart, reorderParts
     divisi.ts        setDivisiPitch, updateDivisiPitch, removeDivisiLine — split pitches (Note.divisi) on voice lines 2–3
     clipboard-ops.ts normalizeSelectionForClipboard, buildClipboardPayload, pasteAtCursor, cutSelection
@@ -86,6 +88,9 @@ src/hooks/useKeyboardHandler.ts         global keydown — module-level per-mode
 src/hooks/useLayoutPlan.ts              runs Pass 1 (computeLayout) + print detection for App; plan/isPrinting go to ScoreCanvas as props, and buildPartShownLookup(plan) feeds navigation (isPartShownAt)
 src/hooks/useUnsavedChangesGuard.ts   beforeunload listener, attached only while uiState.isDirty
 src/hooks/usePrintDocumentTitle.ts     swaps document.title to the score title during print (PDF filename)
+src/hooks/useScrollCursorIntoView.ts   scrolls the canvas the minimum distance to show every [data-scroll-anchor] (note cursor, lyric caret, chord cursor)
+src/hooks/useFirstVisitHelpHint.ts     one-time "press ? / click Help" toast (localStorage flag, try/catch)
+src/lib/platform.ts                    IS_MAC, shortcutLabel/keyTokenLabel — Ctrl/Alt display as Cmd/Option on a Mac. Write labels PC-style and pass them through these
 ```
 
 ### Root-level (old, still active — do NOT move)
@@ -109,7 +114,7 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `fonata-spec-v34.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `fonata-spec-v37.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 
@@ -138,6 +143,7 @@ Other docs: `fonata-spec-v34.md` (source of truth), `decision-history.md` (why),
 - `ScoreDisplaySettings.lyricFontSize: number | null` — `null` = follow `fontSize × LYRIC_FONT_SCALE`. Always read it through `resolveLyricFontSize()` (format v3.3).
 - `ScoreDisplaySettings.lyricSyllableMargin: number` — min clearance in px on each side of a lyric syllable in slot-width layout (default 1.5, Syllable Gap slider in Score settings, format v3.5).
 - `Score.chords: ChordSymbol[]` — one score-wide chord line (`{ id, measureIndex, tickOffset, text }`, format v3.8). Never on a part, measure or note. `tickOffset` is in `CHORD_TICKS_PER_QUARTER` units (27720 today), derived in `accessors/ticks.ts` from `DEFAULT_DIVISION` and the tuplet bounds. Never type 27720 as a constant. One chord per `(measureIndex, tickOffset)`, text non-empty.
+- `ScoreDisplaySettings.titleCreditGap: number` — extra px between title/subtitle and credit lines, default 0 (format v3.9). Read by both `estimateHeaderHeight` and `renderHeader`.
 - `ScoreDisplaySettings.showChords: boolean` — default true. Off = no chord drawn, no chord band reserved, `Score.chords` kept (format v3.8).
 - `Note.tuplet.ratio.actual` is a whole number from `MIN_TUPLET_ACTUAL` (2) to `MAX_TUPLET_ACTUAL` (11), enforced by the file schema. Changing a bound changes the chord tick unit: ship a migration that rescales `Score.chords[].tickOffset`.
 - `AnnotationType` includes `"rehearsal"` (format v3.8): `partId` / `noteId` / `endNoteId` all null, value 1–4 characters, at most one per measure.
@@ -150,15 +156,17 @@ Audio playback, Mode B (2 voices/row), cloud sync, mobile/touch, MIDI import. Se
 
 ## Current Known Limitations
 
-- Slur arcs have no term in the row height budget: they overflow their row band by up to ~28px (~31px including the invisible hit corridor). The three constants that once documented a planned budget for this (`SLUR_BAND_HEIGHT`, `SLUR_CLEARANCE_GAP`, `ARC_STROKE_THICKNESS`) were dead code (declared, never read) and were deleted in `print-pagination`. Safe today only because a page viewport is far larger than 28px — would not be safe under row-level viewports. `direction: "below"` slurs overflow the same way, into the lyric band below. Row-crossing pieces are half domes (`SPLIT_SEGMENT_MIN_WIDTH`), so their overflow is at most the in-row arc's.
+- **Above**-facing slur arcs have no term in the row height budget: they overflow their row band upward by up to ~28px (~31px including the invisible hit corridor). Safe today only because a page viewport is far larger than 28px — would not be safe under row-level viewports. Below-facing arcs (ties and `below` slurs) ARE budgeted since v35: `belowArcH` + `belowArcAnchorOffset` in `layout.ts`, which also owns the shared `ARC_HEIGHT_MAX` / `SLUR_ANCHOR_GAP`.
 - Segno/Coda render as literal Unicode glyphs (`𝄋`/`𝄌`), unverified against the deployed font stack; SVG-path fallback if they don't render.
-- The combined back-to-back repeat glyph (`repeatEnd` + `repeatStart` at a shared boundary) fits `MEASURE_LEFT_PAD`/`MEASURE_RIGHT_PAD`'s existing 18px of slack with only ~3px to spare (measured extent 15px). If that glyph is ever restyled, re-measure before assuming the pads still absorb it — see `openspec/changes/repeat-system/design.md`.
+- The combined back-to-back repeat glyph (`repeatEnd` + `repeatStart` at a shared boundary, `:|‖|:` since v36) spans ±9px (18px) against `MEASURE_LEFT_PAD`/`MEASURE_RIGHT_PAD`'s 18px of slack — no spare pad, it relies on the half-slot space beside each numeral (~4px each side at default size). If that glyph is ever restyled, re-measure before assuming the pads still absorb it — see `openspec/changes/repeat-system/design.md`.
 
 - No coalesce arbitrary-content-to-tuplet outside the `Alt+2`–`Alt+7` selection flow.
 - Septuplet's alternate `normal:6` (3-beat span) ratio not wired in — only `normal:4`.
 - Batch range edits (multi-note select-mode replace) out of scope by design.
 - Voice-panel drag handle is the whole row, not just the grip icon.
 - Context-menu "Collapse to multi-rest" only respects an active range selection if it contains the right-clicked measure.
+- On a Mac, Cmd is treated as Ctrl via `normalizeMacModifiers` (a Proxy over the KeyboardEvent, applied in the window listener only). Browser-reserved combos like `Cmd+Option+I` (DevTools) can't be captured — the Control-key form still works.
+- Item 27 of the 2026-11-19 batch (lyrics sometimes not showing, seen in T & B) is not reproduced or fixed yet — see decision-history.md.
 - Live in-browser QA wasn't possible in every session (no browser tool available) — flagged per-milestone in decision-history.md where it applies.
 
 ## Spec Writing Guidelines

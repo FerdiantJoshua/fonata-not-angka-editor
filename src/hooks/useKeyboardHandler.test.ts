@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from "vitest"
-import { dispatchKeyDown, handleGlobalKey, type KeyContext } from "./useKeyboardHandler"
+import { dispatchKeyDown, handleGlobalKey, normalizeMacModifiers, describeClipboardCopy, type KeyContext } from "./useKeyboardHandler"
 import { makeTestPart as makePart, makeTestScore } from "@/src/model/test-helpers"
 import type { Score, Part } from "@/src/model"
 import type { EditorState } from "@/src/store/useEditorStore"
-import { setClipboard } from "@/src/model/clipboard"
+import { getClipboard, setClipboard } from "@/src/model/clipboard"
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -1096,5 +1096,119 @@ describe("divisi voice-line keys", () => {
     const { note } = press("6", { line: 1 })
     expect(note?.degree).toBe(6)
     expect(note?.divisi).toHaveLength(1)
+  })
+})
+
+// ── Improvements batch 25–35 ─────────────────────────────────────────────────
+
+describe("x flips the slur that exactly spans the range selection", () => {
+  function slurScore(): Score {
+    const score = makeScore([makePart("p1", "S", 1)])
+    const ids = score.parts[0].measures[0].notes.map((n) => n.id)
+    return { ...score, slurs: [{ id: "sl", partId: "p1", startNoteId: ids[0], endNoteId: ids[2], direction: "above" }] }
+  }
+
+  it("flips it with no slur selected", () => {
+    const score = slurScore()
+    const ids = score.parts[0].measures[0].notes.map((n) => n.id)
+    const ctx = makeContext({
+      e: makeKey("x"),
+      score,
+      editorState: makeEditorState({
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 2 },
+        selectionAnchor: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+        selection: ids.slice(0, 3),
+      }),
+    })
+    dispatchKeyDown(ctx)
+    const next = (ctx.setScore as ReturnType<typeof vi.fn>).mock.calls[0][0] as Score
+    expect(next.slurs[0].direction).toBe("below")
+  })
+
+  it("does nothing when the selection only partly matches", () => {
+    const score = slurScore()
+    const ids = score.parts[0].measures[0].notes.map((n) => n.id)
+    const ctx = makeContext({
+      e: makeKey("x"),
+      score,
+      editorState: makeEditorState({
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 1 },
+        selectionAnchor: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+        selection: ids.slice(0, 2),
+      }),
+    })
+    dispatchKeyDown(ctx)
+    expect(ctx.setScore).not.toHaveBeenCalled()
+  })
+})
+
+describe("copy in annotation mode", () => {
+  it("Ctrl+C copies the band's marks only, not the notes", () => {
+    const base = makeScore()
+    const ids = base.parts[0].measures[0].notes.map((n) => n.id)
+    const score: Score = {
+      ...base,
+      annotations: [
+        { id: "dyn", partId: "p1", measureIndex: 0, noteId: ids[0], endNoteId: null, type: "dynamic", value: "p", italic: true },
+        { id: "hp", partId: "p1", measureIndex: 0, noteId: ids[0], endNoteId: ids[1], type: "hairpin", value: "cresc", italic: false },
+        { id: "sys", partId: null, measureIndex: 0, noteId: ids[0], endNoteId: null, type: "text", value: "rit.", italic: true },
+      ],
+    }
+    const ctx = makeContext({
+      e: makeKey("c", { ctrlKey: true }),
+      score,
+      editorState: makeEditorState({
+        mode: "annotation",
+        annotationBand: "part",
+        cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 1 },
+        selectionAnchor: { partId: "p1", measureIndex: 0, noteIndex: 0 },
+        selection: ids.slice(0, 2),
+      }),
+    })
+    dispatchKeyDown(ctx)
+    const clip = getClipboard()
+    expect(clip && "kind" in clip ? clip.kind : null).toBe("annotations")
+    expect(clip && "kind" in clip && clip.kind === "annotations" ? clip.entries.map((e) => e.type).sort() : []).toEqual(["dynamic", "hairpin"])
+    expect(ctx.setUiState).not.toHaveBeenCalled()
+  })
+})
+
+describe("normalizeMacModifiers", () => {
+  it("presents Cmd as Ctrl and upper-cases Shift+letter", () => {
+    const e = normalizeMacModifiers(makeKey("z", { metaKey: true, shiftKey: true }))
+    expect(e.ctrlKey).toBe(true)
+    expect(e.metaKey).toBe(false)
+    expect(e.key).toBe("Z")
+  })
+
+  it("Cmd+Shift+Z redoes", () => {
+    const ctx = makeContext({ e: normalizeMacModifiers(makeKey("z", { metaKey: true, shiftKey: true })) })
+    expect(handleGlobalKey(ctx)).toBe(true)
+    expect(ctx.redo).toHaveBeenCalledOnce()
+  })
+
+  it("leaves events without Cmd untouched", () => {
+    const original = makeKey("a", { ctrlKey: true })
+    expect(normalizeMacModifiers(original)).toBe(original)
+  })
+})
+
+describe("describeClipboardCopy — the toast names the clipboard and its contents", () => {
+  it("notes: counts notes and what rides along", () => {
+    const score = makeScore()
+    const notes = score.parts[0].measures[0].notes.slice(0, 2).map((n) => ({ ...n, type: "note" as const, degree: 1 as const }))
+    const { title, description } = describeClipboardCopy({
+      schemaVersion: 1, sourcePartId: "p1", notes, tickLength: 0,
+      slurs: [{ startNoteId: notes[0].id, endNoteId: notes[1].id, direction: "above" }],
+      annotations: [],
+      lyrics: [{ verseIndex: 0, noteId: notes[0].id, syllable: { text: "la", connector: "none" } }],
+    }, "Copied")
+    expect(title).toBe("Copied notes")
+    expect(description).toMatch(/^2 notes with 1 slur, 1 lyric syllable\./)
+  })
+
+  it("lyrics only and chords only", () => {
+    expect(describeClipboardCopy({ kind: "lyrics", entries: [{ text: "a", connector: "none" }, null] }, "Cut").title).toBe("Cut lyrics only")
+    expect(describeClipboardCopy({ kind: "chords", entries: ["C", null, "G"] }, "Copied").description).toMatch(/^2 chords\./)
   })
 })

@@ -6,10 +6,10 @@
 // but never blocks the internal clipboard from working.
 
 import { toast } from "@/hooks/use-toast"
-import type { ClipboardPayload, ClipboardContent, LyricClipboard, ChordClipboard } from "./types"
+import type { ClipboardPayload, ClipboardContent, LyricClipboard, ChordClipboard, AnnotationClipboard } from "./types"
 
-// Notes and lyrics share this slot. Chords never land here.
-type NoteOrLyricClipboard = ClipboardPayload | LyricClipboard
+// Notes, lyrics and annotation-only runs share this slot. Chords never land here.
+type NoteOrLyricClipboard = ClipboardPayload | LyricClipboard | AnnotationClipboard
 
 let _clipboard: NoteOrLyricClipboard | null = null
 // Chord Mode's own slot: a chord copy leaves the note / lyric slot untouched, and the reverse.
@@ -21,6 +21,10 @@ export function isChordClipboard(content: ClipboardContent | null): content is C
 
 export function getChordClipboard(): ChordClipboard | null {
   return _chordClipboard
+}
+
+export function isAnnotationClipboard(content: ClipboardContent | null): content is AnnotationClipboard {
+  return content !== null && (content as AnnotationClipboard).kind === "annotations"
 }
 
 export function isLyricClipboard(content: ClipboardContent | null): content is LyricClipboard {
@@ -35,7 +39,7 @@ export function setClipboard(payload: ClipboardContent): void {
     return
   }
   _clipboard = payload
-  if (isLyricClipboard(payload)) return
+  if (isLyricClipboard(payload) || isAnnotationClipboard(payload)) return
   void navigator.clipboard?.writeText(JSON.stringify(payload)).catch((err) => {
     console.warn("[clipboard] system clipboard mirror write failed", err)
     toast({

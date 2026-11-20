@@ -170,6 +170,14 @@ export interface PasteResult {
   rejectionMessage?: string
 }
 
+// What to do instead, per rejection reason. Copied notes keep their rhythm, so they only fit
+// where the barlines fall as they did at the source.
+const PASTE_REJECT_ADVICE: Partial<Record<string, string>> = {
+  "dot-split": "A held note (a note and its dots) would be cut by the barline. Paste at the same beat the notes were copied from, or shorten the note that crosses the barline before copying.",
+  "tuplet-split": "A tuplet would be cut by the barline. Move the cursor so the whole tuplet lands inside one bar.",
+  "over-wide": "The copied notes are longer than the room left, even with a new bar.",
+}
+
 // Overwrite-from-cursor paste: writes the payload's notes forward from the cursor using the
 // same greedy tick-consuming rules as note entry (placeSequence), then cleans up target-side
 // attachments before re-attaching the payload's own slurs/annotations/lyrics via the ID map.
@@ -178,7 +186,7 @@ export function pasteAtCursor(score: Score, cursor: CursorPosition, payload: Cli
   const result = placeSequence(score, cursor, notes)
 
   if (result.warning) {
-    return { score, newCursor: cursor, rejected: true, rejectionMessage: result.warning.message }
+    return { score, newCursor: cursor, rejected: true, rejectionMessage: PASTE_REJECT_ADVICE[result.warning.type] ?? result.warning.message }
   }
 
   let nextScore = detachNotes(result.score, result.consumedNoteIds ?? [])

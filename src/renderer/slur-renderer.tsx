@@ -5,11 +5,10 @@ import {
   OVERLINE_BOTTOM_GAP,
   OVERLINE_STROKE_WIDTH,
   OVERLINE_INTER_GAP,
-  NOTE_BOTTOM_CLEARANCE,
-  OCTAVE_DOT_STEP,
-  OCTAVE_BELOW_EXTRA,
-  numeralCapH,
+  belowArcAnchorOffset,
   flattenRows,
+  ARC_HEIGHT_MAX,
+  SLUR_ANCHOR_GAP,
 } from "./layout"
 import { DATA_HIT_ATTR, slurHitValue } from "./hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
@@ -19,9 +18,7 @@ const SLUR_SELECTED_COLOR = "rgba(30, 138, 94, 0.9)"
 const SLUR_STROKE_WIDTH = 0.75
 const SLUR_HIT_CORRIDOR_WIDTH = 6  // px — invisible widened stroke for a forgiving click target
 const ARC_HEIGHT_MIN = 6    // px minimum arc height
-const ARC_HEIGHT_MAX = 20   // px maximum arc height
 const ARC_HEIGHT_SCALE = 0.08  // scales linearly with horizontal span
-const SLUR_ANCHOR_GAP = 2   // px clearance above the topmost overline (or numeral cap if no overlines) — mirrored below for "below" slurs
 const SPLIT_SEGMENT_MIN_WIDTH = 24  // px — min width of a row-crossing piece; the open end moves past the row edge to reach it
 
 // Leans INWARD (opposite of hairpin's outward lean in annotation-renderer.tsx). Don't merge
@@ -42,16 +39,14 @@ function noteAboveAnchorY(noteLayout: NoteLayout): number {
 
 // Just below the note's lowest content, extended for below-octave dots if present.
 // A split note anchors below its bottom voice line, using that line's octave.
-function noteBelowAnchorY(noteLayout: NoteLayout, note: Note | undefined, fontSize: number): number {
+export function noteBelowAnchorY(noteLayout: NoteLayout, note: Note | undefined): number {
   const bottomLine = note ? voiceLineCount(note) : 1
   const octave = (note ? voiceLinePitch(note, bottomLine)?.octave : undefined) ?? note?.octave ?? 0
-  let h = (fontSize - numeralCapH(fontSize)) + NOTE_BOTTOM_CLEARANCE
-  if (octave < 0) h += OCTAVE_BELOW_EXTRA + (-octave - 1) * OCTAVE_DOT_STEP
-  return noteLayout.bottomY + h + SLUR_ANCHOR_GAP
+  return noteLayout.bottomY + belowArcAnchorOffset(octave)
 }
 
 // Symmetric dome arc: both endpoints share baselineY. `direction` bulges the dome up or down.
-function buildArcPath(x1: number, x2: number, baselineY: number, spanWidth: number, direction: "above" | "below"): string {
+export function buildArcPath(x1: number, x2: number, baselineY: number, spanWidth: number, direction: "above" | "below"): string {
   const apex = arcHeight(spanWidth)
   const midX = (x1 + x2) / 2
   const apexY = direction === "above" ? baselineY - apex : baselineY + apex
@@ -60,7 +55,7 @@ function buildArcPath(x1: number, x2: number, baselineY: number, spanWidth: numb
 
 // Half a dome: de Casteljau at t = 0.5 of an in-row arc twice this wide.
 // Note end: same start tangent as in-row. Open end: flat, at the apex. No hook.
-function buildHalfDomePath(noteX: number, openX: number, baselineY: number, direction: "above" | "below", openEndIsRight: boolean): string {
+export function buildHalfDomePath(noteX: number, openX: number, baselineY: number, direction: "above" | "below", openEndIsRight: boolean): string {
   const apex = arcHeight(2 * Math.abs(openX - noteX))
   const controlY = direction === "above" ? baselineY - apex : baselineY + apex
   const openY = (baselineY + controlY) / 2
@@ -103,7 +98,7 @@ function notesInRowSpan(row: RowLayout, partId: string, loX: number, hiX: number
 
 // Leans start toward its right edge, end toward its left edge (half a numeral's width), so the
 // arc looks attached beside the notehead. Falls back to raw centres if that would invert the span.
-function leanEndpoints(startX: number, endX: number, fontSize: number): { startX: number; endX: number } {
+export function leanEndpoints(startX: number, endX: number, fontSize: number): { startX: number; endX: number } {
   const lean = fontSize * SLUR_LEAN_RATIO
   const leanedStart = startX + lean
   const leanedEnd = endX - lean
@@ -168,7 +163,7 @@ export function renderSlurs(
         ? Math.min(...sampled.map((nl) => noteAboveAnchorY(nl)))
         : Math.max(...sampled.map((nl) => {
             const note = findNote(score, slur.partId, nl.measureIndex, nl.noteId)
-            return noteBelowAnchorY(nl, note, fontSize)
+            return noteBelowAnchorY(nl, note)
           }))
 
       const { startX, endX } = leanEndpoints(startNl.x, endNl.x, fontSize)
@@ -187,7 +182,7 @@ function sampledBaselineY(notes: NoteLayout[], score: Score, partId: string, dir
   if (notes.length === 0) return null
   return direction === "above"
     ? Math.min(...notes.map((nl) => noteAboveAnchorY(nl)))
-    : Math.max(...notes.map((nl) => noteBelowAnchorY(nl, findNote(score, partId, nl.measureIndex, nl.noteId), fontSize)))
+    : Math.max(...notes.map((nl) => noteBelowAnchorY(nl, findNote(score, partId, nl.measureIndex, nl.noteId))))
 }
 
 function rowRightEdgeOf(row: RowLayout): number {

@@ -204,6 +204,7 @@ export function renderLyrics(
           elements[entry.row.pageIndex].push(
             <rect
               key={`lyrcaret-${part.id}-${v}-${entry.id}`}
+              data-scroll-anchor=""
               x={caretX}
               y={baseline - fontSize * 0.8}
               width={CARET_WIDTH}

@@ -58,8 +58,9 @@ import {
 import { keySignatureToName, nameToKeySignature } from "@/src/model/key-mapping"
 import { REHEARSAL_TEXT_MAX_LENGTH } from "@/src/model/mutations"
 import type { Score, ScoreDisplaySettings, PageSize, Duration, Accidental, ArticulationMark, Annotation, Slur, MeasureProperty, BarlineType, Volta } from "@/src/model"
-import { NAVIGATION_TEMPLATES, resolveLyricFontSize, ROW_SPACING_MAX, LYRIC_SYLLABLE_MARGIN_MAX } from "@/src/model"
+import { NAVIGATION_TEMPLATES, resolveLyricFontSize, ROW_SPACING_MAX, LYRIC_SYLLABLE_MARGIN_MAX, TITLE_CREDIT_GAP_MAX } from "@/src/model"
 import { displayBarNumber, effectiveTimeSignatures, lengthToPickupBeats, pickupBeatsToLength } from "@/src/model/accessors"
+import { shortcutLabel } from "@/src/lib/platform"
 import { PickupControl } from "./pickup-control"
 
 type PanelMode = "none" | "score" | "note" | "slur" | "annotation" | "measure" | "volta"
@@ -410,6 +411,14 @@ function ScoreSettingsForm({
                 className={CREDIT_TEXTAREA_CLASS}
               />
             </div>
+            {/* Title–Credits Gap — extra space between title/subtitle and the credit lines */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs text-muted-foreground">Title–Credits Gap</Label>
+                <span className="text-xs text-muted-foreground">{displaySettings.titleCreditGap}px</span>
+              </div>
+              <DebouncedSlider value={displaySettings.titleCreditGap} onCommit={(v) => onDisplayChange({ titleCreditGap: v })} min={0} max={TITLE_CREDIT_GAP_MAX} step={2} className="w-full" />
+            </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="footer" className="text-xs text-muted-foreground">Footer Text</Label>
               <Input
@@ -758,7 +767,7 @@ function AnnotationForm({
       <div className="flex flex-col gap-2 p-3 text-xs text-muted-foreground">
         <p>No annotation selected.</p>
         <p>
-          In annotation mode (<kbd className="kbd">Ctrl+Alt+K</kbd>), navigate with the arrow keys to
+          In annotation mode (<kbd className="kbd">{shortcutLabel("Ctrl+Alt+K")}</kbd>), navigate with the arrow keys to
           a slot, then place a dynamic from the toolbar palette or add a text annotation. Navigate
           onto an existing annotation to edit it here.
         </p>

@@ -43,6 +43,8 @@ import type { HitRegion } from "@/src/renderer/hit-testing"
 import { Button } from "@/components/ui/button"
 import { useUnsavedChangesGuard } from "@/src/hooks/useUnsavedChangesGuard"
 import { usePrintDocumentTitle } from "@/src/hooks/usePrintDocumentTitle"
+import { useScrollCursorIntoView } from "@/src/hooks/useScrollCursorIntoView"
+import { useFirstVisitHelpHint } from "@/src/hooks/useFirstVisitHelpHint"
 import { Toaster } from "@/components/ui/toaster"
 import { toast } from "@/hooks/use-toast"
 import { collapseRejectMessage } from "@/src/model"
@@ -54,6 +56,12 @@ export default function NotAngkaEditor() {
   const { undo, redo, canUndo, canRedo } = useTemporalStore()
   useUnsavedChangesGuard(uiState.isDirty)
   usePrintDocumentTitle(score.title)
+  useFirstVisitHelpHint()
+  // Re-check after anything that moves a cursor mark (the lyric draft widens the caret's slot).
+  useScrollCursorIntoView([
+    editorState.cursorPosition, editorState.mode, editorState.cursorVoiceLine, editorState.activeLyricLine,
+    editorState.chordTickOffset, editorState.lyricDraft, editorState.chordDraft,
+  ])
 
   // Pass 1 runs here (not in ScoreCanvas) so the canvas and keyboard navigation read the
   // same plan — row membership for Part.hideWhenEmpty only exists after row packing.

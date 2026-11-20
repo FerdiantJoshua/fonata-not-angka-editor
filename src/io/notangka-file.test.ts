@@ -283,7 +283,7 @@ describe("parseNotangka — chords, rehearsal marks, tuplet sizes (v3.8)", () =>
     expect(result.score.chords).toEqual(score.chords)
     expect(result.score.annotations).toEqual(score.annotations)
     expect(result.score.displaySettings.showChords).toBe(false)
-    expect(result.score.version).toBe("3.8")
+    expect(result.score.version).toBe("3.9")
   })
 
   it.each([

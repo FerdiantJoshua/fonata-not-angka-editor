@@ -201,6 +201,7 @@ export interface ScoreDisplaySettings {
   rowSpacing: number        // extra gap between system rows in px, default 0 — unlike lineSpacing (between parts) — introduced in format v3.3
   lyricFontSize: number | null         // lyric text size in px; null = follow fontSize × LYRIC_FONT_SCALE — introduced in format v3.3
   lyricSyllableMargin: number          // min clearance in px on each side of a lyric syllable, so neighbours never read as one word, default 1.5 — introduced in format v3.5
+  titleCreditGap: number               // extra px between title/subtitle and credit lines, default 0 — format v3.9
   showChords: boolean                  // default true; false = chords not drawn, no chord band reserved, Score.chords kept — introduced in format v3.8
 }
 
@@ -244,6 +245,26 @@ export interface ClipboardPayload {
   tickLength: number
 }
 
+// Annotation-only clipboard (v37): marks without their notes. One entry per mark.
+// `slot` / `endSlot` index into the copied run. Null slot = measure-anchored (placed by
+// `measureOffset` from the run's first measure). Shares the note/lyric clipboard slot.
+export interface AnnotationClipEntry {
+  system: boolean          // true = system band (partId null); false = the pasting part's band
+  slot: number | null
+  endSlot: number | null
+  measureOffset: number
+  type: AnnotationType
+  value: string
+  italic: boolean
+  bold?: boolean
+}
+
+export interface AnnotationClipboard {
+  kind: "annotations"
+  slotCount: number
+  entries: AnnotationClipEntry[]
+}
+
 // Chord clipboard (v3.8). One entry per chord slot copied, in slot order; null = the slot had no
 // chord (paste clears its target). Kept in its own slot, so copying chords never replaces a
 // copied note or lyric run.
@@ -254,4 +275,4 @@ export interface ChordClipboard {
 
 // Every kind the internal clipboard can hold; paste dispatches on the kind.
 // Notes and lyrics share one slot. Chords have their own (see clipboard.ts).
-export type ClipboardContent = ClipboardPayload | LyricClipboard | ChordClipboard
+export type ClipboardContent = ClipboardPayload | LyricClipboard | ChordClipboard | AnnotationClipboard

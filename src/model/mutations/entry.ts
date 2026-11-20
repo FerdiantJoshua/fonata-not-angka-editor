@@ -70,6 +70,39 @@ function handleBeatCrossing(score: Score, cursor: CursorPosition, insertSeq: Not
   ]
 }
 
+// ── Instructive rejection messages ───────────────────────────────────────────
+
+const DURATION_NAME: Record<Duration, string> = {
+  whole: "whole note", half: "half note", quarter: "quarter", eighth: "eighth", sixteenth: "16th", thirtysecond: "32nd",
+}
+const LONGEST_FIRST: Duration[] = ["whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond"]
+
+function withArticle(name: string): string {
+  return /^[aeiou8]/.test(name) ? `an ${name}` : `a ${name}`
+}
+
+// Message for an entry that would run past the barline: the longest duration that still fits,
+// and how to hold longer (tie into the next bar).
+function barlineOverflowMessage(score: Score, cursor: CursorPosition, duration: Duration, kind: "note" | "rest"): string {
+  const measure = score.parts.find((p) => p.id === cursor.partId)?.measures[cursor.measureIndex]
+  const cursorOffset = measure ? measure.notes.slice(0, cursor.noteIndex).reduce((sum, n) => sum + noteTicks(n), 0) : 0
+  const expected = expectedMeasureLength(score, cursor.measureIndex)
+  const remainingInBar = (4 * DEFAULT_DIVISION * expected.numerator) / expected.denominator - cursorOffset
+  const fits = LONGEST_FIRST.find((d) => durationTicks(d) <= remainingInBar)
+  const tooLong = `${withArticle(DURATION_NAME[duration])} here runs past the barline, and a note can't spill into the next bar.`
+  if (!fits) return `${tooLong[0].toUpperCase()}${tooLong.slice(1)}`
+  const advice = kind === "note"
+    ? `Enter ${withArticle(DURATION_NAME[fits])} (the longest that fits), then press - to tie it to the first note of the next bar.`
+    : `Enter ${withArticle(DURATION_NAME[fits])} rest (the longest that fits), then continue in the next bar.`
+  return `${tooLong[0].toUpperCase()}${tooLong.slice(1)} ${advice}`
+}
+
+// Swaps a dot-split rejection's message for barlineOverflowMessage.
+function explainBarlineOverflow(result: InsertResult, score: Score, cursor: CursorPosition, duration: Duration, kind: "note" | "rest"): InsertResult {
+  if (result.warning?.type !== "dot-split") return result
+  return { ...result, warning: { ...result.warning, message: barlineOverflowMessage(score, cursor, duration, kind) } }
+}
+
 // ── insertNoteAtCursor ───────────────────────────────────────────────────────
 // §3.4.1 Cases 1, 2, 3 + cross-measure (task 2.2, 2.3)
 
@@ -199,7 +232,7 @@ function insertIntoTupletGroup(
     return {
       score,
       newCursor: cursor,
-      warning: { type: "tuplet-overflow", message: "Not enough room left in this tuplet for this entry." },
+      warning: { type: "tuplet-overflow", message: "Not enough room left in this tuplet. Use a shorter duration, or remove the tuplet first (select it and press its Alt+number again)." },
     }
   }
 
@@ -273,7 +306,7 @@ export function insertNoteAtCursor(
     }]
   }
 
-  return placeSequence(score, cursor, handleBeatCrossing(score, cursor, insertSeq))
+  return explainBarlineOverflow(placeSequence(score, cursor, handleBeatCrossing(score, cursor, insertSeq)), score, cursor, duration, "note")
 }
 
 export function insertRestAtCursor(
@@ -357,7 +390,8 @@ export function replaceDurationAtCursor(
     return { ...result, newCursor: cursor }
   }
 
-  const result = placeSequence(score, cursor, handleBeatCrossing(score, cursor, replaceSeq))
+  const kind = existing.type === "rest" ? "rest" : "note"
+  const result = explainBarlineOverflow(placeSequence(score, cursor, handleBeatCrossing(score, cursor, replaceSeq)), score, cursor, duration, kind)
   if (result.warning) return { ...result, newCursor: cursor }
 
   // Clamp — the measure's note count may have shrunk (lengthening consumed neighbors).
@@ -516,7 +550,10 @@ function distributeSequence(
 }
 
 // Phase 4: rejects (caller returns the original score) a dot split from its head note, or a tuplet
-// group split across measures — only reachable via multi-measure paste, never regular entry.
+// group split across measures.
+// - Paste can hit both.
+// - Note entry can hit dot-split: a note past the barline puts its overflow dots in the next bar.
+// Callers swap in a how-to-fix message (barlineOverflowMessage, pasteAtCursor).
 function validateDotAndTupletPlacement(
   insertSeq: Note[],
   seqNoteMeasureIdx: Map<string, number>,
@@ -526,7 +563,7 @@ function validateDotAndTupletPlacement(
     const mi = seqNoteMeasureIdx.get(n.id)
     if (n.type === "dot") {
       if (headMi !== undefined && mi !== headMi) {
-        return { type: "dot-split", message: "Paste rejected: a note's sustain dot cannot be split across a measure boundary here." }
+        return { type: "dot-split", message: "A held note (a note and its dots) would be cut by the barline." }
       }
     } else {
       headMi = mi
@@ -541,7 +578,7 @@ function validateDotAndTupletPlacement(
       while (j < insertSeq.length - 1 && insertSeq[j].tuplet && insertSeq[j].tuplet!.position !== "end") j++
       for (let k = i; k <= j; k++) {
         if (seqNoteMeasureIdx.get(insertSeq[k].id) !== groupMi) {
-          return { type: "tuplet-split", message: "Paste rejected: a tuplet group cannot be split across a measure boundary here." }
+          return { type: "tuplet-split", message: "A tuplet would be cut by the barline." }
         }
       }
     }
@@ -594,7 +631,7 @@ export function placeSequence(
     return {
       score,
       newCursor: cursor,
-      warning: { type: "over-wide", message: "Not enough space to place entry." },
+      warning: { type: "over-wide", message: "This is longer than the room left, even with a new bar. Use a shorter duration." },
     }
   }
 

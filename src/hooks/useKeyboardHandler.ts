@@ -42,6 +42,9 @@ import {
   escapeStep,
   copySyllables,
   pasteSyllables,
+  copyAnnotations,
+  pasteAnnotations,
+  annotationIdsInRun,
   duplicateMeasure,
   forceDeleteNoteAtCursor,
   forceInsertRestAtCursor,
@@ -66,11 +69,12 @@ import {
   pasteChords,
   MODE_REJECT_MESSAGE,
 } from "@/src/model/mutations"
-import { setClipboard, getClipboard, getChordClipboard, readClipboardForPaste, isLyricClipboard } from "@/src/model/clipboard"
+import { setClipboard, getClipboard, getChordClipboard, readClipboardForPaste, isLyricClipboard, isChordClipboard, isAnnotationClipboard } from "@/src/model/clipboard"
 import { partById, noteAtCursor, annotationsAtSlot, chordAt, compareChordPositions, type ChordPosition } from "@/src/model/accessors"
 import { toast } from "@/hooks/use-toast"
+import { IS_MAC, shortcutLabel } from "@/src/lib/platform"
 import type { EditorStore, EditorState, CursorPosition } from "@/src/store/useEditorStore"
-import type { Score } from "@/src/model"
+import type { Score, ClipboardContent, AnnotationClipboard } from "@/src/model"
 import { collapseRejectMessage, TUPLET_REJECT_MESSAGE } from "@/src/model"
 
 type StoreSlice = Pick<EditorStore, "score" | "editorState" | "setScore" | "setEditorState" | "setUiState"> & {
@@ -145,6 +149,200 @@ function deselectEverything(ctx: KeyContext): void {
   if (result.score !== ctx.score) ctx.setScore(result.score)
   if (Object.keys(result.editorStatePatch).length > 0) ctx.setEditorState(result.editorStatePatch)
   if (Object.keys(result.uiStatePatch).length > 0) ctx.setUiState(result.uiStatePatch)
+}
+
+// ── Clipboard toast ──────────────────────────────────────────────────────────
+// Names the clipboard a copy went to and what it holds. Exported for tests.
+// - notes: with their slurs, marks, lyrics
+// - lyrics / marks / chords: that one thing only
+
+function plural(count: number, one: string, many: string = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`
+}
+
+export function describeClipboardCopy(content: ClipboardContent, verb: "Copied" | "Cut"): { title: string; description: string } {
+  const pasteHint = (target: string) => `${shortcutLabel("Ctrl+V")} pastes ${target}.`
+  if (isChordClipboard(content)) {
+    const chordCount = content.entries.filter((entry) => entry !== null).length
+    return { title: `${verb} chords only`, description: `${plural(chordCount, "chord")}. ${pasteHint("them at the chord cursor")}` }
+  }
+  if (isLyricClipboard(content)) {
+    const syllableCount = content.entries.filter((entry) => entry !== null && entry.text !== "").length
+    return { title: `${verb} lyrics only`, description: `${plural(syllableCount, "syllable")} (notes not included). ${pasteHint("them onto the active verse")}` }
+  }
+  if (isAnnotationClipboard(content)) {
+    const count = (type: string) => content.entries.filter((entry) => entry.type === type).length
+    const otherCount = content.entries.length - count("dynamic") - count("hairpin")
+    const parts = [
+      count("dynamic") > 0 ? plural(count("dynamic"), "dynamic") : null,
+      count("hairpin") > 0 ? plural(count("hairpin"), "hairpin") : null,
+      otherCount > 0 ? plural(otherCount, "other mark") : null,
+    ].filter(Boolean)
+    return {
+      title: `${verb} marks only`,
+      description: `${parts.join(", ") || "No marks here"} (notes not included). ${pasteHint("them from the cursor, slot by slot")}`,
+    }
+  }
+  const noteCount = content.notes.filter((note) => note.type === "note").length
+  const restCount = content.notes.filter((note) => note.type === "rest").length
+  const rhythm = [noteCount > 0 ? plural(noteCount, "note") : null, restCount > 0 ? plural(restCount, "rest") : null].filter(Boolean).join(", ")
+  const attached = [
+    content.slurs.length > 0 ? plural(content.slurs.length, "slur") : null,
+    content.annotations.length > 0 ? plural(content.annotations.length, "mark") : null,
+    content.lyrics.length > 0 ? plural(content.lyrics.length, "lyric syllable") : null,
+  ].filter(Boolean)
+  const withWhat = attached.length > 0 ? ` with ${attached.join(", ")}` : " (no slurs, marks or lyrics on them)"
+  return { title: `${verb} notes`, description: `${rhythm || "Nothing"}${withWhat}. ${pasteHint("at the cursor")}` }
+}
+
+function toastClipboardCopy(content: ClipboardContent, verb: "Copied" | "Cut"): void {
+  toast({ ...describeClipboardCopy(content, verb), duration: COPY_TOAST_DURATION_MS })
+}
+
+// Pastes an annotation-only clipboard from the cursor (any mode that pastes). Notes untouched.
+function applyAnnotationPaste(ctx: KeyContext, clip: AnnotationClipboard): void {
+  const { score, editorState, setScore, setEditorState } = ctx
+  if (!editorState.cursorPosition) return
+  const { score: pasted, pastedIds } = pasteAnnotations(score, editorState.cursorPosition, clip, ctx.isPartShownAt)
+  if (pastedIds.length === 0) {
+    toast({ title: "Nothing pasted", description: "The copied marks don't fit from here — there aren't enough notes after the cursor.", variant: "destructive" })
+    return
+  }
+  setScore(pasted)
+  if (editorState.mode === "annotation") setEditorState({ selectedAnnotationId: pastedIds[0] })
+}
+
+// Annotation mode's Ctrl+C / X / V: marks only, never notes (like lyrics mode).
+// Copies the current band's marks over the selection, or the cursor's slot. Returns true when consumed.
+function handleAnnotationClipboardKey(ctx: KeyContext): boolean {
+  const { e, score, editorState, setScore, setEditorState } = ctx
+  const { cursorPosition } = editorState
+  if (!e.ctrlKey || e.shiftKey || e.altKey || !["c", "x", "v"].includes(e.key)) return false
+  e.preventDefault()
+  if (!cursorPosition) return true
+  const band = editorState.annotationBand === "system" ? "system" : "part"
+  const partId = editorState.selectionAnchor?.partId ?? cursorPosition.partId
+
+  if (e.key === "c" || e.key === "x") {
+    const curNote = noteAtCursor(score, cursorPosition)
+    const ids = editorState.selection && editorState.selection.length > 0 ? editorState.selection : curNote ? [curNote.id] : []
+    if (ids.length === 0) return true
+    const clip = copyAnnotations(score, partId, ids, band)
+    setClipboard(clip)
+    toastClipboardCopy(clip, e.key === "x" ? "Cut" : "Copied")
+    if (e.key === "x") {
+      const removeIds = new Set(annotationIdsInRun(score, partId, ids, band))
+      if (removeIds.size > 0) {
+        setScore({ ...score, annotations: score.annotations.filter((a) => !removeIds.has(a.id)) })
+        setEditorState({ selectedAnnotationId: null })
+      }
+    }
+    return true
+  }
+
+  const clip = getClipboard()
+  if (isAnnotationClipboard(clip)) {
+    applyAnnotationPaste(ctx, clip)
+  } else if (clip) {
+    toast({
+      title: "Nothing pasted",
+      description: `The clipboard holds ${isLyricClipboard(clip) ? "lyrics" : "notes"}, not marks. Paste ${isLyricClipboard(clip) ? "them in Lyrics, Select or Input mode" : "them in Select or Input mode"}.`,
+    })
+  }
+  return true
+}
+
+const COPY_TOAST_DURATION_MS = 3000
+
+// Ctrl+C / X / V on notes, shared by select and input mode. Returns true when consumed.
+// (Annotation mode: handleAnnotationClipboardKey.)
+function handleNoteClipboardKey(ctx: KeyContext): boolean {
+  const { e, score, editorState, setScore, setEditorState } = ctx
+  const { cursorPosition } = editorState
+  if (!e.ctrlKey || e.shiftKey || e.altKey) return false
+  function selectionOrCursorIds(): string[] | null {
+    if (editorState.selection && editorState.selection.length > 0) return editorState.selection
+    if (!cursorPosition) return null
+    const note = noteAtCursor(score, cursorPosition)
+    return note ? [note.id] : null
+  }
+
+  if (e.ctrlKey && !e.shiftKey && e.key === "c") {
+    e.preventDefault()
+    const partId = editorState.selectionAnchor?.partId ?? cursorPosition?.partId
+    const ids = selectionOrCursorIds()
+    if (partId && ids) {
+      const expanded = normalizeSelectionForClipboard(score, partId, ids)
+      const payload = buildClipboardPayload(score, partId, expanded)
+      setClipboard(payload)
+      setEditorState({ selection: expanded.length > 1 ? expanded : null })
+      toastClipboardCopy(payload, "Copied")
+    }
+    return true
+  }
+  if (e.ctrlKey && !e.shiftKey && e.key === "x") {
+    e.preventDefault()
+    const partId = editorState.selectionAnchor?.partId ?? cursorPosition?.partId
+    const ids = selectionOrCursorIds()
+    if (partId && ids) {
+      const expanded = normalizeSelectionForClipboard(score, partId, ids)
+      const payload = buildClipboardPayload(score, partId, expanded)
+      setClipboard(payload)
+      toastClipboardCopy(payload, "Cut")
+      const result = cutSelection(score, partId, expanded)
+      setScore(result.score)
+      setEditorState({ cursorPosition: result.newCursor, activePart: partId, selection: null, selectionAnchor: null })
+    }
+    return true
+  }
+  if (e.ctrlKey && !e.shiftKey && e.key === "v") {
+    e.preventDefault()
+    if (!cursorPosition) return true
+    const applyPaste = (content: ReturnType<typeof getClipboard>) => {
+      if (!content) return
+      if (isAnnotationClipboard(content)) {
+        applyAnnotationPaste(ctx, content)
+        return
+      }
+      if (isLyricClipboard(content)) {
+        // Lyric run: write syllables onto the active verse; notes are untouched.
+        const ensured = ensureFirstVerse(score, cursorPosition!.partId)
+        const verseCount = partById(ensured.score, cursorPosition!.partId)?.lyricLines.length ?? 1
+        const verse = Math.min(editorState.activeLyricLine, verseCount - 1)
+        const pasted = pasteSyllables(ensured.score, cursorPosition!, verse, content, ctx.isPartShownAt)
+        if (pasted.score !== score) setScore(pasted.score)
+        setEditorState({ cursorPosition: pasted.newCursor })
+        return
+      }
+      const payload = content
+      const result = pasteAtCursor(score, cursorPosition!, payload)
+      if (result.rejected) {
+        console.warn("[paste]", result.rejectionMessage)
+        toast({ title: "Paste rejected", description: result.rejectionMessage ?? "Could not paste here.", variant: "destructive" })
+        return
+      }
+      setScore(result.score)
+      setEditorState({ cursorPosition: advancePastHiddenRows(ctx, result.score, cursorPosition!, result.newCursor) })
+    }
+    const cached = getClipboard()
+    if (cached) {
+      applyPaste(cached)
+    } else {
+      readClipboardForPaste().then(applyPaste)
+    }
+    return true
+  }
+  return false
+}
+
+// The slur whose start and end notes are exactly the ends of the current range selection.
+function slurMatchingSelection(score: Score, editorState: EditorState) {
+  const { selection, selectionAnchor, cursorPosition } = editorState
+  if (!selection || selection.length < 2) return undefined
+  const partId = selectionAnchor?.partId ?? cursorPosition?.partId
+  const first = selection[0]
+  const last = selection[selection.length - 1]
+  return score.slurs.find((s) => s.partId === partId && s.startNoteId === first && s.endNoteId === last)
 }
 
 // ── Global keys (active in every mode) ────────────────────────────────────────
@@ -238,6 +436,8 @@ export function handleAnnotationModeKey(ctx: KeyContext): void {
     switchMode(ctx, "select")
     return
   }
+  // Copy / cut / paste act on marks only here, never notes (like lyrics mode with syllables).
+  if (handleAnnotationClipboardKey(ctx)) return
   if (!cursorPosition) return
 
   const band = editorState.annotationBand
@@ -397,7 +597,9 @@ export function handleLyricsModeKey(ctx: KeyContext): void {
     if (e.key === "c" || e.key === "x") {
       const ids = rangeIds ?? (curNoteId ? [curNoteId] : [])
       if (ids.length === 0) return
-      setClipboard(copySyllables(committed, cursorPosition.partId, activeLyricLine, ids))
+      const lyricClip = copySyllables(committed, cursorPosition.partId, activeLyricLine, ids)
+      setClipboard(lyricClip)
+      toastClipboardCopy(lyricClip, e.key === "x" ? "Cut" : "Copied")
       if (e.key === "x") {
         const cleared = clearSyllables(committed, cursorPosition.partId, activeLyricLine, ids).score
         if (cleared !== score) setScore(cleared)
@@ -563,12 +765,16 @@ export function handleChordModeKey(ctx: KeyContext): void {
     // Built on the saved draft, but written with ONE setScore, so cut and paste are one undo step.
     const saved = commitChordDraft(score, editorState)
     if (e.key === "c") {
-      setClipboard(copyChords(saved, rangeFrom, position))
+      const chordClip = copyChords(saved, rangeFrom, position)
+      setClipboard(chordClip)
+      toastClipboardCopy(chordClip, "Copied")
       if (saved !== score) setScore(saved)
       return
     }
     if (e.key === "x") {
-      setClipboard(copyChords(saved, rangeFrom, position))
+      const chordClip = copyChords(saved, rangeFrom, position)
+      setClipboard(chordClip)
+      toastClipboardCopy(chordClip, "Cut")
       const cleared = clearChordsInRange(saved, rangeFrom, position).score
       if (cleared !== score) setScore(cleared)
       setEditorState({ chordDraft: "", chordSelectionAnchor: null })
@@ -713,14 +919,18 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     return
   }
 
-  // ── Selected slur: x flips direction, Delete/Backspace removes it
-  if (editorState.selectedSlurId && (e.key === "x" || e.key === "X") && !e.ctrlKey && !e.altKey && !e.metaKey) {
-    e.preventDefault()
-    const slur = score.slurs.find((s) => s.id === editorState.selectedSlurId)
+  // ── x flips a slur's direction: the selected slur, else the slur matching the range selection
+  // exactly (so a slur just made with Ctrl+Shift+S flips without clicking its arc).
+  if ((e.key === "x" || e.key === "X") && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    const slur = editorState.selectedSlurId
+      ? score.slurs.find((s) => s.id === editorState.selectedSlurId)
+      : slurMatchingSelection(score, editorState)
     if (slur) {
+      e.preventDefault()
       setScore(setSlurDirection(score, slur.id, slur.direction === "above" ? "below" : "above").score)
+      return
     }
-    return
+    if (editorState.selectedSlurId) { e.preventDefault(); return }
   }
 
   // A selected slur takes priority over delete-to-rest below.
@@ -732,72 +942,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
   }
 
   // ── Clipboard: Ctrl+C / Ctrl+X / Ctrl+V (M7) ─────────────────────────────
-  function selectionOrCursorIds(): string[] | null {
-    if (editorState.selection && editorState.selection.length > 0) return editorState.selection
-    if (!cursorPosition) return null
-    const note = noteAtCursor(score, cursorPosition)
-    return note ? [note.id] : null
-  }
-
-  if (e.ctrlKey && !e.shiftKey && e.key === "c") {
-    e.preventDefault()
-    const partId = editorState.selectionAnchor?.partId ?? cursorPosition?.partId
-    const ids = selectionOrCursorIds()
-    if (partId && ids) {
-      const expanded = normalizeSelectionForClipboard(score, partId, ids)
-      const payload = buildClipboardPayload(score, partId, expanded)
-      setClipboard(payload)
-      setEditorState({ selection: expanded.length > 1 ? expanded : null })
-    }
-    return
-  }
-  if (e.ctrlKey && !e.shiftKey && e.key === "x") {
-    e.preventDefault()
-    const partId = editorState.selectionAnchor?.partId ?? cursorPosition?.partId
-    const ids = selectionOrCursorIds()
-    if (partId && ids) {
-      const expanded = normalizeSelectionForClipboard(score, partId, ids)
-      const payload = buildClipboardPayload(score, partId, expanded)
-      setClipboard(payload)
-      const result = cutSelection(score, partId, expanded)
-      setScore(result.score)
-      setEditorState({ cursorPosition: result.newCursor, activePart: partId, selection: null, selectionAnchor: null })
-    }
-    return
-  }
-  if (e.ctrlKey && !e.shiftKey && e.key === "v") {
-    e.preventDefault()
-    if (!cursorPosition) return
-    const applyPaste = (content: ReturnType<typeof getClipboard>) => {
-      if (!content) return
-      if (isLyricClipboard(content)) {
-        // Lyric run: write syllables onto the active verse; notes are untouched.
-        const ensured = ensureFirstVerse(score, cursorPosition!.partId)
-        const verseCount = partById(ensured.score, cursorPosition!.partId)?.lyricLines.length ?? 1
-        const verse = Math.min(editorState.activeLyricLine, verseCount - 1)
-        const pasted = pasteSyllables(ensured.score, cursorPosition!, verse, content, ctx.isPartShownAt)
-        if (pasted.score !== score) setScore(pasted.score)
-        setEditorState({ cursorPosition: pasted.newCursor })
-        return
-      }
-      const payload = content
-      const result = pasteAtCursor(score, cursorPosition!, payload)
-      if (result.rejected) {
-        console.warn("[paste]", result.rejectionMessage)
-        toast({ title: "Paste rejected", description: result.rejectionMessage ?? "Could not paste here.", variant: "destructive" })
-        return
-      }
-      setScore(result.score)
-      setEditorState({ cursorPosition: advancePastHiddenRows(ctx, result.score, cursorPosition!, result.newCursor) })
-    }
-    const cached = getClipboard()
-    if (cached) {
-      applyPaste(cached)
-    } else {
-      readClipboardForPaste().then(applyPaste)
-    }
-    return
-  }
+  if (handleNoteClipboardKey(ctx)) return
 
   // ── Select-all: Ctrl+A (M7) ──────────────────────────────────────────────
   if (e.ctrlKey && !e.shiftKey && e.key === "a") {
@@ -1059,7 +1204,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
       const result = insertDotAtCursor(scoreForEdit(), cursorPosition, activeDuration)
       setScore(result.score)
       setEditorState({ cursorPosition: advancePastHiddenRows(ctx, result.score, cursorPosition, result.newCursor) })
-      if (result.warning) console.warn("[keyboard]", result.warning.message)
+      if (result.warning) toast({ title: "Can't enter that here", description: result.warning.message, variant: "destructive" })
       return
     }
 
@@ -1086,7 +1231,8 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
   // Alt+digit, not Ctrl+digit — Chrome/Edge treat Ctrl+2-7 as tab-switching accelerators
   // that page JS can't intercept. Falls back to the cursor's own note when nothing is selected.
   if (e.altKey && !e.ctrlKey && !e.shiftKey && cursorPosition) {
-    const digit = Number(e.key)
+    // e.code, not e.key: Option+digit on a Mac types a symbol (Option+3 → "£").
+    const digit = /^Digit[0-9]$/.test(e.code) ? Number(e.code.slice(5)) : Number(e.key)
     if (digit >= 2 && digit <= 7) {
       e.preventDefault()
       const selection =
@@ -1156,7 +1302,7 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     })
     setScore(result.score)
     setEditorState({ ...collapsed, cursorPosition: advancePastHiddenRows(ctx, result.score, cursorPosition, result.newCursor) })
-    if (result.warning) console.warn("[keyboard]", result.warning.message)
+    if (result.warning) toast({ title: "Can't enter that here", description: result.warning.message, variant: "destructive" })
     return
   }
 
@@ -1166,9 +1312,26 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
     const result = insertRestAtCursor(scoreForEdit(), cursorPosition, activeDuration)
     setScore(result.score)
     setEditorState({ ...collapsed, cursorPosition: advancePastHiddenRows(ctx, result.score, cursorPosition, result.newCursor) })
-    if (result.warning) console.warn("[keyboard]", result.warning.message)
+    if (result.warning) toast({ title: "Can't enter that here", description: result.warning.message, variant: "destructive" })
     return
   }
+}
+
+// Mac: Cmd acts as Ctrl. Handlers only read ctrlKey, so a Cmd press is presented as Ctrl
+// (metaKey cleared). Control still works. Methods stay bound to the real event.
+// Quirk: with Cmd held, Mac browsers report Shift+letter lower-case ("z"). Upper-cased here
+// to match Ctrl+Shift+letter elsewhere.
+export function normalizeMacModifiers(e: KeyboardEvent): KeyboardEvent {
+  if (!e.metaKey) return e
+  return new Proxy(e, {
+    get(target, property) {
+      if (property === "ctrlKey") return true
+      if (property === "metaKey") return false
+      if (property === "key" && target.shiftKey && /^[a-z]$/.test(target.key)) return target.key.toUpperCase()
+      const value = Reflect.get(target, property, target)
+      return typeof value === "function" ? value.bind(target) : value
+    },
+  })
 }
 
 // ── Dispatch ─────────────────────────────────────────────────────────────────
@@ -1190,7 +1353,7 @@ export function useKeyboardHandler(store: StoreSlice) {
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (isEditableTarget(e.target)) return
-      dispatchKeyDown({ e, ...storeRef.current })
+      dispatchKeyDown({ e: IS_MAC ? normalizeMacModifiers(e) : e, ...storeRef.current })
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)

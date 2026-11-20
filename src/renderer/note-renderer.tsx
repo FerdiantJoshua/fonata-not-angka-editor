@@ -1,8 +1,9 @@
 import type { Score, Note, ScoreDisplaySettings } from "@/src/model"
 import { OVERLINE_COUNT, SCORE_FONT } from "@/src/model"
-import { effectiveTimeSignatures, pickupBeatOffsetTicks, voiceLinePitch } from "@/src/model/accessors"
+import { buildTieTargets, effectiveTimeSignatures, pickupBeatOffsetTicks, voiceLinePitch } from "@/src/model/accessors"
 import type { LayoutPlan, NoteLayout } from "./layout"
 import { numeralCapH, flattenRows } from "./layout"
+import { buildArcPath, buildHalfDomePath, leanEndpoints, noteBelowAnchorY } from "./slur-renderer"
 
 // ── Types exported for overline renderer ───────────────────────────────────
 
@@ -46,18 +47,11 @@ const DURATION_DOT_Y_OFFSET = 2    // px above baseline for augmentation dot cen
 export const ACCIDENTAL_STROKE_WIDTH = 1
 const NATURAL_FONT_SCALE = 0.65    // font size fraction for natural accidental glyph
 const NATURAL_X_GAP = 2            // px between numeral right edge and natural glyph
-const TIE_ARC_BULGE = 6            // px the tie arc dips below the note baseline
+const TIE_STROKE_COLOR = "#1a1a1a"
+const TIE_STROKE_WIDTH = 1
+const TIE_SPLIT_MIN_WIDTH = 24     // px — min width of a row-crossing tie piece (matches the slur's)
 
 // ── Internal helpers ────────────────────────────────────────────────────────
-
-function groupByVoice(notes: Note[]): Map<number, Note[]> {
-  const map = new Map<number, Note[]>()
-  for (const note of notes) {
-    if (!map.has(note.voice)) map.set(note.voice, [])
-    map.get(note.voice)!.push(note)
-  }
-  return map
-}
 
 // Approximate half-width of a numeral glyph
 export function numeralHalfW(fontSize: number): number { return fontSize * 0.35 }
@@ -182,12 +176,15 @@ function noteRowIndex(plan: LayoutPlan, measureIndex: number): number {
   return -1
 }
 
-// Pushes into the page bucket(s) it belongs to — a split tie's two segments can land on
-// different pages.
+// Pushes into the page bucket(s) it belongs to (a split tie's two pieces can land on different pages).
+// A tie uses a "below" slur's anchor and arc shape, so the two line up and the row height budget
+// (belowArcH in layout) covers both. A tie crossing a row break draws two half domes.
 function renderTieArc(
   plan: LayoutPlan,
   fromNoteLayout: NoteLayout,
+  fromNote: Note,
   toNoteLayout: NoteLayout,
+  toNote: Note | undefined,
   fontSize: number,
   key: string,
   rowPageMap: Map<number, number>,
@@ -197,42 +194,35 @@ function renderTieArc(
   const toRowIdx   = noteRowIndex(plan, toNoteLayout.measureIndex)
   const fromPage = rowPageMap.get(fromRowIdx) ?? 0
   const toPage = rowPageMap.get(toRowIdx) ?? 0
-
-  const x1 = fromNoteLayout.x + numeralHalfW(fontSize)
-  const x2 = toNoteLayout.x - numeralHalfW(fontSize)
-  const y1 = fromNoteLayout.y
-  const y2 = toNoteLayout.y
+  const fromAnchorY = noteBelowAnchorY(fromNoteLayout, fromNote)
+  const toAnchorY = noteBelowAnchorY(toNoteLayout, toNote)
 
   const rows = flattenRows(plan)
   const startRow = fromRowIdx >= 0 ? rows.find((r) => r.rowIndex === fromRowIdx) : undefined
   const endRow = toRowIdx >= 0 ? rows.find((r) => r.rowIndex === toRowIdx) : undefined
+  const tiePath = (d: string, pathKey: string) => (
+    <path key={pathKey} d={d} fill="none" stroke={TIE_STROKE_COLOR} strokeWidth={TIE_STROKE_WIDTH} />
+  )
 
   if (fromRowIdx === toRowIdx || !startRow || !endRow) {
-    // Same row (or layout not found): single-arc path (original behaviour)
-    const cy = y1 + TIE_ARC_BULGE
-    const midX = (x1 + x2) / 2
-    const d = `M ${x1} ${y1} C ${midX} ${cy}, ${midX} ${cy}, ${x2} ${y2}`
-    elementsByPage[fromPage]?.push(<path key={key} d={d} fill="none" stroke="#1a1a1a" strokeWidth={1} />)
+    const { startX, endX } = leanEndpoints(fromNoteLayout.x, toNoteLayout.x, fontSize)
+    const baselineY = Math.max(fromAnchorY, toAnchorY)
+    elementsByPage[fromPage]?.push(tiePath(buildArcPath(startX, endX, baselineY, Math.abs(endX - startX), "below"), key))
     return
   }
 
-  // Right edge of start row (last measure's x + width)
+  // Start piece: from the tied note, open at the start row's right edge.
   const lastStartMeasure = startRow.measures[startRow.measures.length - 1]
-  const rowRightEdge = lastStartMeasure ? lastStartMeasure.x + lastStartMeasure.width : x1
+  const rowRightEdge = lastStartMeasure ? lastStartMeasure.x + lastStartMeasure.width : fromNoteLayout.x
+  const { startX } = leanEndpoints(fromNoteLayout.x, rowRightEdge, fontSize)
+  const startOpenX = Math.max(rowRightEdge, startX + TIE_SPLIT_MIN_WIDTH)
+  elementsByPage[fromPage]?.push(tiePath(buildHalfDomePath(startX, startOpenX, fromAnchorY, "below", true), `${key}-start`))
 
-  // Left edge of end row (contentX)
+  // End piece: open at the end row's left edge, landing on the target note.
   const rowLeftEdge = endRow.contentX
-
-  // Start-row segment: x1 → rowRightEdge (both at y1 baseline, bulge downward)
-  const startMidX = (x1 + rowRightEdge) / 2
-  const dStart = `M ${x1} ${y1} C ${startMidX} ${y1 + TIE_ARC_BULGE}, ${startMidX} ${y1 + TIE_ARC_BULGE}, ${rowRightEdge} ${y1}`
-
-  // End-row segment: rowLeftEdge → x2 (both at y2 baseline, bulge downward)
-  const endMidX = (rowLeftEdge + x2) / 2
-  const dEnd = `M ${rowLeftEdge} ${y2} C ${endMidX} ${y2 + TIE_ARC_BULGE}, ${endMidX} ${y2 + TIE_ARC_BULGE}, ${x2} ${y2}`
-
-  elementsByPage[fromPage]?.push(<path key={`${key}-start`} d={dStart} fill="none" stroke="#1a1a1a" strokeWidth={1} />)
-  elementsByPage[toPage]?.push(<path key={`${key}-end`} d={dEnd} fill="none" stroke="#1a1a1a" strokeWidth={1} />)
+  const { endX } = leanEndpoints(rowLeftEdge, toNoteLayout.x, fontSize)
+  const endOpenX = Math.min(rowLeftEdge, endX - TIE_SPLIT_MIN_WIDTH)
+  elementsByPage[toPage]?.push(tiePath(buildHalfDomePath(endX, endOpenX, toAnchorY, "below", false), `${key}-end`))
 }
 
 // ── renderNotes ─────────────────────────────────────────────────────────────
@@ -262,29 +252,11 @@ export function renderNotes(
     }
   }
 
-  // Build "next note in voice" map for ties (including cross-barline)
-  const nextNoteId = new Map<string, string>()
+  // Tie targets skip the tied note's own sustain dots, across barlines if needed.
+  const nextNoteId = buildTieTargets(score)
+  const noteById = new Map<string, Note>()
   for (const part of score.parts) {
-    for (let mi = 0; mi < part.measures.length; mi++) {
-      const m = part.measures[mi]
-      const byVoice = groupByVoice(m.notes)
-      for (const [voice, voiceNotes] of byVoice) {
-        for (let ni = 0; ni < voiceNotes.length; ni++) {
-          if (!voiceNotes[ni].tied) continue
-          const tiedId = voiceNotes[ni].id
-          if (ni + 1 < voiceNotes.length) {
-            nextNoteId.set(tiedId, voiceNotes[ni + 1].id)
-          } else {
-            const nextM = part.measures[mi + 1]
-            if (nextM) {
-              const nextByVoice = groupByVoice(nextM.notes)
-              const nextVoiceNotes = nextByVoice.get(voice)
-              if (nextVoiceNotes?.[0]) nextNoteId.set(tiedId, nextVoiceNotes[0].id)
-            }
-          }
-        }
-      }
-    }
+    for (const measure of part.measures) for (const note of measure.notes) noteById.set(note.id, note)
   }
 
   // Render each row
@@ -331,7 +303,7 @@ export function renderNotes(
             if (nxtId) {
               const nxtNl = allNoteLayouts.get(nxtId)
               if (nxtNl) {
-                renderTieArc(plan, noteLayout, nxtNl, fontSize, `${note.id}-tie`, rowPageMap, elements)
+                renderTieArc(plan, noteLayout, note, nxtNl, noteById.get(nxtId), fontSize, `${note.id}-tie`, rowPageMap, elements)
               }
             }
           }

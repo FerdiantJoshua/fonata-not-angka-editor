@@ -12,6 +12,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { ChevronRight } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { EditorState } from "@/src/store/useEditorStore"
+import { keyTokenLabel, shortcutLabel } from "@/src/lib/platform"
 
 interface KeyboardShortcutsModalProps {
   open: boolean
@@ -233,11 +234,11 @@ const essentialsGroup: ShortcutGroup = {
     { keys: ["0"], description: "Enter rest" },
     { keys: ["Shift", "1–6"], description: "Set duration (whole … 32nd)" },
     { keys: ["."], description: "Insert a dot (sustain) note" },
+    { keys: ["Ctrl + Enter"], description: "Insert measure" },
     { keys: ["←", "→"], description: "Move cursor left/right" },
-    { keys: ["Tab"], description: "Next measure" },
-    { keys: ["Enter"], description: "Enter input mode at the cursor" },
     { keys: ["Escape"], description: "Step back: range → single → no cursor → select mode" },
     { keys: ["Ctrl", "Z"], description: "Undo" },
+    { keys: ["Ctrl","Shift", "Z"], description: "Redo" },
     { keys: ["Ctrl", "S"], description: "Save file" },
   ],
 }
@@ -271,6 +272,47 @@ const sections: ShortcutSection[] = [
 
 // Sections that start collapsed. Every other collapsible section starts open.
 const COLLAPSED_BY_DEFAULT = new Set([emergencyGroup.title])
+
+// Task-first answers for new users ("how do I insert a bar?"): the keys, plus the mouse route
+// where one exists. Ctrl/Alt show as Cmd/Option on a Mac (shortcutLabel).
+interface HowToEntry { question: string; answer: string; keys: string[][] }
+
+const HOW_TO_TITLE = "How do I.. ?"
+
+const howToEntries: HowToEntry[] = [
+  { question: "Type notes", answer: "Click a note, press Enter for Input mode, then type 1–7 (0 for a rest). Pick the length first with Shift+1–6.", keys: [["Enter"], ["1 – 7"]] },
+  { question: "Insert a bar", answer: "Put the cursor in a bar and press Ctrl+Enter — a new empty bar goes after it. Or right-click a bar → Insert measure after.", keys: [["Ctrl", "Enter"]] },
+  { question: "Delete a bar", answer: "Put the cursor in the bar and press Ctrl+Backspace. Or right-click it → Delete measure.", keys: [["Ctrl", "Backspace"]] },
+  { question: "Change a note's length", answer: "In Select mode, put the cursor on the note and press Shift+1–6 (whole … 32nd).", keys: [["Shift", "1–6"]] },
+  { question: "Hold a note longer", answer: "In Input mode, press . after it — each dot holds the note one more step of the current duration. To hold it into the next bar, press - on the last note of the bar to tie it to the next bar's first note.", keys: [["."], ["-"]] },
+  { question: "Add a slur", answer: "Select the notes with Shift+→, then press Ctrl+Shift+S. Press x to flip it above/below.", keys: [["Shift", "→"], ["Ctrl", "Shift", "S"]] },
+  { question: "Copy and paste", answer: "Select notes with Shift+← / Shift+→, press Ctrl+C, move the cursor, press Ctrl+V. In Annotation mode the same keys copy just the marks; in Lyrics mode, just the lyrics.", keys: [["Ctrl", "C"], ["Ctrl", "V"]] },
+  { question: "Add lyrics", answer: "Press Ctrl+Alt+L (or click an existing lyric) and type. Space moves to the next note, - adds a hyphen, _ holds the syllable.", keys: [["Ctrl", "Alt", "L"]] },
+  { question: "Make a triplet", answer: "Put the cursor on the note (or select the notes) and press Alt+3. Alt+2–7 make other tuplets; press it again to undo.", keys: [["Alt", "3"]] },
+  { question: "Change key or time signature", answer: "Put the cursor in the bar where it changes, then press Ctrl+K (key) or Ctrl+Shift+K (time signature).", keys: [["Ctrl", "K"], ["Ctrl", "Shift", "K"]] },
+  { question: "Add repeats or 1st/2nd endings", answer: "Press B (or click a barline) to open that bar's properties: repeat start/end are there. Select bars and press Ctrl+Shift+B for a volta.", keys: [["B"], ["Ctrl", "Shift", "B"]] },
+  { question: "Add dynamics or text", answer: "Press Ctrl+Alt+K for Annotation mode, then use the properties panel on the right.", keys: [["Ctrl", "Alt", "K"]] },
+  { question: "Start a new line", answer: "Put the cursor in the last bar of the line and press Ctrl+Shift+Enter.", keys: [["Ctrl", "Shift", "Enter"]] },
+  { question: "Print or save a PDF", answer: "Click Export PDF at the top right. Save the score itself with Ctrl+S.", keys: [["Ctrl", "S"]] },
+]
+
+function HowToSection({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <Section title={HOW_TO_TITLE} tone="neutral" open={open} onOpenChange={onOpenChange}>
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+        {howToEntries.map((entry) => (
+          <div key={entry.question} className="flex flex-col gap-1 rounded-md border border-border/60 px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-foreground">{entry.question}</span>
+              <KeyCombos combos={entry.keys} />
+            </div>
+            <p className="text-sm text-muted-foreground">{shortcutLabel(entry.answer)}</p>
+          </div>
+        ))}
+      </div>
+    </Section>
+  )
+}
 
 // Stable DOM id for a section, so a Modes row can scroll to it.
 function sectionDomId(title: string): string {
@@ -314,7 +356,7 @@ function ShortcutRows({ shortcuts, typed = false }: { shortcuts: ShortcutGroup["
           className="flex items-center justify-between gap-4 rounded-md px-2 py-1.5 hover:bg-muted/50"
         >
           <span className="text-sm text-foreground">
-            {shortcut.description}
+            {shortcutLabel(shortcut.description)}
           </span>
           <div className="flex items-center gap-0.5">
             {shortcut.keys.map((key, j) => (
@@ -324,7 +366,7 @@ function ShortcutRows({ shortcuts, typed = false }: { shortcuts: ShortcutGroup["
                     +
                   </span>
                 )}
-                <Kbd typed={typed}>{key}</Kbd>
+                <Kbd typed={typed}>{keyTokenLabel(key)}</Kbd>
               </span>
             ))}
           </div>
@@ -395,7 +437,7 @@ function KeyCombos({ combos }: { combos: string[][] }) {
           {combo.map((key, keyIndex) => (
             <span key={keyIndex} className="flex items-center">
               {keyIndex > 0 && <span className="mx-0.5 text-xs text-muted-foreground">+</span>}
-              <Kbd>{key}</Kbd>
+              <Kbd>{keyTokenLabel(key)}</Kbd>
             </span>
           ))}
         </span>
@@ -453,7 +495,7 @@ export function KeyboardShortcutsModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-5xl" onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
-          <DialogTitle className="text-lg">Keyboard Shortcuts</DialogTitle>
+          <DialogTitle className="text-lg">Help &amp; Shortcuts</DialogTitle>
         </DialogHeader>
         <ScrollArea className="max-h-[70vh]">
           <div className="flex flex-col gap-5 p-1">
@@ -465,6 +507,8 @@ export function KeyboardShortcutsModal({
             </Section>
 
             <ModesSection onGoToSection={goToSection} />
+
+            <HowToSection open={isSectionOpen(HOW_TO_TITLE)} onOpenChange={(value) => setSectionOpen(HOW_TO_TITLE, value)} />
 
             {sections.map((section) => {
               const groups = section.groupTitles.map((title) => shortcutGroups.find((group) => group.title === title)!)

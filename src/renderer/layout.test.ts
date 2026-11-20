@@ -4,7 +4,7 @@ import { DEMO_SCORE } from "@/src/model/demo-score"
 import { makeTestPart as makePart, makeTestScore as makeScore } from "@/src/model/test-helpers"
 import { collapseMeasures } from "@/src/model/mutations"
 import type { Score, LyricLine, Note } from "@/src/model/types"
-import { computeLayout, DIVISI_LINE_PITCH_SCALE, flattenRows, packSpanLevels, ANNOTATION_BAND_BOTTOM_GAP, CUE_LOW_DOT_EXTENT, VOLTA_BAND_HEIGHT, creditColumns, creditLineStep, barNumberBoxHeight } from "./layout"
+import { computeLayout, DIVISI_LINE_PITCH_SCALE, flattenRows, packSpanLevels, ANNOTATION_BAND_BOTTOM_GAP, CUE_LOW_DOT_EXTENT, voltaBandHeight, packAnnotationLanes, BELOW_ARC_DIP_H, belowArcAnchorOffset, creditColumns, creditLineStep, barNumberBoxHeight } from "./layout"
 import type { Annotation } from "@/src/model/types"
 
 describe("packSpanLevels — interval-overlap packing", () => {
@@ -408,14 +408,16 @@ describe("computeLayout — bar-number box shares height with the top bands (Pas
     expect(row.barNumberBoxTop + boxH).toBeLessThanOrEqual(row.bandStackTop)
   })
 
-  it("a band shorter than the box is absorbed: the row is no taller than the bare row", () => {
+  it("a volta band hugs the notes and holds its text: the row grows only by what the box can't absorb", () => {
     const part = makePart("s", "S", 1)
     const bare = rowOf(makeScore([part]))
     const withVolta = rowOf(makeScore([part], { voltas: [{ id: "v1", startIndex: 0, endIndex: 0, text: "1." }] }))
-    expect(VOLTA_BAND_HEIGHT).toBeLessThan(boxH + 1)
-    expect(aboveBaseline(withVolta)).toBe(aboveBaseline(bare))
-    // the band hugs the notes: its top sits one band-height above the notes' reserved top
-    expect(withVolta.voltaBandTop).toBe(withVolta.partTops["s"] + boxH - VOLTA_BAND_HEIGHT)
+    const bandH = voltaBandHeight(DEFAULT_DISPLAY_SETTINGS.fontSize)
+    const reserveH = Math.max(boxH, bandH)
+    expect(aboveBaseline(withVolta)).toBe(aboveBaseline(bare) + reserveH - boxH)
+    // the band sits at the bottom of the reserved region, its top never above the row top
+    expect(withVolta.voltaBandTop).toBe(withVolta.partTops["s"] + reserveH - bandH)
+    expect(withVolta.voltaBandTop!).toBeGreaterThanOrEqual(withVolta.partTops["s"])
   })
 
   it("a stack taller than the box reserves the stack alone, with the box level with its top", () => {
@@ -649,5 +651,77 @@ describe("computeLayout — divisi stacks (Pass 1)", () => {
     const row = rowOf(score)
     const layout = layoutOf(score, 2)
     expect(row.partLyricTops["s"][0]).toBeGreaterThan(layout.bottomY)
+  })
+})
+
+describe("computeLayout — below-note arcs reserve room under the notes", () => {
+  function contentBottomGap(score: Score) {
+    const row = computeLayout(score, 794).pages[0].rows[0]
+    return row.rowContentBottom - row.partBaselines["s"]
+  }
+  function tiedScore(tieAt: number | null, slurBelow = false) {
+    const part = makePart("s", "S", 1)
+    part.measures[0].notes = part.measures[0].notes.map((note, index) => ({
+      ...note, type: "note" as const, degree: 5 as const, tied: index === tieAt,
+    }))
+    const ids = part.measures[0].notes.map((note) => note.id)
+    return makeScore([part], slurBelow
+      ? { slurs: [{ id: "sl", partId: "s", startNoteId: ids[0], endNoteId: ids[2], direction: "below" as const }] }
+      : {})
+  }
+
+  it("a tie makes the part deep enough for the deepest arc under its notes", () => {
+    expect(contentBottomGap(tiedScore(0))).toBeGreaterThan(contentBottomGap(tiedScore(null)))
+    expect(contentBottomGap(tiedScore(0))).toBeGreaterThanOrEqual(belowArcAnchorOffset(0) + BELOW_ARC_DIP_H)
+  })
+
+  it("a below slur reserves the same room as a tie", () => {
+    expect(contentBottomGap(tiedScore(null, true))).toBe(contentBottomGap(tiedScore(0)))
+  })
+})
+
+describe("packAnnotationLanes — hairpins share lines with dynamics", () => {
+  const span = (id: string, start: number, end: number) => ({ id, start, end })
+
+  it("p < mf: a hairpin between two dynamics on its end slots stays on line 0", () => {
+    const { spanLevels, depth } = packAnnotationLanes([span("h", 10, 20)], [
+      { order: 10, level: 0, isDynamic: true },
+      { order: 20, level: 0, isDynamic: true },
+    ])
+    expect(spanLevels.get("h")).toBe(0)
+    expect(depth).toBe(1)
+  })
+
+  it("a mark strictly inside the hairpin pushes it up a line", () => {
+    const { spanLevels, depth } = packAnnotationLanes([span("h", 10, 20)], [{ order: 15, level: 0, isDynamic: true }])
+    expect(spanLevels.get("h")).toBe(1)
+    expect(depth).toBe(2)
+  })
+
+  it("a text mark on the hairpin's first slot pushes it up; a dynamic doesn't", () => {
+    expect(packAnnotationLanes([span("h", 10, 20)], [{ order: 10, level: 0, isDynamic: false }]).spanLevels.get("h")).toBe(1)
+    expect(packAnnotationLanes([span("h", 10, 20)], [{ order: 10, level: 0, isDynamic: true }]).spanLevels.get("h")).toBe(0)
+  })
+
+  it("overlapping hairpins still take separate lines", () => {
+    const { spanLevels } = packAnnotationLanes([span("a", 0, 10), span("b", 5, 15)], [])
+    expect(spanLevels.get("a")).toBe(0)
+    expect(spanLevels.get("b")).toBe(1)
+  })
+})
+
+describe("computeLayout — title-to-credits gap (format 3.9)", () => {
+  function headerHeight(gap: number, composer: string | null) {
+    const score = makeScore([makePart("s", "S", 1)], { composer })
+    score.displaySettings = { ...score.displaySettings, titleCreditGap: gap }
+    return computeLayout(score, 794).headerHeight
+  }
+
+  it("adds its px to the header when there are credits", () => {
+    expect(headerHeight(20, "J. S. Bach") - headerHeight(0, "J. S. Bach")).toBe(20)
+  })
+
+  it("does nothing without credit lines", () => {
+    expect(headerHeight(20, null)).toBe(headerHeight(0, null))
   })
 })

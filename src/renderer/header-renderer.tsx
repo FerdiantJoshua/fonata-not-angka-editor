@@ -139,7 +139,8 @@ export function renderHeader(score: Score, plan: LayoutPlan): React.ReactElement
   const { left, right, arrangerStart } = creditColumns(score)
   const creditLineCount = Math.max(left.length, right.length)
   if (creditLineCount > 0) {
-    const firstCreditY = y + fs * ATTR_FONT_SCALE + ATTR_BOTTOM_GAP
+    // titleCreditGap (Score settings) pushes the credits away from the title/subtitle.
+    const firstCreditY = y + score.displaySettings.titleCreditGap + fs * ATTR_FONT_SCALE + ATTR_BOTTOM_GAP
     const lineStep = creditLineStep(fs)
     left.forEach((line, lineIndex) => {
       if (line === "") return

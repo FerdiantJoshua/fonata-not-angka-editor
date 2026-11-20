@@ -1,8 +1,8 @@
 # Fonata — Product Specification
 
-**Version:** 0.34  
+**Version:** 0.37  
 **Status:** Draft — under review  
-**Last updated:** 2026-11-15
+**Last updated:** 2026-11-20
 
 ---
 
@@ -119,6 +119,9 @@ Mixed durations within a beat (e.g. dotted eighth + sixteenth) use **partial sec
 A **tie** connects two notes of the same pitch, indicating the second is not re-attacked — the duration is simply extended. Rendered as a thin curved arc between the two noteheads, spanning across a barline or within a measure.
 
 - Ties are stored in the data model as `tied: true` on the first note.
+- **A tie skips the tied note's own dots (v35).** The arc runs from the tied note to the next note of the same voice that is not a `type:"dot"` — `5 . . ‿ 5` ties the first 5 to the second, across barlines if the dots run past one. A rest (or the end of the part) before any note means the tie draws nothing. One resolver, `buildTieTargets` (model accessors), serves the renderer and the row-height budget.
+- **A tie sits where a below slur sits (v35).** Same anchor and same arc shape (`buildArcPath`, direction `below`).
+- **The anchor hugs the numeral (v36):** `SLUR_ANCHOR_GAP` (2px) under the baseline, or under the below-octave dots when there are any (`belowArcAnchorOffset`). Numerals have no descenders, so this keeps the narrow gap ties always had. v35's anchor sat a whole descender + clearance lower, which read as detached. A tie and a below slur over the same notes therefore draw at the same height. A tie crossing a row break draws two half domes, like a slur.
 - In MusicXML: `<tie type="start"/>` on the first note, `<tie type="stop"/>` on the second, with matching `<tied>` in `<notations>`.
 
 ### 2.3 Slur
@@ -135,7 +138,8 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
   - A piece is never narrower than `SPLIT_SEGMENT_MIN_WIDTH` (24px). If the note is closer to the edge than that, the open end moves out past the content edge.
   - Each piece clears every note it passes over, like an in-row arc. Interior rows of a 3+ row span do the same over their whole row.
 - Slur arcs must be **thinner and smoother** than Parnumation's output.
-- No row height is reserved for the arc in either direction — it can overlap the lyric band beneath a below-facing arc. Accepted limitation (see §6).
+- **Below-note arcs reserve room (v35, sized per note v36).** A part with a tie or a `below` slur in (or through) a row is made deep enough under its notes for the deepest possible arc: anchor offset (per note, octave dots included) + deepest dip (`ARC_HEIGHT_MAX / 2` + stroke, `BELOW_ARC_DIP_H`) + 2px gap. The lyric band starts below that, so an arc never touches the lyrics.
+- **Above-note arcs still reserve no row height.** An `above` slur can rise into the band above it. Accepted limitation (see §6).
 - In MusicXML: `<slur type="start" number="1"/>` on the first note's `<notations>`, `<slur type="stop" number="1"/>` on the last note's `<notations>`. Multiple simultaneous slurs use different `number` attributes. `"below"` maps to `placement="below"` (export not yet implemented — see §6).
 - Bézier control points are computed by the renderer — not stored in the data model. On MusicXML export, the renderer's computed Bézier values are written into the `bezier-x`/`bezier-y` attributes for fidelity.
 
@@ -168,7 +172,7 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
 | Staccato | Small dot above the note (distinct from the octave dot — different position and size). |
 | Fermata | Pause symbol (arc + dot) above the note. |
 | Dynamics | Text above the voice row: `p`, `mp`, `mf`, `f`, `ff`, `pp`, `sfz`. Italicized. Horizontally positioned at the note where the dynamic begins. |
-| Cresc. / decresc. | Text annotation `cresc.` or `decresc.` above the row, **or** a hairpin wedge (`<` opening, `>` closing) over a note range — both available in v1, independently. A hairpin is an `Annotation` with `type: "hairpin"` and a non-null `endNoteId` (§4.3), created annotation-mode-first (select a range, then the toolbar control next to `cresc.`, or `Ctrl+Shift+H`), defaulting to crescendo and switched afterward from the properties panel. Its mouth **leans outward** (start note's left edge to end note's right edge) — the inverse of the slur's inward lean (§2.3), since a hairpin covers its range rather than attaching between noteheads. Splits across a row break like a slur, mouth opening proportional to the span consumed. A single-note hairpin (`noteId === endNoteId`) is valid — a crescendo over one sustained note. |
+| Cresc. / decresc. | Text annotation `cresc.` or `decresc.` above the row, **or** a hairpin wedge (`<` opening, `>` closing) over a note range — both available in v1, independently. A hairpin is an `Annotation` with `type: "hairpin"` and a non-null `endNoteId` (§4.3), created annotation-mode-first (select a range, then the toolbar control next to `cresc.`, or `Ctrl+Shift+H`), defaulting to crescendo and switched afterward from the properties panel. Its mouth **leans outward** (start note's left edge to end note's right edge) — the inverse of the slur's inward lean (§2.3), since a hairpin covers its range rather than attaching between noteheads. Splits across a row break like a slur, mouth opening proportional to the span consumed. A single-note hairpin (`noteId === endNoteId`) is valid — a crescendo over one sustained note. **It runs to the right edge of its note's slot (v37)**, not just past the numeral, so it reads as covering the note. **Shares a line with dynamics (v36):** `p < mf` and `f > p` read on one line. Hairpins and point marks pack into the same stacked lines (`packAnnotationLanes`, shared by Pass 1 and Pass 11), lowest line first. A hairpin moves up a line only when that line has an overlapping hairpin, a mark strictly inside its range, or a non-dynamic mark on its first/last note. On a shared line its ends are trimmed to clear the neighbouring marks' text by 3px (drawn untrimmed if that leaves under 12px). |
 | `unis.` | Text label above the row indicating unison between voices. |
 
 ### 2.6 Multi-voice Layout
@@ -257,6 +261,8 @@ When creating a new score, a setup panel collects:
 | Pickup bar | Optional. On/off plus a length in beats of the meter's beat unit (half-beat steps, between 0 and a full bar; 0.5–3.5 in 4/4). Sets bar 0 to that length and the last bar to the remainder (both `partialLength`, rests only). After that, edit each bar in the measure panel (§2.4). |
 | Initial bar count | Number of measures to create. Freely adjustable after setup. |
 
+> **Title–credits gap (format 3.9):** `ScoreDisplaySettings.titleCreditGap` adds that many px between the title/subtitle and the credit lines. Default 0 (the old spacing). Score settings → Metadata has a "Title–Credits Gap" slider, 0–60px in 2px steps. No credits → no effect.
+
 > **Multi-line credits (v34):** lyricist, composer and arranger are multi-line text boxes in the panel. `Enter` starts a new line, and the header draws the lines as typed.
 > - Stored as one string with `\n` between lines. No type change, no format bump.
 > - Trailing empty lines are dropped. Inner empty lines are kept.
@@ -339,6 +345,11 @@ Type 3:  [4e, 3q,  0e, 0q]   (3q consumes 0e and half of 0q; remainder 0e fills 
 ```
 
 **Case 4 — Whole/Half expansion (§3.4 table) and remainder fill:** When `Shift+1` (Whole) or `Shift+2` (Half) is active, the editor first computes the expanded sequence (`[note_q, dot_q, dot_q, dot_q]` for whole; `[note_q, dot_q]` for half) and then applies the greedy consume rule to fit that sequence starting from the cursor position. The expanded elements consume as many rest-slots as needed, following the same rules as Case 3.
+
+**Rejections explain what to do instead (v35).** A note that would run past the barline is rejected (its overflow dots can't move into the next bar). The toast says so, names the longest duration that still fits before the barline, and points to the tie: "A quarter here runs past the barline… Enter an eighth (the longest that fits), then press - to tie it to the first note of the next bar." Rests get the same message without the tie advice.
+- Input mode shows these rejections as a toast too. Before v35 they only went to the console, so a rejected keypress looked like nothing happened.
+- Paste rejections give paste-specific advice (paste at the beat the notes came from; keep a tuplet inside one bar).
+- A full tuplet says to use a shorter duration or remove the tuplet first.
 
 **Dot-note entry (`.`):** The `.` key inserts a `type:"dot"` Note immediately after the cursor note. The cursor must be on an existing non-rest note; pressing `.` when the cursor is on a rest is rejected. Dot entry does not use the replace/consume model — it is an insertion that pushes the remaining note sequence right, which may cause the measure to overflow (validation flag). See §3.4 for the dot key spec.
 
@@ -431,7 +442,9 @@ To **remove** a slur: select any note within it and press `Ctrl+Shift+S` again (
 
 > **Ties vs. slurs:** Ties connect two notes of the **same pitch** across a barline (stored on the Note as `tied: true`). Slurs connect 2+ notes of **any pitch** (stored as a separate `Slur` object). Both render as arcs but must be visually distinct — ties are shorter, same-pitch, and span barlines; slurs are graceful multi-note arcs.
 
-**Direction (above/below):** a new slur defaults to `direction: "above"`. Clicking a slur's arc (§5.2) opens the properties panel in `panelMode: "slur"` with a flip control; `x` does the same for the selected slur, inert if none is selected. No toolbar button — panel and `x` only. See §2.3 for the geometry.
+**Direction (above/below):** a new slur defaults to `direction: "above"`. Clicking a slur's arc (§5.2) opens the properties panel in `panelMode: "slur"` with a flip control; `x` does the same for the selected slur. No toolbar button — panel and `x` only. See §2.3 for the geometry.
+- **`x` without a selected slur (v35):** flips the slur whose start and end notes are exactly the first and last notes of the current range selection. So a slur just made with `Ctrl+Shift+S` flips without clicking its arc.
+- No exact match (or no range selection) → `x` does nothing.
 
 ### 3.8 Keyboard Shortcuts — Navigation & Editing
 
@@ -469,6 +482,17 @@ The clipboard holds a self-contained payload — not bare pitches — so a copie
 - **Auto-expansion:** before building the payload, `Ctrl+C`/`Ctrl+X` widen the effective range outward so it never splits a tuplet group and never separates a `type:"dot"` note from its head note. The on-screen selection updates to show the expanded range that was actually copied.
 - **Paste (`Ctrl+V`) overwrites forward from the cursor**, using the same greedy tick-consuming rules as ordinary note entry (§3.4.1): existing notes/rests at the target are replaced or split, measure boundaries are crossed, and new measures are auto-appended at the end of the score if the payload runs past it. Pasted durations are written exactly as copied — no re-quantization. Every pasted note gets a fresh ID, and the copied slurs/annotations/syllables are re-attached to those fresh IDs. Before attaching them, any target-side slur, annotation, or syllable that referenced a note the paste is about to overwrite is removed first. A tuplet group in the payload is placed as one atomic unit; if it cannot legally fit at the target, the paste is rejected outright (toast + console log) rather than mangling the tuplet, and the score is left unchanged.
 - **One clipboard, two kinds of content:** the internal clipboard holds either a note run (above) or a lyric run (§3.10); the latest copy of either kind replaces the earlier one. `Ctrl+V` dispatches on what is held: a note run pastes as described here; a lyric run pastes onto the active verse's syllables from the cursor and leaves notes untouched — from select/input mode as well as lyrics mode, so no mode switch is needed. Pasting a note run in lyrics mode does nothing.
+- **Annotation mode copies marks only (v37; v35 copied notes there).** Like lyrics mode with syllables, `Ctrl+C` / `Ctrl+X` / `Ctrl+V` in Annotation mode act on marks, never notes:
+  - **What gets copied:** the current band's marks (the cursor part's band, or the system band) over the selection — or the cursor's slot when there is no range. A hairpin comes along only when both its ends are in the run. Measure-anchored marks come along when their measure is in the run. Rehearsal marks never do.
+  - **How it is stored:** an annotation-only clipboard (`kind: "annotations"`), one entry per mark, anchored by slot index within the run. It shares the note/lyric clipboard slot (a later copy of any of the three replaces it) and is not mirrored to the system clipboard.
+  - **Paste:** slot by slot from the cursor, in any mode that pastes (Select, Input, Annotation) — the same walk as a lyric paste. Part marks land on the cursor's part; system marks stay system. A mark whose slot (or hairpin end) runs past the part is dropped. A pasted dynamic replaces a dynamic already on its target slot.
+  - **Cut** copies, then removes those marks (notes untouched). One undo step.
+  - Pasting notes or lyrics in Annotation mode does nothing and says where to paste them.
+- **Copy confirms itself (v35):** a short toast (3s) says which clipboard the copy went to and what it holds (v36):
+  - Notes (Select / Input / Annotation mode): "Copied notes — 3 notes, 1 rest with 1 slur, 2 marks, 4 lyric syllables", or "(no slurs, marks or lyrics on them)".
+  - Lyrics mode: "Copied lyrics only — 4 syllables (notes not included)".
+  - Chord Mode: "Copied chords only — 2 chords".
+  - Cut says "Cut" instead of "Copied". Each toast ends with where `Ctrl+V` pastes.
 - **Cut (`Ctrl+X`)** copies exactly as above, then replaces the (expanded) selection with rests, same as `Delete`. Copy and delete happen as one undo step.
 - **Clipboard storage:** the internal clipboard is the source of truth and lives outside the undoable score state, so copy/cut/paste never create their own undo entries beyond the score mutation paste/cut itself performs. It is best-effort mirrored to the system clipboard as JSON so a paste can survive a page reload or reach another browser tab; mirror failures (permission denied, foreign clipboard content) never block the internal clipboard from working and are surfaced via a toast plus a console log.
 
@@ -797,7 +821,8 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"3.8"`. It adds, all optional, with no migration:
+- Initial version: `"1.0"`. Current version: `"3.9"`: adds `ScoreDisplaySettings.titleCreditGap` (additive, no migration, older files read `0`).
+- `"3.8"` added, all optional, with no migration:
   - `Score.chords` (the chord line). Older files read `[]`.
   - `ScoreDisplaySettings.showChords`. Older files read `true`.
   - the `"rehearsal"` annotation type.
@@ -890,8 +915,12 @@ The chosen mode is a per-user preference stored in `UserViewState` in localStora
 ### 3.21 Repeats and Voltas (v31)
 
 - **Repeat marks are booleans, not barline values, and supersede the barline without discarding it.** `repeatStart`/`repeatEnd` on `Score.measureProperties[i]` (§4.3) open/close a repeat at that measure's left/right edge respectively. While `repeatEnd` is true, `barlineEnd` is preserved but not rendered — the properties panel shows it disabled, not blank — and turning `repeatEnd` off restores it. A measure with `repeatEnd` may also carry `repetitionCount: number | null` — rendered as `3x` above the close mark; `null` means the conventional two passes and renders nothing. The count is independent of any volta.
-- **`repeatEnd` + `repeatStart` at a shared boundary merge into one combined back-to-back mark**, rather than drawing two overlapping glyphs. Split by a row break, it renders as a closing mark ending the earlier row and an opening mark starting the next.
-- **Voltas** (`Score.voltas`, §4.3) are 1st/2nd-ending brackets covering a measure range, editable from the properties panel (text + numeric start/end) once selected. Every bracket hooks downward at both ends, uniformly — the hook never varies by whether the bracket coincides with a repeat mark. A range crossing a row/page break renders as one segment per row, text on the first segment only. Overlapping or inverted ranges are rejected.
+- **Repeat marks use the standard shape (v36):** heavy bar outside, thin bar, dots facing the repeated music. Start `‖:` (heavy, thin at +4px, dots at +7.5px); end `:‖` mirrored. Before v36 they were a heavy bar and dots only.
+- **`repeatEnd` + `repeatStart` at a shared boundary merge into one combined back-to-back mark** (`:|‖|:` — one shared heavy bar, a thin bar and dots each side), rather than drawing two overlapping glyphs. Split by a row break, it renders as a closing mark ending the earlier row and an opening mark starting the next.
+- **Voltas** (`Score.voltas`, §4.3) are 1st/2nd-ending brackets covering a measure range, editable from the properties panel (text + numeric start/end) once selected. The bracket hooks downward at the volta's **true ends only** (v35): the left hook on its first segment, the right hook on its last. The hook never varies by whether the bracket coincides with a repeat mark. A range crossing a row/page break renders as one segment per row, text on the first segment only. The edges at a row break stay **open** (no hook), so a continued volta never looks finished.
+- **The volta band holds its whole bracket (v35).** Top down: margin, text, gap, bracket line, minimum hook, margin (`voltaBandHeight(fontSize)`). The text no longer pokes above the band, so a volta never crowds the row above.
+- **Hooks stretch down to 4px above the row's barline top (v35; gap v36)**, never shorter than `VOLTA_HOOK_HEIGHT`. The gap keeps a hook from reading as one long line with the barline under it. Bands under the volta (marks, chords, tempo) sit inside the bracket instead of leaving a gap under a fixed-length hook.
+- **On a volta row, the `3x` repetition-count label sits just left of its barline** (right-aligned), so it never collides with a volta's text starting at that barline. Overlapping or inverted ranges are rejected.
 - **Editing surface:** selecting a measure exposes `repeatStart`/`repeatEnd`/`repetitionCount`/`barlineEnd` controls. Volta creation/removal is a toggle — available as a toolbar button beside the collapse-to-multi-rest button and as `Ctrl+Shift+B` — both resolving through one shared rule: if the cursor/selection lies inside an existing volta, remove it; otherwise create one over the range of the current note selection (falling back to the cursor's measure). Toolbar and shortcut can never disagree, since both call the same resolver.
 - **State does not leak across scores or duplicated measures.** New Score always starts with no voltas and no repeat marks on any measure. Duplicating a measure never copies `repeatStart`/`repeatEnd`/`repetitionCount` onto the copy — only its note content. A volta range shifts on measure insert/delete purely as index bookkeeping, exactly like `Score.lineBreaks` and annotation anchors (§4.3) — never because a duplicated measure's volta membership was copied.
 - **Non-goals:** nested repeats; validating an orphan `repeatEnd` with no preceding `repeatStart` (that's legal — it means repeat to score start); coordinating repeats with the `navigation` annotation family (D.S./D.C./Fine/Coda, §2.8), which stays an independent, unrelated jump system.
@@ -987,6 +1016,7 @@ interface ScoreDisplaySettings {
   rowSpacing: number;                // extra px between system rows, default 0 (separate from lineSpacing, which separates parts). Format 3.3.
   lyricFontSize: number | null; // lyric text size in px; null = follow fontSize × 0.82 (default: null). Format 3.3. Resolved by resolveLyricFontSize().
   lyricSyllableMargin: number;  // min clearance in px on each side of a lyric syllable in slot widths (default: 1.5). Format 3.5.
+  titleCreditGap: number;       // extra px between title/subtitle and the credit lines (default: 0). Format 3.9.
   showChords: boolean;          // false = chords not drawn and no chord band reserved; Score.chords is kept (default: true). Format 3.8.
 }
 // pageSize and showBarNumbers were introduced in format version 1.1 (§3.18) and are
@@ -1448,7 +1478,7 @@ interface RowLayout {
 }
 ```
 
-> **No row height is reserved for slur arcs**, either direction. A below-facing arc can overflow into the lyric band — accepted limitation (§6). No `RowLayout` field budgets for it.
+> **Below-note arcs (ties, `below` slurs) reserve room under their part's notes (v35; `belowArcH`, v36)**, folded into the part's below-baseline height in Pass 1 — no separate `RowLayout` field. **Above-facing slurs reserve nothing** and can overflow upward — accepted limitation (§6).
 
 ```typescript
 interface MeasureLayout {
@@ -1559,7 +1589,7 @@ Renders the cursor rect over the active note and a selection highlight over each
 
 **Pass 8 — Slur renderer**
 
-For each `Slur` in `score.slurs`, resolves start/end note layouts and row membership by scanning the plan's rows. Same-row slurs render as a single quadratic Bézier arc; baseline computed over **every note in the span**, not just the two endpoints, so a taller interior note (or, below-facing, a deeper octave-dot stack) can't punch through. Endpoints lean inward toward each boundary note's facing edge rather than its centre. Row-split slurs render as two half-dome pieces (v34): open and flat at the row's content edge, minimum width `SPLIT_SEGMENT_MIN_WIDTH`, baseline sampled over the notes the piece passes; 3+ row spans add a full dome on each interior row, sampled over the whole row. `direction: "below"` mirrors all three geometries. A `below` slur anchors under a split note's bottom line (`bottomY`, that line's octave dots); an `above` slur is unchanged. No row height is reserved either direction (see the `RowLayout` note above) — accepted. Rendered last, above all other layers. **Page bucketing (print-pagination, v27):** a page break is a row break, so each segment lands in its own row's page bucket — no new geometry, just routing to `row.pageIndex`.
+For each `Slur` in `score.slurs`, resolves start/end note layouts and row membership by scanning the plan's rows. Same-row slurs render as a single quadratic Bézier arc; baseline computed over **every note in the span**, not just the two endpoints, so a taller interior note (or, below-facing, a deeper octave-dot stack) can't punch through. Endpoints lean inward toward each boundary note's facing edge rather than its centre. Row-split slurs render as two half-dome pieces (v34): open and flat at the row's content edge, minimum width `SPLIT_SEGMENT_MIN_WIDTH`, baseline sampled over the notes the piece passes; 3+ row spans add a full dome on each interior row, sampled over the whole row. `direction: "below"` mirrors all three geometries. A `below` slur anchors under a split note's bottom line (`bottomY`, that line's octave dots); an `above` slur is unchanged. Below-facing arcs are budgeted by Pass 1; above-facing arcs are not (see the `RowLayout` note above). Rendered last, above all other layers. **Page bucketing (print-pagination, v27):** a page break is a row break, so each segment lands in its own row's page bucket — no new geometry, just routing to `row.pageIndex`.
 
 **Pass 9 — Lyric renderer (M4)**
 
@@ -1646,6 +1676,7 @@ All gestures below resolve through the hit-testing pipeline (§4.5) and dispatch
 
 **M7.5-fix:** the canvas disables native browser text selection (`user-select: none` on the scroll container) so a `Shift+Click` range selection (below) paints only the app's own selection highlight — not an additional native text-selection overlay on top of it.
 
+- **The cursor stays on screen (v35).** After any cursor move — keys, clicks, mode switch, voice line, lyric/chord typing — the canvas scrolls by the **smallest distance** that shows the whole cursor mark plus a 16px margin, on each axis. Already fully visible → no scroll. A mark bigger than the view aligns its start. The marks are the note cursor, the lyric caret and the chord cursor (`data-scroll-anchor`).
 - **Single click** on a note or a rest: moves the cursor there, sets `mode: "select"`, updates `activePart` to the clicked note's part, and sets `panelMode: "note"`. Collapses any existing range selection.
 - **Double click** on a note or a rest: same as single click, then additionally enters `mode: "input"` at that position (rests behave identically to notes — there is no special double-click meaning for rests).
 - **Click on empty measure space** (a measure with room left in its tick budget, past the last real note): resolves to the slot under the click's x-coordinate, clamped to the measure's last note if the click lands past it, then enters `mode: "input"` there — the same effective outcome as double-clicking that slot.
@@ -1664,7 +1695,11 @@ All gestures below resolve through the hit-testing pipeline (§4.5) and dispatch
 
 ### 5.3 Keyboard Shortcut Reference
 
-Pressing `?` opens a modal overlay with all shortcuts organized by category.
+Pressing `?` opens a modal overlay ("Help & Shortcuts") with all shortcuts organized by category.
+
+- **Easy to find (v35).** A visible **Help** button sits in the top bar's right section, beside Export PDF. The Help menu entry reads "How do I… & Shortcuts". On a browser's first visit a one-time toast points to it (per-viewer flag in localStorage; storage blocked = the hint shows again).
+- **"How do I…?" comes right after Essentials (v35).** Task-first cards for new users: type notes, insert/delete a bar, change a note's length, hold a note longer (dots, tie), add a slur, copy and paste, add lyrics, make a triplet, change key/time, add repeats or voltas, add dynamics, start a new line, print a PDF. Each card names the keys and, where one exists, the mouse route. Collapsible, open by default.
+- **Mac key names (v35).** On a Mac (detected from the browser's platform), every shortcut label reads `Cmd` for `Ctrl` and `Option` for `Alt` — in this modal, toolbar tooltips, menus, the properties panel and toasts. `Cmd` works wherever `Ctrl` does (the key handler treats Cmd as Ctrl); the Control key keeps working too. `Option+digit` tuplets are matched by physical key, since Option types a symbol. Browser-reserved Mac combos (e.g. `Cmd+Option+I` opens DevTools) can't be captured; their Control-key form still works.
 
 - **Modes** comes first (v34): one row per mode — Select, Input, Lyrics, Annotation, Chord. The Chord row shows `Ctrl+Alt+C` to enter and `Enter` / `Escape` to leave. Each row shows the enter keys, the leave keys, a short purpose, and a link that scrolls to (and opens) the section to read next. Mode-only bindings live here and in Essentials only, not in the other groups.
 - **Essentials** follows: the ~10 most-used bindings in a blue (info-tinted) box. It is a quick reference that repeats entries from the sections below, and it is always open (no collapse control).
@@ -1691,6 +1726,7 @@ Pressing `?` opens a modal overlay with all shortcuts organized by category.
 | PWA / installable app | v2. Low effort, high perceived value — worth revisiting after v1 ships. |
 | Plugin / extension system | Over-engineering for v1. |
 | Guitar tabs / other notation | Out of scope. |
+| Row height for above-facing slur arcs | An `above` slur can rise into the band above its row. Below-facing arcs (ties, `below` slurs) are budgeted since v35. |
 | MusicXML export of hairpin `<wedge>`, `<segno>`/`<coda>`/`<words>`, and slur `placement` | Not implemented; model and renderer support all three — serializer-only gap. |
 | `.` while one or more notes are selected auto-creates a new note adjacent to each selection with **half the selected note's duration** (a "shortcut to dot a note") | v2 keyboard convenience. In v1, `.` always inserts a `type: "dot"` Note with the currently-active duration at the cursor — see §3.4. The selection-aware behavior is reserved and must not conflict with the v1 keystroke. |
 
@@ -1763,4 +1799,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.34 —*
+*— End of Specification v0.37 —*

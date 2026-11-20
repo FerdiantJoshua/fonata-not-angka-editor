@@ -9,6 +9,9 @@ const CURSOR_INPUT_STROKE  = "rgba(30, 138, 94, 0.7)"
 const CURSOR_SELECT_STROKE = "rgba(30, 138, 94, 0.9)"
 const SELECTION_FILL       = "rgba(30, 138, 94, 0.12)"   // lighter tint for selection range
 const CURSOR_RADIUS = 2
+// Tags the elements to keep scrolled into view (note cursor, lyric caret, chord cursor).
+// Read by useScrollCursorIntoView.
+export const SCROLL_ANCHOR_SELECTOR = "[data-scroll-anchor]"
 const CURSOR_DESCENDER = 6  // px below baseline to extend the cursor rect
 const ACTIVE_PART_BAR_WIDTH = 3  // px — active-part row highlight
 
@@ -75,6 +78,7 @@ function renderCollapsedBlockCursor(
       element: (
         <rect
           key="cursor-collapsed-block"
+          data-scroll-anchor=""
           x={block.x}
           y={top}
           width={block.width}
@@ -181,6 +185,7 @@ export function renderCursor(
     elements[cursorPageIndex].push(
       <rect
         key="cursor"
+        data-scroll-anchor=""
         x={x}
         y={y}
         width={width}
@@ -197,6 +202,7 @@ export function renderCursor(
     elements[cursorPageIndex].push(
       <rect
         key="cursor"
+        data-scroll-anchor=""
         x={x}
         y={y}
         width={width}

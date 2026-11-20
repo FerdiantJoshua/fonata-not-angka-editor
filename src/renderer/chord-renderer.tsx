@@ -169,6 +169,7 @@ export function renderChords(plan: LayoutPlan, score: Score, editorState: ChordE
         pageElements.push(
           <rect
             key="chord-cursor"
+            data-scroll-anchor=""
             className="screen-only"
             x={textX - CHORD_CURSOR_PAD_X}
             y={boxTop(baseline)}

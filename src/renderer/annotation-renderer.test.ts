@@ -163,3 +163,40 @@ describe("rehearsal marks (Pass 11)", () => {
     })
   })
 })
+
+describe("hairpins (Pass 11, v36)", () => {
+  type LineProps = { x1: number; x2: number; y1: number }
+  const editorState = { mode: "select" as const, cursorPosition: null, selectedAnnotationId: null, annotationBand: "part" as const }
+  function hairpinLines(annotations: Annotation[], score = makeTestScore([makeTestPart("s", "S", 1)])) {
+    score.annotations = annotations
+    const plan = computeLayout(score, 794)
+    const lines = (renderAnnotations(plan, score, editorState).flat() as ReactElement<LineProps>[])
+      .filter((element) => element.type === "line" && String(element.key).startsWith("hairpin-"))
+    return { lines, plan }
+  }
+
+  it("a single-note hairpin runs to the right edge of its note's slot", () => {
+    const score = makeTestScore([makeTestPart("s", "S", 1)])
+    const noteId = score.parts[0].measures[0].notes[0].id
+    const { lines, plan } = hairpinLines([{ id: "h", partId: "s", measureIndex: 0, noteId, endNoteId: noteId, type: "hairpin", value: "cresc", italic: false }], score)
+    const noteLayout = flattenRows(plan)[0].measures[0].noteLayouts[noteId]
+    expect(lines[0].props.x2).toBeCloseTo(noteLayout.slotX + noteLayout.slotWidth)
+  })
+
+  it("p < mf: the hairpin shares the dynamics' line and stops short of their text", () => {
+    const score = makeTestScore([makeTestPart("s", "S", 1)])
+    const ids = score.parts[0].measures[0].notes.map((note) => note.id)
+    const { lines } = hairpinLines([
+      { id: "p", partId: "s", measureIndex: 0, noteId: ids[0], endNoteId: null, type: "dynamic", value: "p", italic: true },
+      { id: "h", partId: "s", measureIndex: 0, noteId: ids[0], endNoteId: ids[3], type: "hairpin", value: "cresc", italic: false },
+      { id: "mf", partId: "s", measureIndex: 0, noteId: ids[3], endNoteId: null, type: "dynamic", value: "mf", italic: true },
+    ], score)
+    const plan = computeLayout(score, 794)
+    const row = flattenRows(plan)[0]
+    const pText = (renderAnnotations(plan, score, editorState).flat() as ReactElement<{ x: number; y: number }>[]).find((element) => element.key === "ann-p")!
+    // Same line: the wedge's centre line sits within one line of the dynamic's baseline.
+    expect(Math.abs(lines[0].props.y1 - pText.props.y)).toBeLessThan(ANNOTATION_FONT_SCALE * score.displaySettings.fontSize)
+    expect(lines[0].props.x1).toBeGreaterThan(pText.props.x)
+    expect(lines[0].props.x2).toBeLessThan(row.measures[0].noteLayouts[ids[3]].slotX)
+  })
+})

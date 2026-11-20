@@ -11,6 +11,7 @@ import { Separator } from "@/components/ui/separator"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import type { Duration, Accidental, ArticulationMark, AnnotationType, DynamicValue } from "@/src/model"
 import type { EditorMode } from "@/src/model/mutations"
+import { shortcutLabel } from "@/src/lib/platform"
 
 interface ModeDisplay {
   text: string
@@ -118,7 +119,7 @@ function ToolbarButton({
         </TooltipTrigger>
         <TooltipContent side="bottom" className="flex items-center gap-2">
           <span>{tooltip}</span>
-          {shortcut && <kbd className="kbd">{shortcut}</kbd>}
+          {shortcut && <kbd className="kbd">{shortcutLabel(shortcut)}</kbd>}
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
@@ -270,7 +271,7 @@ export function Toolbar({
           <DropdownMenuTrigger asChild>
             <button
               aria-label="Voice line"
-              title="Voice line (Alt+↓ / Alt+↑)"
+              title={shortcutLabel("Voice line (Alt+↓ / Alt+↑)")}
               disabled={pitchDisabled}
               onMouseDown={(e) => e.preventDefault()}
               className={cn(
