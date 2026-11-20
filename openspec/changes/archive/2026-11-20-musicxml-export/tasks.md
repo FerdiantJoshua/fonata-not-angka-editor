@@ -2,7 +2,7 @@
 
 ## 1. Spike and setup
 
-- [ ] 1.1 Hand-write a 2-bar MusicXML 4.0 file with `<harmony>` entries using `kind@text` on standard kinds (`<kind text="m7b5">half-diminished</kind>`, `<kind text="">major</kind>`, `<kind text="maj7">major-seventh</kind>`) and on `none` ("N.C."). Open it in MuseScore 4 and record in design.md decision 9 whether the text is shown as written. Verify: the decision 9 paragraph states the result and which fallback, if any, applies.
+- [x] 1.1 Hand-write a 2-bar MusicXML 4.0 file with `<harmony>` entries using `kind@text` on standard kinds (`<kind text="m7b5">half-diminished</kind>`, `<kind text="">major</kind>`, `<kind text="maj7">major-seventh</kind>`) and on `none` ("N.C."). Open it in MuseScore 4 and record in design.md decision 9 whether the text is shown as written. Verify: the decision 9 paragraph states the result and which fallback, if any, applies.
 - [x] 1.2 Add `fast-xml-parser` with `pnpm add fast-xml-parser` and create the empty `src/io/musicxml/` folder with `index.ts` re-exporting nothing yet. Verify: `pnpm install` succeeds and `pnpm test` still passes.
 
 ## 2. XML writer and export settings
