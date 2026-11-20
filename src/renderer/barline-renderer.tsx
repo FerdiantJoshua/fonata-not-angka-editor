@@ -286,7 +286,7 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
         : null
       const right: BoundaryRight | null = rightProperty ? { repeatStart: rightProperty.repeatStart } : null
 
-      const glyph = resolveBoundaryGlyph(left, right, position)
+      const glyph = resolveBoundaryGlyph(left, right, position, row.rowIndex === 0)
       const boundaryKey = `bnd-r${row.rowIndex}-b${b}`
       pageElements.push(...drawGlyphParts(glyph, x, y1, y2, boundaryKey))
 

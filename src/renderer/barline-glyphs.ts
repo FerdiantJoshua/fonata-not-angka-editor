@@ -49,6 +49,7 @@ export function resolveBoundaryGlyph(
   left: BoundaryLeft | null,
   right: BoundaryRight | null,
   position: BoundaryPosition,
+  isScoreStart = false,
 ): GlyphPart[] {
   const effectiveLeft = position === "rowStart" ? null : left
   const effectiveRight = position === "rowEnd" ? null : right
@@ -75,7 +76,9 @@ export function resolveBoundaryGlyph(
   }
 
   if (effectiveLeft === null) {
-    // Row/score-opening boundary with no repeatStart on the right: the plain opening line.
+    // Row-opening boundary with no repeatStart on the right: the plain opening line.
+    // The very first boundary of the score is a mirrored final bar: heavy, then thin.
+    if (isScoreStart) return [{ kind: "thick", dx: 0 }, { kind: "thin", dx: FINAL_BAR_THIN_OFFSET }]
     return [{ kind: "thin", dx: 0 }]
   }
 

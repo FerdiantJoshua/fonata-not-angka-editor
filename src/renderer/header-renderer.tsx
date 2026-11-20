@@ -26,8 +26,10 @@ const PAGE_NUMBER_FONT_SCALE = 0.75
 const WATERMARK_FONT_SCALE = 0.6
 const WATERMARK_FILL = "#9ca3af"
 // TODO: set once the app has a public URL — the watermark appends " (<url>)" when non-empty.
-const WATERMARK_URL = ""
-const WATERMARK_TEXT = `Made with Fonata · editor not angka${WATERMARK_URL ? ` (${WATERMARK_URL})` : ""}`
+const WATERMARK_URL = "fonata.justquarter.com"
+// One entry per line; the last line sits on the footer baseline, earlier lines stack upward.
+const WATERMARK_LINES = ["Made with Fonata · editor not angka", `(${(WATERMARK_URL ? [WATERMARK_URL] : [])})`]
+const WATERMARK_LINE_HEIGHT = 1.2 // × watermark font size
 
 // ── renderPartLabels ─────────────────────────────────────────────────────────
 
@@ -265,19 +267,23 @@ export function renderFooter(score: Score, plan: LayoutPlan, pageIndex: number):
   }
 
   // Watermark — left-aligned, separate from the centered footer text and the right-aligned page number.
-  elements.push(
-    <text
-      key={`watermark-p${pageIndex}`}
-      x={plan.marginsPx.left}
-      y={footerY}
-      textAnchor="start" dominantBaseline="auto"
-      fontFamily={SCORE_FONT}
-      fontSize={fs * WATERMARK_FONT_SCALE}
-      fill={WATERMARK_FILL}
-    >
-      {WATERMARK_TEXT}
-    </text>,
-  )
+  const watermarkFontSize = fs * WATERMARK_FONT_SCALE
+  WATERMARK_LINES.forEach((line, lineIndex) => {
+    const linesBelow = WATERMARK_LINES.length - 1 - lineIndex
+    elements.push(
+      <text
+        key={`watermark-p${pageIndex}-l${lineIndex}`}
+        x={plan.marginsPx.left}
+        y={footerY - linesBelow * watermarkFontSize * WATERMARK_LINE_HEIGHT}
+        textAnchor="start" dominantBaseline="auto"
+        fontFamily={SCORE_FONT}
+        fontSize={watermarkFontSize}
+        fill={WATERMARK_FILL}
+      >
+        {line}
+      </text>,
+    )
+  })
 
   elements.push(
     <text
