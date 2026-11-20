@@ -309,3 +309,31 @@ describe("parseNotangka — chords, rehearsal marks, tuplet sizes (v3.8)", () =>
     expect(kindOf(withTupletActual(actual))).not.toBe("success")
   })
 })
+
+// MusicXML export settings travel in exportPrefs.musicxml. No format change (spec: file-io).
+describe("exportPrefs.musicxml in the envelope", () => {
+  const musicxml = { baseOctave: 4, parts: { s: { octaveShift: -1, clef: "bass" } } }
+
+  it("survives save → open unchanged", () => {
+    const result = parseNotangka(serializeNotangka(makeScore(), { musicxml }))
+    expect(result.kind).toBe("success")
+    if (result.kind === "success") expect(result.exportPrefs).toEqual({ musicxml })
+  })
+
+  it("keeps unknown exportPrefs keys beside musicxml", () => {
+    const result = parseNotangka(serializeNotangka(makeScore(), { foo: "bar", musicxml }))
+    expect(result.kind).toBe("success")
+    if (result.kind === "success") expect(result.exportPrefs).toEqual({ foo: "bar", musicxml })
+  })
+
+  it("a malformed musicxml entry opens without a schema warning", () => {
+    const result = parseNotangka(serializeNotangka(makeScore(), { musicxml: { baseOctave: "high" } }))
+    expect(result.kind).toBe("success")
+  })
+
+  it("the envelope version stays the current format version", () => {
+    const envelope = JSON.parse(serializeNotangka(makeScore(), { musicxml }))
+    expect(envelope.version).toBe(CURRENT_VERSION)
+    expect(envelope.version).toBe("3.9")
+  })
+})

@@ -1,6 +1,6 @@
 # Fonata — Product Specification
 
-**Version:** 0.37  
+**Version:** 0.38  
 **Status:** Draft — under review  
 **Last updated:** 2026-11-20
 
@@ -80,7 +80,7 @@ This section defines every visual element the renderer must produce, derived fro
 | Octave below | Small dot below the numeral. Stack dots for multiple octaves down. |
 | Sharp | A `/` (forward slash) line drawn over the numeral — the note appears visually "crossed". |
 | Flat | A `\` (backslash) line drawn over the numeral — the note appears visually "crossed" in the other direction. |
-| Natural | `♮` symbol drawn to the right of the numeral, baseline-aligned, cancels a previous accidental within a measure. |
+| Natural | `♮` symbol drawn to the right of the numeral, baseline-aligned. A reminder only: it never changes pitch. Accidentals do not carry through a bar, so each note's pitch comes from its own mark. |
 
 ### 2.2 Duration — Overlines
 
@@ -140,8 +140,8 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
 - Slur arcs must be **thinner and smoother** than Parnumation's output.
 - **Below-note arcs reserve room (v35, sized per note v36).** A part with a tie or a `below` slur in (or through) a row is made deep enough under its notes for the deepest possible arc: anchor offset (per note, octave dots included) + deepest dip (`ARC_HEIGHT_MAX / 2` + stroke, `BELOW_ARC_DIP_H`) + 2px gap. The lyric band starts below that, so an arc never touches the lyrics.
 - **Above-note arcs still reserve no row height.** An `above` slur can rise into the band above it. Accepted limitation (see §6).
-- In MusicXML: `<slur type="start" number="1"/>` on the first note's `<notations>`, `<slur type="stop" number="1"/>` on the last note's `<notations>`. Multiple simultaneous slurs use different `number` attributes. `"below"` maps to `placement="below"` (export not yet implemented — see §6).
-- Bézier control points are computed by the renderer — not stored in the data model. On MusicXML export, the renderer's computed Bézier values are written into the `bezier-x`/`bezier-y` attributes for fidelity.
+- In MusicXML: `<slur type="start" number="1"/>` on the first note's `<notations>`, `<slur type="stop" number="1"/>` on the last note's `<notations>`. Multiple simultaneous slurs use different `number` attributes. `"below"` maps to `placement="below"`.
+- Bézier control points are computed by the renderer — not stored in the data model. MusicXML export does not write them (no `bezier-x`/`bezier-y`).
 
 ### 2.4 Score Structure
 
@@ -763,7 +763,7 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 |---|---|
 | Auto-save (localStorage) | Score saved every 30s and on every significant edit. Survives browser refresh without user action. |
 | Save to file (`Ctrl+S`) | Exports a `.notangka`-format file (JSON) to disk with the `.fonata` extension (v33). A file that was opened under another name keeps that name as the suggested save name. The JSON is written compact — no indentation or whitespace — to keep files small. |
-| Open file (`Ctrl+O`) | Loads `.fonata`, legacy `.notangka`, `.json`, or MusicXML (`.xml` / `.mxl`) from disk. The extension is only a file-picker filter — the contents decide whether the file loads. |
+| Open file (`Ctrl+O`) | Loads `.fonata`, legacy `.notangka` or `.json` from disk. MusicXML opens through File → Import, never through `Ctrl+O`. The extension is only a file-picker filter — the contents decide whether the file loads. |
 | New score (`Ctrl+N`) | Opens setup panel. Prompts to save if unsaved changes. |
 | Recent scores (browser) | **File → Recent**: up to 10 scores kept in this browser (IndexedDB). The current score is stored there before New, Open or a restore replaces it. Details below. |
 
@@ -800,7 +800,7 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 >   format: "notangka";        // identifies the file as belonging to this application
 >   version: string;           // .notangka format version at time of save, "MAJOR.MINOR"
 >   score: Score;              // the complete score
->   exportPrefs: Record<string, unknown>;  // reserved for output-target preferences not part of the score itself (e.g. the future MusicXML register anchor); written on every save, defaulted to {} when absent on read
+>   exportPrefs: Record<string, unknown>;  // reserved for output-target preferences not part of the score itself (today: `exportPrefs.musicxml`, the MusicXML export settings — see §3.19); written on every save, defaulted to {} when absent on read
 >   savedAt: string;           // ISO 8601 timestamp of when the file was written
 > }
 > ```
@@ -879,14 +879,22 @@ interface Migration {
 
 #### Export
 
-- File → Export → MusicXML generates a standard **MusicXML 4.0** file.
-- All voices, notes, durations, lyrics, dynamics, slurs, ties, and key/time signatures are exported.
-- Manual line breaks → `<print new-system="yes"/>`.
-- Slurs → `<slur type="start/stop" number="N"/>` with computed Bézier values.
-- Ties → `<tie type="start/stop"/>` + `<tied type="start/stop"/>`.
-- Beam grouping → `<beam>` elements derived algorithmically from duration data.
-- Voice label names and layout mode (Mode A/B) → stored in a minimal custom extension namespace (the only non-standard data).
-- Compatible with MuseScore, Sibelius, Finale, Flat.io.
+Run: File → Export MusicXML → pick settings → Export. Downloads `<title>.musicxml` (`Untitled Score.musicxml` when the title is empty).
+
+- **Format:** MusicXML 4.0 `score-partwise`, using only elements that also exist in 3.1. Compatible with MuseScore, Sibelius, Finale, Flat.io.
+- **Dialog settings** (saved in `exportPrefs.musicxml`, see §3.18):
+  - **Base octave** (1–7, default 4): the octave of an undotted `1` for a part with shift 0.
+  - Per part: **Include** (defaults from visibility, not saved), **Octave shift** (−2…+2, default 0), **Clef** (Treble, Treble 8vb, Bass).
+  - A live hint under each row shows where an undotted `1` lands, e.g. "An undotted 1 sounds as Eb3".
+  - A clef follows the shift only when first filled. Changing the shift later never moves a clef the user picked.
+  - Export is disabled when no part is included.
+- **Pitch:** the tonic letter of the key in force sits in the base octave plus the part's shift. Degrees count up from it, octave dots add or remove octaves. Tonic mode (Do / La) never changes pitch.
+- **Accidentals:** each note's `<alter>` is computed alone (key signature ± its own mark). A separate pass prints `<accidental>` where a staff reader needs it, using Western bar rules.
+- **Dots and ties:** single-dot-max collapse, tied chains, leading-dot continuation across the barline (§4.4.1). Tie targets come from the same function the editor draws ties with.
+- **Beams** are computed from the exported notes (§4.4). **Slurs** → `<slur>` with numbers and `placement`, no Bézier values.
+- **Everything else** (barlines, repeats, voltas, pickup bar, line/page breaks, dynamics, hairpins, tempo, navigation, text, modulation cues, rehearsal marks, chords, lyrics, credits): see the §4.4 table.
+- **Not written:** part colours, `hideWhenEmpty`, display settings other than page size, the heavy opening barline, the "Created with Fonata" watermark, multi-rest collapse state, any custom namespace. Every note is `<voice>1</voice>`.
+- If the serializer throws, an error toast shows and nothing downloads.
 
 #### Import
 
@@ -1273,7 +1281,7 @@ interface Syllable {
 
 ### 4.4 MusicXML Round-trip Fidelity
 
-All core music data maps to standard MusicXML 4.0 with **no custom extensions needed**, except for two app-specific display preferences.
+All music data maps to standard MusicXML 4.0 with **no custom extensions**. Export writes none (v0.38).
 
 | Data | MusicXML mapping | Notes |
 |---|---|---|
@@ -1282,26 +1290,34 @@ All core music data maps to standard MusicXML 4.0 with **no custom extensions ne
 | Durations | `<type>` + `<duration>` | Standard |
 | Dot notes (`type: "dot"`) | `<dot/>` on the preceding `<note>` (standard pattern), or two tied `<note>` elements (non-standard pattern) | See dot-conversion rules below |
 | Ties | `<tie type="start/stop"/>` + `<tied>` in `<notations>` | Standard |
-| Slurs | `<slur type="start/stop" number="N"/>` in `<notations>` | Standard; Bézier values computed on export |
-| Beam grouping | `<beam number="1">begin/continue/end</beam>` | Derived algorithmically from duration data on export; not stored |
+| Slurs | `<slur type="start/stop" number="N" placement="above/below"/>` in `<notations>` | Standard. Overlapping slurs get different numbers. No Bézier values. |
+| Beam grouping | `<beam number="1..3">begin/continue/end/forward hook/backward hook</beam>` | Computed on the exported notes (after dot collapse): beat = quarter (simple time) or dotted quarter (compound), tuplet = one group, pickup beats counted from the bar end. Not stored. |
 | Lyrics | `<lyric>` with `<syllabic>`, `<text>`, `<extend>` | Standard |
 | Dynamics | `<dynamics>` in `<direction>` | Standard |
 | Text annotations | `<words>` in `<direction>` | Standard |
 | Key changes | `<key>` in `<attributes>` | Standard |
 | Time sig changes | `<time>` in `<attributes>` | Standard |
-| Tempo | `<metronome>` + `<words>` in `<direction>` | Standard |
+| Tempo (score and `tempoChange`) | `<metronome>` + `<sound tempo>` + label `<words>` in `<direction>` | Standard |
 | Accents, staccato, fermata | `<accent>`, `<staccato>`, `<fermata>` in `<notations>` | Standard |
 | Tuplets | `<time-modification>` + `<tuplet>` in `<notations>` | Standard |
 | Divisi (`Note.divisi`) | A chord: the host `<note>`, then one `<note>` with `<chord/>` per split pitch, copying the host's duration, type, time-modification and voice | Ties, slurs, articulations, lyrics on the host only. Import: a `<chord/>` note becomes a split pitch on the preceding note (own files keep file order; foreign chords sort high → low; more than 3 pitches keeps the top 3 and warns). A chord can't hold a rest, hence no rest in `DivisiPitch`. |
-| Chords (`Score.chords`) | `<harmony>` with `<root>`, `<kind>`, `<bass>` and an `<offset>` for the position in the measure | **Not yet implemented.** Chords are neither exported nor imported in v1. Chord text is free text, so export would need a chord parser first. |
-| Rehearsal marks (`"rehearsal"` annotation) | `<rehearsal>` in `<direction>` at the start of the measure | **Not yet implemented.** Neither exported nor imported in v1. |
-| Forced line breaks | `<print new-system="yes"/>` | Standard |
+| Chords (`Score.chords`) | `<harmony>` in the first included part, at its beat (`<offset>` when inside a note). Root and `/bass` are parsed; the rest of the text goes to `<kind text="…">` with the closest standard kind, else `other`; no leading note name → kind `none`. | Exported even when `showChords` is off. Import: not yet. |
+| Rehearsal marks (`"rehearsal"` annotation) | `<rehearsal>` in `<direction>` at the start of the measure | First included part. Import: not yet. |
+| Hairpins | `<wedge type="crescendo/diminuendo/stop">` | Stop goes after the end note. |
+| Navigation | `<segno/>` / `<coda/>` at the measure start, `<words>` at the measure end, each with the matching `<sound>` attribute | `dacapo`, `dalsegno`, `tocoda`, `fine`. |
+| Modulation cue | `<words>` holding the raw value | Plain text. |
+| Barlines | `double` → `light-light`, `final` → `light-heavy`, `heavy` → `heavy`, `double-heavy` → `heavy-heavy` | The heavy opening bar is a drawing style and is not written. |
+| Repeats | `<repeat direction="forward/backward" times="N"/>` | `repeatEnd` overrides `barlineEnd`. |
+| Voltas | `<ending number type="start/stop">` | Always `stop`, never `discontinue`. Number = digits in the text, else position in its run. |
+| Pickup bar | `<measure number="0" implicit="yes">` | Later bars count from 1. |
+| Credits | `<credit>` per field (one `<credit-words>` per line), plus `<creator>` and `<work-title>` | Empty fields skipped. |
+| Forced line / page breaks | `<print new-system="yes"/>` / `<print new-page="yes"/>` | Standard, written in every included part |
 | Bar numbers | Derived from measure ordering | Standard (not stored separately) |
-| Collapsed multi-rest | `<measure-rest/>` or individual rest measures | Standard |
-| **Voice label names** | **Custom extension** | e.g. `<part-name>` is standard but display formatting is app-specific |
-| **Layout mode (A/B)** | **Custom extension** | No MusicXML equivalent for this display preference |
+| Collapsed multi-rest | Individual rest-filled measures; a rest-only bar is one `<rest measure="yes"/>` | Standard |
+| Part names | `<part-name>` | Standard. Part colours are not written. |
+| Layout mode (A/B) | Not written | No MusicXML equivalent; only one layout mode exists today. |
 
-> The custom extension namespace covers only two display preferences. All music data is 100% standard MusicXML.
+> Export uses no custom extension namespace. All music data is 100% standard MusicXML.
 
 #### 4.4.1 Note ↔ MusicXML conversion (dots, half/whole expansion, tuplets)
 
@@ -1764,7 +1780,6 @@ Pressing `?` opens a modal overlay ("Keyboard Shortcuts") with all shortcuts org
 | Plugin / extension system | Over-engineering for v1. |
 | Guitar tabs / other notation | Out of scope. |
 | Row height for above-facing slur arcs | An `above` slur can rise into the band above its row. Below-facing arcs (ties, `below` slurs) are budgeted since v35. |
-| MusicXML export of hairpin `<wedge>`, `<segno>`/`<coda>`/`<words>`, and slur `placement` | Not implemented; model and renderer support all three — serializer-only gap. |
 | `.` while one or more notes are selected auto-creates a new note adjacent to each selection with **half the selected note's duration** (a "shortcut to dot a note") | v2 keyboard convenience. In v1, `.` always inserts a `type: "dot"` Note with the currently-active duration at the cursor — see §3.4. The selection-aware behavior is reserved and must not conflict with the v1 keystroke. |
 
 ---
@@ -1778,7 +1793,7 @@ All resolved. This section is now a decision log — the outcome of each questio
 | 7.1 | Sharp/accidental + tuplet shortcut conflicts | `Shift+S`/`Shift+F` for sharp/flat; `Alt+2`–`Alt+7` for tuplets (rebound from `Ctrl+2`–`Ctrl+7`, §3.5). No conflicts. |
 | 7.2 | PDF rendering approach | Browser Print API + print CSS for v1; SVG renderer kept decoupled for a v2 PDF-library upgrade. |
 | 7.3 | Font choice | EB Garamond (Google Fonts) default; Cambria Math system fallback; exposed as a CSS variable. |
-| 7.4 | MusicXML round-trip scope | Standard MusicXML 4.0 for all music data. Custom extension only for voice label names + layout mode (A/B). |
+| 7.4 | MusicXML round-trip scope | Standard MusicXML 4.0 for all music data. No custom extension: export writes none (v0.38). |
 | 7.5 | `.notangka` format versioning | `"MAJOR.MINOR"` string, initial `"1.0"`, current `"1.2"`. Migration module interface in §3.18. |
 | 7.6 | Overline rendering for mixed durations | Dedicated beam-grouping algorithm spec written as an M1 subtask before the renderer was implemented. |
 | 7.7 | Collapsed multi-rest MusicXML | Export individual rest-filled measures (safer import compatibility than `<measure-rest/>` alone). |
@@ -1836,4 +1851,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.37 —*
+*— End of Specification v0.38 —*

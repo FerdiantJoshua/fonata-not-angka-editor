@@ -6,6 +6,29 @@ Organized newest-first by change/milestone.
 
 ---
 
+## musicxml-export (2026-11-20)
+
+Change: `openspec/changes/musicxml-export`. Spec v0.38. App 0.3.0. Format stays 3.9.
+
+- **Hand-written serializer, no XML library at runtime.** `fast-xml-parser` is a dev/test tool for now. Import will use it.
+- **`src/io/musicxml/` is a folder of pure modules.** One job each (see CLAUDE.md File Map). Import reuses `pitch`, `chord-text`, divisions.
+- **Pitch is computed per note.** Not angka accidentals don't carry through a bar, so `<alter>` never looks at earlier notes. `<accidental>` marks are a second, display-only pass using Western bar rules.
+- **Base octave + per-part octave shift + clef**, chosen in the export dialog, saved in `exportPrefs.musicxml`. No auto-guessing of register.
+- **Divisions per part** = lcm(120, tuplet sizes). The first included part (the carrier) also takes factors so chords and score-wide marks land on whole divisions. Never rounded; a non-whole value throws.
+- **Ties use `buildTieTargets`**, the function the tie renderer uses. Export can't disagree with the drawn arc. A sustain across the barline becomes a tie-stop note.
+- **Beams are computed after dot collapse**, same beat rule as Pass 3.
+- **Chords**: root and bass parsed, the rest verbatim in `kind@text`, closest standard `kind` else `other`, no root → `none` with a placeholder root.
+- **Voltas always end with `type="stop"`** (Fonata draws the hook on every volta end). The heavy opening barline is a drawing style, not exported.
+- **`exportPrefs` autosaved under its own key** (`not-angka-export-prefs-v1`). The score key holds a bare Score, so it has no room.
+- **No custom namespace, no Bézier values.** Reverses the old §3.19 / §7.4 plan. Why: nobody needs them, and plain 4.0 opens everywhere.
+- **Natural sign is a reminder only** (§2). It never changes pitch.
+- **Checked against the official MusicXML 4.0 XSD** (every sample score + the demo score validate).
+- **Open: MuseScore 4 checks not done** (tasks 1.1 and 9.1). MuseScore wasn't installed on the dev machine. Until someone opens an export in MuseScore 4:
+  - `kind@text` is written on every kind (design decision 9, no fallback applied).
+  - Rendering in real apps is unverified.
+
+---
+
 ## Feedback round 4 (2026-11-20)
 
 - **Chord band now sits directly above the notes**, below every annotation band.

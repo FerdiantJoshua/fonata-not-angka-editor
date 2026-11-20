@@ -134,6 +134,8 @@ The text is matched against a note name at the start (`A`–`G`, then `#`/`b`/`�
 - `kind`'s value comes from a table of about 25 common suffixes (`""` major, `m` minor, `7` dominant, `maj7` major-seventh, `m7` minor-seventh, `m7b5` / `ø` half-diminished, `dim` / `°` diminished, `sus4` suspended-fourth, `6`, `9`, `add9`…), with anything else becoming `other`.
 - No match → `kind="none"`, with the whole text in `text` and a placeholder `<root>C</root>`. The schema requires a root, and the receiving app shows `text` in its place.
 
+**Status (2026-11-20): spike not run.** MuseScore 4 wasn't installed. Export writes `kind@text` on every kind (no fallback). Output was checked against the MusicXML 4.0 XSD only. Run task 1.1 and 9.1 when MuseScore is available.
+
 **Spike first (task 1):** hand-write a tiny file with `kind@text` values and open it in MuseScore 4. If MuseScore ignores `text` for standard kinds, fall back to writing `text` only for kind `other` / `none`, and accept that standard kinds are drawn in MuseScore's own spelling.
 
 ### 10. `exportPrefs.musicxml`: typed at the edge, untyped in the envelope

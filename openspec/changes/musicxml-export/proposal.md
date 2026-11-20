@@ -58,7 +58,7 @@ MusicXML is Fonata's interchange format (spec §1 principle 5, §3.19, §4.4), b
 ## Impact
 
 - **New files:**
-  - `src/io/musicxml-export.ts`, plus pitch and chord helpers and their tests
+  - `src/io/musicxml/` (writer, prefs, pitch, rhythm, chord-text, timeline, export) and their tests
   - `components/editor/musicxml-export-dialog.tsx`
 - **Edited files:**
   - `src/App.tsx`

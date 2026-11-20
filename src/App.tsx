@@ -8,6 +8,7 @@ import { KeyboardShortcutsModal } from "@/components/editor/keyboard-shortcuts-m
 import { QuickGuideDialog } from "@/components/editor/quick-guide-dialog"
 import { NewScoreDialog } from "@/components/editor/new-score-dialog"
 import { KeyChangeDialog } from "@/components/editor/key-change-dialog"
+import { MusicXmlExportDialog } from "@/components/editor/musicxml-export-dialog"
 import { TimeSignatureDialog } from "@/components/editor/time-signature-dialog"
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu"
 import {
@@ -53,6 +54,10 @@ import { collapseRejectMessage } from "@/src/model"
 import type { CursorPosition, EditorState } from "@/src/store/useEditorStore"
 import { parseNotangka, serializeNotangka, type ExportPrefs } from "@/src/io/notangka-file"
 import { storeRecentScore, type RecentScoreEntry } from "@/src/io/recent-scores"
+import {
+  openingKeyName, readMusicXmlPrefs, sameMusicXmlPrefs, serializeMusicXml, withMusicXmlPrefs,
+  type MusicXmlPrefs,
+} from "@/src/io/musicxml"
 import { useRecentScores } from "@/src/hooks/useRecentScores"
 
 type ReplaceAction = { kind: "new" } | { kind: "open" } | { kind: "recent"; entry: RecentScoreEntry }
@@ -98,8 +103,8 @@ export default function NotAngkaEditor() {
     return base.toLowerCase().endsWith(".fonata") ? base : `${base}.fonata`
   }
 
-  const downloadTextFile = (filename: string, contents: string) => {
-    const blob = new Blob([contents], { type: "application/json" })
+  const downloadTextFile = (filename: string, contents: string, mimeType = "application/json") => {
+    const blob = new Blob([contents], { type: mimeType })
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = url
@@ -108,6 +113,27 @@ export default function NotAngkaEditor() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
+  }
+
+  // MusicXML export (spec §3.19). The dialog holds the choices; this runs the serializer.
+  const [musicXmlDialogOpen, setMusicXmlDialogOpen] = useState(false)
+  const handleExportMusicXml = (prefs: MusicXmlPrefs, includedPartIds: string[]) => {
+    let xml: string
+    try {
+      xml = serializeMusicXml(score, prefs, { includedPartIds })
+    } catch (error) {
+      console.error(error)
+      toast({ title: "Couldn't export MusicXML", description: "This looks like a bug in Fonata. Nothing was downloaded.", variant: "destructive" })
+      return
+    }
+    // Changed settings are part of the score file now, so the score has unsaved changes.
+    if (!sameMusicXmlPrefs(readMusicXmlPrefs(exportPrefs), prefs, score.parts.map((part) => part.id))) {
+      setExportPrefs(withMusicXmlPrefs(exportPrefs, prefs))
+      setUiState({ isDirty: true })
+    }
+    const base = (score.title || "").trim() || "Untitled Score"
+    downloadTextFile(`${base}.musicxml`, xml, "application/vnd.recordare.musicxml+xml")
+    setMusicXmlDialogOpen(false)
   }
 
   const handleSaveFile = () => {
@@ -1144,7 +1170,7 @@ export default function NotAngkaEditor() {
         onOpenFile={handleOpenFileRequest}
         onSaveFile={handleSaveFile}
         onExportPdf={() => window.print()}
-        onExportMusicXml={() => {}}
+        onExportMusicXml={() => setMusicXmlDialogOpen(true)}
         onImportMusicXml={() => {}}
         onUndo={() => undo()}   /* zundo's undo/redo take an optional steps count — the click MouseEvent must not leak into it */
         onRedo={() => redo()}
@@ -1324,6 +1350,14 @@ export default function NotAngkaEditor() {
         open={uiState.newScoreDialogOpen}
         onOpenChange={(open) => setUiState({ newScoreDialogOpen: open })}
         onCreateScore={handleCreateScore}
+      />
+      <MusicXmlExportDialog
+        open={musicXmlDialogOpen}
+        onOpenChange={setMusicXmlDialogOpen}
+        parts={score.parts.map((part) => ({ id: part.id, name: part.name, visible: part.visible }))}
+        keyName={openingKeyName(score)}
+        savedPrefs={readMusicXmlPrefs(exportPrefs)}
+        onExport={handleExportMusicXml}
       />
       <KeyChangeDialog
         open={uiState.keyChangeDialogOpen}

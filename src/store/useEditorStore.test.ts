@@ -145,6 +145,49 @@ describe("useEditorStore exportPrefs", () => {
     useEditorStore.getState().setExportPrefs({ musicXmlRegisterAnchor: "middle-c" })
     expect(useEditorStore.getState().exportPrefs).toEqual({ musicXmlRegisterAnchor: "middle-c" })
   })
+
+  const EXPORT_PREFS_KEY = "not-angka-export-prefs-v1"
+  const SAMPLE_PREFS = { musicxml: { baseOctave: 4, parts: { b: { octaveShift: -1, clef: "bass" } } } }
+
+  it("a reload restores the saved export settings", async () => {
+    localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify(DEMO_SCORE))
+    localStorage.setItem(EXPORT_PREFS_KEY, JSON.stringify(SAMPLE_PREFS))
+    const { useEditorStore } = await import("./useEditorStore")
+    expect(useEditorStore.getState().exportPrefs).toEqual(SAMPLE_PREFS)
+  })
+
+  it("setExportPrefs writes the key; New Score's empty object clears it", async () => {
+    const { useEditorStore } = await import("./useEditorStore")
+    useEditorStore.getState().setExportPrefs(SAMPLE_PREFS)
+    expect(JSON.parse(localStorage.getItem(EXPORT_PREFS_KEY)!)).toEqual(SAMPLE_PREFS)
+    useEditorStore.getState().setExportPrefs({})
+    expect(localStorage.getItem(EXPORT_PREFS_KEY)).toBeNull()
+  })
+
+  it("ignores stored export settings when there is no stored score", async () => {
+    localStorage.setItem(EXPORT_PREFS_KEY, JSON.stringify(SAMPLE_PREFS))
+    const { useEditorStore } = await import("./useEditorStore")
+    expect(useEditorStore.getState().exportPrefs).toEqual({})
+  })
+
+  it("malformed stored settings fall back to empty", async () => {
+    localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify(DEMO_SCORE))
+    localStorage.setItem(EXPORT_PREFS_KEY, "[1,2]")
+    const { useEditorStore } = await import("./useEditorStore")
+    expect(useEditorStore.getState().exportPrefs).toEqual({})
+  })
+
+  it("a throwing localStorage breaks neither hydration nor setExportPrefs", async () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => { throw new Error("blocked") },
+      setItem: () => { throw new Error("blocked") },
+      removeItem: () => { throw new Error("blocked") },
+    })
+    const { useEditorStore } = await import("./useEditorStore")
+    expect(useEditorStore.getState().exportPrefs).toEqual({})
+    expect(() => useEditorStore.getState().setExportPrefs(SAMPLE_PREFS)).not.toThrow()
+    expect(useEditorStore.getState().exportPrefs).toEqual(SAMPLE_PREFS)
+  })
 })
 
 describe("useEditorStore chord mode state", () => {

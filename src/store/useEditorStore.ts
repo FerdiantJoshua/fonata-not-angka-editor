@@ -12,6 +12,7 @@ const LOCALSTORAGE_KEY = "not-angka-score-v1"
 const RECOVERY_LOCALSTORAGE_KEY = `${LOCALSTORAGE_KEY}-recovery`
 const VIEW_STATE_LOCALSTORAGE_KEY = "not-angka-view-state-v1"
 const FILE_STATE_LOCALSTORAGE_KEY = "not-angka-file-state-v1"
+const EXPORT_PREFS_LOCALSTORAGE_KEY = "not-angka-export-prefs-v1"
 
 // File name + "not in a file" flag (spec §3.18).
 // Stored beside the autosaved score, so a reload still knows the score isn't in a file.
@@ -45,6 +46,36 @@ function loadFileState(): FileState {
 function saveFileState(fileState: FileState) {
   try {
     localStorage.setItem(FILE_STATE_LOCALSTORAGE_KEY, JSON.stringify(fileState))
+  } catch {
+    // localStorage may be unavailable (private mode quota)
+  }
+}
+
+// Export settings (exportPrefs) survive a reload under their own key: the score key holds a
+// bare Score, with no room for envelope data. Every access is try/catch.
+export function parseExportPrefs(raw: string | null): ExportPrefs {
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw)
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function loadExportPrefs(): ExportPrefs {
+  try {
+    return parseExportPrefs(localStorage.getItem(EXPORT_PREFS_LOCALSTORAGE_KEY))
+  } catch {
+    return {}
+  }
+}
+
+// An empty object clears the key, so New Score leaves nothing behind.
+function saveExportPrefs(prefs: ExportPrefs) {
+  try {
+    if (Object.keys(prefs).length === 0) localStorage.removeItem(EXPORT_PREFS_LOCALSTORAGE_KEY)
+    else localStorage.setItem(EXPORT_PREFS_LOCALSTORAGE_KEY, JSON.stringify(prefs))
   } catch {
     // localStorage may be unavailable (private mode quota)
   }
@@ -117,9 +148,12 @@ function backUpRawStorage(raw: string) {
 
 const hydration = loadScore()
 // No stored score (sample) or a failed hydration → start clean.
-const hydratedFileState: FileState = hydration.recovery === null && hasStoredScore()
+const hasCleanStoredScore = hydration.recovery === null && hasStoredScore()
+const hydratedFileState: FileState = hasCleanStoredScore
   ? loadFileState()
   : { currentFilename: "", isDirty: false }
+// Same rule for export settings: they belong to a stored score, never to the sample.
+const hydratedExportPrefs: ExportPrefs = hasCleanStoredScore ? loadExportPrefs() : {}
 
 function hasStoredScore(): boolean {
   try {
@@ -257,7 +291,7 @@ export const useEditorStore = create<EditorStore>()(
         validationWarningOpen: false,
         storageRecovery: hydration.recovery,
       },
-      exportPrefs: {},
+      exportPrefs: hydratedExportPrefs,
       // Every call marks the score dirty. Open/save follow up with their own
       // setUiState({ isDirty }) to clear it once the score matches disk.
       setScore: (score) =>
@@ -331,7 +365,10 @@ export const useEditorStore = create<EditorStore>()(
         }),
       setUiState: (patch) =>
         set((state) => ({ uiState: { ...state.uiState, ...patch } })),
-      setExportPrefs: (prefs) => set({ exportPrefs: prefs }),
+      setExportPrefs: (prefs) => {
+        saveExportPrefs(prefs)
+        set({ exportPrefs: prefs })
+      },
     }),
     {
       partialize: (state) => ({ score: state.score }),

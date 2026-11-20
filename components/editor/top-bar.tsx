@@ -188,7 +188,7 @@ export function TopBar({
               <Upload className="mr-2 h-4 w-4" />
               Import MusicXML...
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={onExportMusicXml} disabled>
+            <DropdownMenuItem onClick={onExportMusicXml}>
               <Download className="mr-2 h-4 w-4" />
               Export MusicXML
             </DropdownMenuItem>
