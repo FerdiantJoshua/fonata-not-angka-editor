@@ -289,8 +289,8 @@ Note input is keyboard-first. A **cursor** (highlighted cell) shows the active i
 | `0` | Enter rest |
 | `← →` | Move cursor left / right by one note |
 | `↑ ↓` | Move cursor to voice above / below (multi-voice mode) |
-| `Ctrl+↑` | Raise octave (add dot above) |
-| `Ctrl+↓` | Lower octave (add dot below) |
+| `Ctrl+↑` | Raise octave (add dot above). With 2+ notes selected: raise the whole range one octave |
+| `Ctrl+↓` | Lower octave (add dot below). With 2+ notes selected: lower the whole range one octave |
 | `Shift+S` | Toggle sharp on selected note |
 | `Shift+F` | Toggle flat on selected note |
 | `/` | Toggle sharp on selected note (quick alias for `Shift+S`; no-op on rest/dot) |
@@ -763,7 +763,7 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 |---|---|
 | Auto-save (localStorage) | Score saved every 30s and on every significant edit. Survives browser refresh without user action. |
 | Save to file (`Ctrl+S`) | Exports a `.notangka`-format file (JSON) to disk with the `.fonata` extension (v33). A file that was opened under another name keeps that name as the suggested save name. The JSON is written compact — no indentation or whitespace — to keep files small. |
-| Open file (`Ctrl+O`) | Loads `.fonata`, legacy `.notangka` or `.json` from disk. MusicXML opens through File → Import, never through `Ctrl+O`. The extension is only a file-picker filter — the contents decide whether the file loads. |
+| Open file (`Ctrl+O`) | Loads `.fonata`, legacy `.notangka` or `.json` from disk. MusicXML opens through File → Import MusicXML… (§3.19), never through `Ctrl+O`. The extension is only a file-picker filter — the contents decide whether the file loads. |
 | New score (`Ctrl+N`) | Opens setup panel. Prompts to save if unsaved changes. |
 | Recent scores (browser) | **File → Recent**: up to 10 scores kept in this browser (IndexedDB). The current score is stored there before New, Open or a restore replaces it. Details below. |
 
@@ -898,11 +898,30 @@ Run: File → Export MusicXML → pick settings → Export. Downloads `<title>.m
 
 #### Import
 
-- File → Import → MusicXML converts absolute pitch (C4, D4…) to scale degrees (1, 2…) relative to the detected key.
-- If no key is present in the file, the app prompts the user to specify it.
-- Up to 5 voices (parts) supported in v1.
-- Lyrics, slurs, ties, dynamics, and tempo imported where present.
-- A **conversion report** is shown for unsupported or ambiguous elements.
+Run: File → Import MusicXML… → pick a `.musicxml` / `.xml` file → set the dialog → Import. Cancel at any step leaves everything as it was.
+
+1. **Unsaved changes** are asked about first, same prompt as Open. The score you replace goes to File → Recent.
+2. **Unreadable files** show a toast and change nothing: broken XML, a non-`score-partwise` root, no note or rest in any part, or a compressed `.mxl` (says to export uncompressed). `Ctrl+O` never accepts MusicXML.
+3. **Dialog.** One row per **candidate** = one (part, staff, voice) found in the file. Each included candidate becomes one Fonata part.
+   - Up to **10** included. Extra candidates start excluded. Import is disabled with none included.
+   - **Key** and **Tonic mode** are prefilled from the first `<key>` (minor `<mode>`, or no `<mode>` and the lowest voice ending on the relative minor's tonic → La, else Do). No key → C / Do.
+   - **Base octave** (1–7, default 4) and per-candidate **Octave shift** (−2…+2, default 0), same meaning as in the export dialog. The shift is **never guessed** from clef or range.
+   - Each row shows a live dot range ("−2 … +1 dots"). It turns red and counts notes past ±4 dots.
+4. **Replace.** The new score has no file name and is marked "not in a file". `exportPrefs.musicxml` holds the chosen base octave, shifts and clefs (F clef → Bass, G with octave −1 → Treble 8vb, else Treble), so exporting again reuses them.
+5. **Report.** If anything was dropped, rounded, respelled or guessed, a modal lists each kind once with a count and up to 5 bar numbers (pickup = bar 0). Otherwise a toast says how many parts and bars came in.
+
+Rules (details: the §4.4 table and §4.4.1):
+
+- **Pitch:** degree = letter steps from the key's tonic letter + 1. Octave dots = written octave − base octave − shift − 1 when the letter wraps past B. Tonic mode never changes the result. A note beyond ±4 dots is kept, and reported.
+- **Accidentals:** from `<alter>` against the key signature, per note. Printed `<accidental>` marks are ignored. A double sharp/flat against the key is respelled to the neighbouring letter (reported).
+- **Keys outside the list:** seven sharps → stored as Db, seven flats → B. The numerals are the same.
+- **Lengths** come from `<type>`, dots and `<time-modification>`, never `<duration>`. `<duration>` only places notes in time and finds gaps.
+- **Bars are filled to length** with rests. A bar that runs over stays as written and shows as invalid.
+- **Notes split at beats** like typed notes (`splitRunAtBeats`, shared with entry). A pickup bar counts beats from its end.
+- **Ties between equal pitches become sustain dots**, across barlines too. Tuplets and notes carrying a lyric, articulation or slur mark stay a `tied` note.
+- **Chords → divisi.** Own files keep file order. Foreign chords sort high → low, top 3 kept.
+- **Not imported:** layout (breaks, page size, margins, colours), `.mxl`, `score-timewise`, voices above 1 (each voice is its own part), grace notes, most ornaments (counted in the report).
+- **Modulation cues** come back as plain text.
 
 ### 3.20 Pagination and PDF Export
 
@@ -1301,8 +1320,8 @@ All music data maps to standard MusicXML 4.0 with **no custom extensions**. Expo
 | Accents, staccato, fermata | `<accent>`, `<staccato>`, `<fermata>` in `<notations>` | Standard |
 | Tuplets | `<time-modification>` + `<tuplet>` in `<notations>` | Standard |
 | Divisi (`Note.divisi`) | A chord: the host `<note>`, then one `<note>` with `<chord/>` per split pitch, copying the host's duration, type, time-modification and voice | Ties, slurs, articulations, lyrics on the host only. Import: a `<chord/>` note becomes a split pitch on the preceding note (own files keep file order; foreign chords sort high → low; more than 3 pitches keeps the top 3 and warns). A chord can't hold a rest, hence no rest in `DivisiPitch`. |
-| Chords (`Score.chords`) | `<harmony>` in the first included part, at its beat (`<offset>` when inside a note). Root and `/bass` are parsed; the rest of the text goes to `<kind text="…">` with the closest standard kind, else `other`; no leading note name → kind `none`. | Exported even when `showChords` is off. Import: not yet. |
-| Rehearsal marks (`"rehearsal"` annotation) | `<rehearsal>` in `<direction>` at the start of the measure | First included part. Import: not yet. |
+| Chords (`Score.chords`) | `<harmony>` in the first included part, at its beat (`<offset>` when inside a note). Root and `/bass` are parsed; the rest of the text goes to `<kind text="…">` with the closest standard kind, else `other`; no leading note name → kind `none`. | Exported even when `showChords` is off. Import: text = root + `kind@text` (else the standard suffix for the kind) + `/bass`; a `none` kind uses its text, else "N.C."; the first chord per beat wins. |
+| Rehearsal marks (`"rehearsal"` annotation) | `<rehearsal>` in `<direction>` at the start of the measure | First included part. Import: read from the first included part only, cut to 4 characters, one per bar. |
 | Hairpins | `<wedge type="crescendo/diminuendo/stop">` | Stop goes after the end note. |
 | Navigation | `<segno/>` / `<coda/>` at the measure start, `<words>` at the measure end, each with the matching `<sound>` attribute | `dacapo`, `dalsegno`, `tocoda`, `fine`. |
 | Modulation cue | `<words>` holding the raw value | Plain text. |
@@ -1364,7 +1383,8 @@ The importer treats each `<note>` (or `<rest>`) according to its tuplet membersh
   - `<rest type="half"/>` → `[rest quarter, rest quarter]`.
   - `<rest type="half"><dot/>` (3 quarters) → `[rest quarter, rest quarter, rest quarter]`.
   - Sub-quarter rests with `<dot/>` are not splittable into rest+dot at the data layer; the importer expands them into a sequence of equal-duration tied rests at the dot's halving size where possible, falling back to the original duration if no clean expansion exists. (Practical impact: dotted rests below the quarter level are rare; for M1 we accept that round-trip may not be lossless for these.)
-- Tied note chains import as-is (sequence of independent notes/rests with `tied: true`); the importer does not re-coalesce them into dot patterns.
+- **Ties import as sustain dots (2026-11-20).** A tie between equal pitches turns the second note into dots, also across a barline. It stays a `tied` note when either note is in a tuplet or the second note has a lyric, articulation or slur mark. A tie into a different pitch is dropped (reported).
+- **Beat split.** After the merge, each non-tuplet note-plus-dots run is cut at beat boundaries, the same result as typing it (a syncopated quarter in 2/4 → eighth + eighth dot). Rests are cut too. Fonata data that was never beat-split comes back split.
 
 ##### Examples
 
@@ -1828,7 +1848,7 @@ All resolved. This section is now a decision log — the outcome of each questio
 | **M7.5-fix — Post-M7.5 fixes & adjustments** | Nine issues surfaced by manual use of the M7.5 build, in one change: annotation glyphs get bounding-rect hit targets (§3.11); deleting an annotation auto-reselects the remaining top-of-stack member (§3.11); `Alt+↑/↓` cycles a co-located annotation stack (§3.11); native browser text selection disabled on the canvas (§5.2); right-click "Collapse to multi-rest" honors an active multi-measure selection (§3.15, §5.2); manual line break reframed as "after bar N" (UI mapping only — stored semantics and persisted data unchanged, §3.13); lyrics-mode draft syllable renders as a transient overlay even with no committed lyrics in the row yet (§3.10); mid-score time signature change UI — dialog (`Ctrl+Shift+K`), `Measure.timeSignatureChange` mutation, meter-change label rendering, and the layout engine's beat-boundary/overline-grouping math now honoring the *effective* (not just score-level) time signature, closing the M1 known limitation (§2.4, §3.11); selection-first tuplet toggle (`Alt+2`–`Alt+7`, apply + un-tuplet) implementing the previously-unbuilt §3.5. |
 | **select-mode-editing-and-layout-fixes** | Select mode becomes the edit mode (§3.4.2): `1`–`7`/`0` replace the cursor note's pitch/rest in place, `Shift+1`–`6` re-place its duration, cursor never moves, cursor-note-only (no batch range edit). Toolbar is a two-way note inspector shared with the properties panel via one dispatch vocabulary (§3.9); pre-armed `activeAccidental`/`activeArticulations` entry state removed (§7.18) — every accidental/articulation gesture applies to an existing note in both modes. Three independent defects fixed: line-break toggle targeting a collapsed multi-rest block now maps to the block's head measure, not an interior index (§3.13); a key change's tonic mode is localized to that change (`Measure.keyChange: { key, tonicMode }`, §4.3) instead of rewriting `Score.tonicMode`; rows carrying a key-change or meter-change label reserve a conditional label band so labels never overlap tall overline stacks or tuplet brackets (§4.5). |
 | **editing-ergonomics-batch** | Seven editing-ergonomics fixes, no measure-model change; format 3.2 → 3.3 (additive): `ScoreDisplaySettings.lyricFontSize` (§3.10, §4.3, §4.5) with verse spacing and syllable widths scaling to it; lyrics-mode range selection (`Shift+←/→`), range clear and a separate lyric clipboard (`Ctrl+C/X/V`, §3.10, §3.8); range `Delete` over notes with attachment cleanup (§3.8); bar-number box shares height with the top bands (§3.12, §4.5 — `RowLayout.barNumberBoxBottom` replaced by `bandStackTop` / `barNumberBoxTop`); toolbar mode buttons via the shared `enterMode` (§3.9, §5.1); `B` opens measure properties (§3.8). |
-| **M8 — Import / Export** | MusicXML export (full, standard 4.0), MusicXML import (pitch → scale degree conversion), `.notangka` file format with versioning, PDF export via browser print. |
+| **M8 — Import / Export** | MusicXML export (full, standard 4.0), MusicXML import (§3.19: dialog, pitch → scale degree, ties → dots, beat split, report; shipped 2026-11-20), `.notangka` file format with versioning, PDF export via browser print. |
 | **Anacrusis** | Pickup bar via per-bar `MeasureProperty.partialLength` (format 3.4). Measure-panel "Partial bar" control (`setMeasurePartialLength`), New Score pickup field, 0-based bar numbers, bar 0 outside `measuresPerRow`, validation/beaming/entry/annotation offsets/new-part/collapse following each bar's own length, emergency `Ctrl+Alt+Shift+Delete`/`Insert` (§2.4, §3.1, §3.8, §3.12, §3.15, §4.3, §4.5). |
 | **M9 — Polish & release** | Keyboard shortcut overlay (`?`), error states, user feedback toasts, score setup dialog, print settings dialog. Deploy to Cloudflare Pages. |
 

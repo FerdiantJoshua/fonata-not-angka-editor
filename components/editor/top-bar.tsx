@@ -184,7 +184,7 @@ export function TopBar({
               Print / Export PDF...
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={onImportMusicXml} disabled>
+            <DropdownMenuItem onClick={onImportMusicXml}>
               <Upload className="mr-2 h-4 w-4" />
               Import MusicXML...
             </DropdownMenuItem>

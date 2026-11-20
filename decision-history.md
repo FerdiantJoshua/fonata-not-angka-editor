@@ -6,11 +6,48 @@ Organized newest-first by change/milestone.
 
 ---
 
+## musicxml-import (2026-11-20)
+
+Change: `openspec/changes/musicxml-import`. Spec v0.38. Format stays 3.9. Shipped in one pass.
+
+Next action if something looks wrong: read the spec's §3.19 Import first, then the numbered decisions below.
+
+1. **Two phases.** `scan` describes the file once (candidates, key, ranges). `build` runs with the dialog's choices. No React, no store.
+2. **`fast-xml-parser` with `preserveOrder`.** Meaning depends on sibling order (`<backup>`, `<forward>`, `<chord/>`). DOCTYPE is ignored, no external DTD is loaded. `.mxl` is caught by the ZIP signature on the bytes, so a renamed file is still caught.
+3. **Candidate = (part, staff, voice).** Every voice is its own Fonata part. `Note.voice` stays 1. Cap 10 included.
+4. **Times in ticks (120 per quarter).** Lengths come from `<type>`; `<duration>` only places notes and finds gaps. A disagreement keeps the type and is reported once.
+5. **Pitch = the export formula backward.** Octave shift is never guessed. Double alterations are respelled to the neighbouring letter. Seven sharps / flats are stored as Db / B with the true tonic kept for the degree math (revises exploration item A22: `key-mapping.ts` is not extended).
+6. **Rhythm order: runs → tie merge → beat split.** The merge goes first because a merged tie can cross a beat; the split then puts the dots on beat boundaries, like typed notes.
+7. **Tie merge (user choice, 2026-11-20).** Equal-pitch ties become sustain dots, across barlines. Tuplets and notes with a lyric, articulation or slur mark keep `tied`. Ties into a different pitch are dropped and reported.
+8. **Beat split shares code with typing.** `splitRunAtBeats` + `ticksBeforeBoundary` were extracted from `handleBeatCrossing`. A characterization test (`beat-crossing.test.ts`) pinned the old outputs first.
+9. **Tuplets with `actual` outside 2–11 or nested** import as plain notes and are reported (the fixture's 13:16 bar does this).
+10. **Chords → divisi.** Own files (`<software>Fonata`) keep file order. Foreign chords sort high → low, top 3 kept.
+11. **Range octave shift** (`shiftOctaveOnRange`, `Ctrl+↑/↓` and toolbar on 2+ selected notes). Blocked when an in-range pitch would pass ±4. A note already beyond ±4 moves freely; `shiftOctaveValue` stops the single-note toggle from pulling it back to 4. Needed because an import can leave notes beyond ±4.
+12. **Report** = closed kind union, one line per kind, count + first 5 bars (pickup = bar 0).
+13. **Score-wide marks read from the lead part only** (tempo, navigation, rehearsal). Other parts usually repeat them. Chords are read from every part, first per beat wins.
+14. **Pickup detection** = the longest included candidate in bar 1 is shorter than the meter. A pickup bar's missing time is filled at its start.
+
+Known limitations from the round-trip test (`import/round-trip.test.ts` compares what sounds, not how runs are cut):
+
+- Import re-splits notes at beats. Fonata data that was never beat-split (e.g. a dotted eighth that crosses a beat) comes back split. Same sound.
+- A tie between equal pitches comes back as sustain dots.
+- A natural sign comes back as no accidental (same pitch).
+- A tie into a different pitch is dropped.
+- A bar whose length differs from its meter (invalid bars) comes back filled to length. The test skips those bars.
+- `repeatEnd` hides `barlineEnd`, so a bar that had both comes back with a normal barline.
+- A whole-bar rest comes back as the standard rest bar for the meter.
+- A tempo's words sitting in a separate `<direction>` from its metronome stay text, not the tempo label.
+- A key that appears differently in another included part is reported, not applied.
+
+Manual check against MuseScore 4 (task 8.4) is **not done**: no MuseScore here. The MuseScore 3.6.2 fixture imports clean in the browser (4 parts, 11 bars; only the 13:16 bar is reported).
+
+---
+
 ## musicxml-export (2026-11-20)
 
 Change: `openspec/changes/musicxml-export`. Spec v0.38. App 0.3.0. Format stays 3.9.
 
-- **Hand-written serializer, no XML library at runtime.** `fast-xml-parser` is a dev/test tool for now. Import will use it.
+- **Hand-written serializer, no XML library at runtime.** `fast-xml-parser` is used by import (see musicxml-import above).
 - **`src/io/musicxml/` is a folder of pure modules.** One job each (see CLAUDE.md File Map). Import reuses `pitch`, `chord-text`, divisions.
 - **Pitch is computed per note.** Not angka accidentals don't carry through a bar, so `<alter>` never looks at earlier notes. `<accidental>` marks are a second, display-only pass using Western bar rules.
 - **Base octave + per-part octave shift + clef**, chosen in the export dialog, saved in `exportPrefs.musicxml`. No auto-guessing of register.

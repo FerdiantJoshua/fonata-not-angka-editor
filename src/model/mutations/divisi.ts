@@ -1,8 +1,8 @@
 import type { Score, Note, Accidental, DivisiPitch } from "../types"
-import { MAX_OCTAVE, MAX_DIVISI_LINES } from "../constants"
+import { MAX_DIVISI_LINES } from "../constants"
+import { shiftOctaveValue } from "../accessors/note-factory"
 import { voiceLineCount } from "../accessors/access"
 import type { CursorPosition } from "../../store/useEditorStore"
-import { clamp } from "@/lib/utils"
 
 // Split-pitch edits on Note.divisi. Line 1 is the note's own pitch (edited by the normal
 // note mutations); lines 2–3 live in divisi[0..1]. Each function returns the same score
@@ -62,7 +62,7 @@ export function updateDivisiPitch(
       if (i !== line - 2) return pitch
       const octave = patch.octaveDelta === undefined
         ? pitch.octave
-        : clamp(pitch.octave + patch.octaveDelta, -MAX_OCTAVE, MAX_OCTAVE)
+        : shiftOctaveValue(pitch.octave, patch.octaveDelta)
       const accidental = patch.toggleAccidental === undefined
         ? pitch.accidental
         : pitch.accidental === patch.toggleAccidental ? null : patch.toggleAccidental

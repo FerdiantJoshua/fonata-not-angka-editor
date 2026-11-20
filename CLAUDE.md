@@ -13,6 +13,7 @@
 | UI components | Radix UI / shadcn — `components/ui/` |
 | Score rendering | Custom SVG renderer — `src/renderer/*` + `src/components/editor/ScoreCanvas.tsx` |
 | State | Zustand (`useEditorStore`) + zundo (undo/redo) |
+| XML | `fast-xml-parser` (runtime dependency, MusicXML import) |
 | Dev | `pnpm dev` |
 
 Next.js → Vite migration is done. Entry: `index.html` → `src/main.tsx` → `src/App.tsx`.
@@ -37,12 +38,12 @@ src/model/                              data layer
     ticks.ts     tick math: durationTicks, noteTicks (tuplet-aware), computeNoteTicks
     id.ts        makeId() — the only id generator
     factory.ts   createMeasure(timeSignature) — pre-fills rests per §3.1; createMeasureProperty(barlineEnd) — one Score.measureProperties entry
-    note-factory.ts   makeRest, makeDot, remapNoteIds, greedyFill
+    note-factory.ts   makeRest, makeDot, remapNoteIds, greedyFill, shiftOctaveValue, splitRunAtBeats/ticksBeforeBoundary (beat split shared by typing and MusicXML import)
     ties.ts      buildTieTargets — tied note → next non-dot note (skips its sustain dots, crosses barlines); used by the tie renderer and the row-height budget
   accessors/chords.ts                   chordSlotTicks (the one slot definition), soundingNoteAt, chord position helpers
   mutations/chords.ts                   setChord, clearChordsInRange, chord shifts for measure edits
   mutations/                            all score mutations — import path @/src/model/mutations
-    entry.ts        placeSequence, insert note/rest/dot, replaceInPlaceAtCursor, replaceDurationAtCursor,
+    entry.ts        placeSequence, insert note/rest/dot, replaceInPlaceAtCursor, replaceDurationAtCursor, shiftOctaveOnRange (Ctrl+↑/↓ on a 2+ note selection),
                      insertIntoTupletGroup, deleteAtCursor, per-note toggles
     navigation.ts    moveCursor, moveToNext/PrevMeasure, groupHeadAndSize, resolveNoteSequence
     selection.ts     extendSelection, collapseSelection, toggleSlurOnSelection, removeSlurById
@@ -73,6 +74,15 @@ src/io/                                 bytes ↔ Score pipeline, shared by file
     chord-text.ts    parseChordText — root/bass/kind for <harmony>
     timeline.ts      directions, chords, tempo placed on a measure (offset when inside a note)
     export.ts        serializeMusicXml(score, prefs, { includedPartIds }) — header, credits, parts, measures
+  musicxml/import/   File → Import MusicXML. read → scan (feeds the dialog) → build (with the dialog's choices). Pure, no React:
+    read.ts          fast-xml-parser (preserveOrder) → XmlElement tree; MusicXmlImportError kinds (broken, timewise, compressed, no-music)
+    scan.ts          walks the file once: candidates (part, staff, voice), times in ticks, key/mode prefill, Fonata-made flag
+    pitch.ts         written pitch → degree/octave/accidental (export formula backward), key regimes, dot-range hint (dotRangeOf)
+    rhythm.ts        one candidate's events → Notes: §4.4.1 expansion, gap fill, tie merge, beat split (splitRunAtBeats), tuplets
+    directions.ts    directions + harmonies → annotations, chords, score tempo; anchoring to notes
+    build.ts         buildScoreFromMusicXml(scan, choices, previousScore, fileName) → { score, exportPrefs, report }
+    report.ts        ReportCollector: closed kind union, one line per kind, first 5 bars
+    types.ts         shapes shared by the above
   migrations.ts      resolveMigrationChain/applyMigrationChain (matched by MAJOR version) + the 1.4 → 2.0 migration (lifts Measure's five score-wide fields into Score.measureProperties) + the 2.0 → 3.0 migration (coerces retired repeatOpen/repeatClose barlineEnd values, defaults voltas)
 
 src/renderer/                           12-pass pure SVG renderer, see CLAUDE.md §Rendering below
@@ -110,6 +120,8 @@ src/lib/platform.ts                    IS_MAC, shortcutLabel/keyTokenLabel — C
 `@` alias points at repo root, so these resolve as-is from `src/App.tsx`:
 
 ```
+components/editor/musicxml-import-dialog.tsx (File → Import MusicXML: key, tonic mode, base octave, per-candidate include/name/shift + dot-range hint),
+                   conversion-report-dialog.tsx (list shown after an import that dropped or guessed anything),
 components/editor/toolbar.tsx, top-bar.tsx, voice-panel.tsx, properties-panel.tsx,
                    keyboard-shortcuts-modal.tsx, new-score-dialog.tsx,
                    key-change-dialog.tsx, time-signature-dialog.tsx,

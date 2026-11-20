@@ -1,0 +1,129 @@
+// Export a score, import the file with the same settings, compare the music.
+// Compared apart from the listed exceptions (see "Fonata exports round-trip" in the import spec):
+// ids, modulation cues (come back as text), ties between equal pitches (come back as sustain dots).
+import { describe, it, expect } from "vitest"
+import { readFileSync, readdirSync } from "node:fs"
+import { resolve } from "node:path"
+import type { Note, Part, Score } from "@/src/model"
+import { DEFAULT_DIVISION } from "@/src/model"
+import { expectedMeasureLength, noteTicks } from "@/src/model/accessors"
+import { DEMO_SCORE } from "@/src/model/demo-score"
+import { parseNotangka } from "../../notangka-file"
+import { openingKeyName, readMusicXmlPrefs, serializeMusicXml } from "../index"
+import { buildScoreFromMusicXml } from "./build"
+import { readMusicXml } from "./read"
+import { scanMusicXml } from "./scan"
+
+const SAMPLE_DIR = resolve(__dirname, "../../../../sample")
+
+function roundTrip(score: Score, exportPrefs: Record<string, unknown>): Score {
+  const prefs = readMusicXmlPrefs(exportPrefs)
+  const visible = score.parts.filter((part) => part.visible)
+  const xml = serializeMusicXml(score, prefs, { includedPartIds: visible.map((part) => part.id) })
+  const scan = scanMusicXml(readMusicXml(xml))
+  const result = buildScoreFromMusicXml(scan, {
+    keyName: openingKeyName(score),
+    tonicMode: score.tonicMode === "la" ? "la" : "do",
+    baseOctave: prefs.baseOctave,
+    candidates: scan.candidates.map((candidate, index) => ({
+      id: candidate.id, included: true, name: visible[index].name,
+      octaveShift: prefs.parts[visible[index].id]?.octaveShift ?? 0,
+    })),
+  }, score, "round-trip.musicxml")
+  return result.score
+}
+
+// ── Canonical form ──────────────────────────────────────────────────────────
+// Import re-splits notes at beats and turns a tie between equal pitches into sustain dots, so a
+// score is compared by what sounds, not by how its runs are cut:
+// - a note and its sustain dots = one span with a total length
+// - a note tied to an equal pitch continues the span before it
+// - adjacent rests = one span
+// - a natural sign is no accidental
+// A bar whose length differs from its meter (an invalid bar) is skipped: import fills bars to length.
+type Token =
+  | { kind: "continuation"; ticks: number }
+  | { kind: "rest"; ticks: number }
+  | { kind: "note"; pitch: string; ticks: number; articulations: string[] }
+  | { kind: "tuplet"; pitch: string; duration: string; ratio: string; position: string }
+
+const pitchKey = (note: Note) =>
+  JSON.stringify([note.degree, note.octave, note.accidental === "natural" ? null : note.accidental,
+    (note.divisi ?? []).map((pitch) => [pitch.degree, pitch.octave, pitch.accidental === "natural" ? null : pitch.accidental])])
+
+function tokensOf(part: Part, previousTail: { note: Note | null }): Token[][] {
+  return part.measures.map((measure) => {
+    const tokens: Token[] = []
+    for (const note of measure.notes) {
+      if (note.tuplet) {
+        tokens.push({ kind: "tuplet", pitch: note.type === "note" ? pitchKey(note) : note.type, duration: note.duration,
+          ratio: `${note.tuplet.ratio.actual}:${note.tuplet.ratio.normal}`, position: note.tuplet.position })
+        previousTail.note = null
+        continue
+      }
+      const ticks = noteTicks(note)
+      const last = tokens[tokens.length - 1]
+      if (note.type === "dot") {
+        if (last && "ticks" in last) last.ticks += ticks
+        else tokens.push({ kind: "continuation", ticks })
+        continue
+      }
+      if (note.type === "rest") {
+        if (last?.kind === "rest") last.ticks += ticks
+        else tokens.push({ kind: "rest", ticks })
+        previousTail.note = null
+        continue
+      }
+      const continuesTie = previousTail.note?.tied === true && pitchKey(previousTail.note) === pitchKey(note)
+      if (continuesTie) {
+        if (last && "ticks" in last) last.ticks += ticks
+        else tokens.push({ kind: "continuation", ticks })
+      } else {
+        tokens.push({ kind: "note", pitch: pitchKey(note), ticks, articulations: note.articulations })
+      }
+      previousTail.note = note
+    }
+    // A bar that ends on a dot run keeps its tie state: the sounding note is still the last one.
+    return tokens
+  })
+}
+
+function isFullBar(score: Score, part: Part, measureIndex: number): boolean {
+  const expected = expectedMeasureLength(score, measureIndex)
+  const stored = part.measures[measureIndex].notes.reduce((sum, note) => sum + noteTicks(note), 0)
+  return Math.abs(stored - (4 * DEFAULT_DIVISION * expected.numerator) / expected.denominator) < 0.5
+}
+
+function differences(original: Score, imported: Score): string[] {
+  const problems: string[] = []
+  const visible = original.parts.filter((part) => part.visible)
+  if (imported.parts.length !== visible.length) return [`part count ${imported.parts.length} vs ${visible.length}`]
+  if (imported.measureProperties.length !== original.measureProperties.length) {
+    return [`bar count ${imported.measureProperties.length} vs ${original.measureProperties.length}`]
+  }
+  visible.forEach((part, partIndex) => {
+    const expected = tokensOf(part, { note: null })
+    const actual = tokensOf(imported.parts[partIndex], { note: null })
+    expected.forEach((tokens, measureIndex) => {
+      if (!isFullBar(original, part, measureIndex)) return
+      if (JSON.stringify(tokens) !== JSON.stringify(actual[measureIndex])) problems.push(`${part.name} bar ${measureIndex + 1}`)
+    })
+  })
+  return problems
+}
+
+describe("round trip: export → import", () => {
+  it("DEMO_SCORE keeps every part's notes", () => {
+    const imported = roundTrip(DEMO_SCORE, {})
+    expect(differences(DEMO_SCORE, imported)).toEqual([])
+  })
+
+  const samples = readdirSync(SAMPLE_DIR).filter((name) => /\.(fonata|notangka)$/.test(name))
+  it.each(samples)("%s", (name) => {
+    const parsed = parseNotangka(readFileSync(resolve(SAMPLE_DIR, name), "utf8"))
+    if (parsed.kind === "hard-failure") return
+    const imported = roundTrip(parsed.score, parsed.exportPrefs)
+    // Printed so a mismatch names its bars; the assertion keeps the test red until each is fixed or listed.
+    expect(differences(parsed.score, imported)).toEqual([])
+  })
+})

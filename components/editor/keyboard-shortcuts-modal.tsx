@@ -65,8 +65,8 @@ const shortcutGroups: ShortcutGroup[] = [
     shortcuts: [
       { keys: ["1 – 7"], description: "Enter note (scale degree)" },
       { keys: ["0"], description: "Enter rest" },
-      { keys: ["Ctrl", "↑"], description: "Raise octave (dot above)" },
-      { keys: ["Ctrl", "↓"], description: "Lower octave (dot below)" },
+      { keys: ["Ctrl", "↑"], description: "Raise octave (dot above). With 2+ notes selected, raises the whole range" },
+      { keys: ["Ctrl", "↓"], description: "Lower octave (dot below). With 2+ notes selected, lowers the whole range" },
       { keys: ["Shift", "S"], description: "Toggle sharp" },
       { keys: ["Shift", "F"], description: "Toggle flat" },
       { keys: ["/"], description: "Toggle sharp (alias)" },

@@ -1,6 +1,6 @@
 # Exploration: MusicXML Import / Export (M8 change 2)
 
-**Status:** All questions resolved. Change 2a `musicxml-export` proposed (2026-11-18) at `openspec/changes/musicxml-export/` and refreshed against commits up to `4e02641` (2026-11-20). Export shipped and archived (`2026-11-20-musicxml-export`). Change 2b `musicxml-import` proposed (2026-11-20) at `openspec/changes/musicxml-import/`.
+**Status:** Import shipped 2026-11-20 as `musicxml-import` (see `decision-history.md`). All questions resolved. Change 2a `musicxml-export` proposed (2026-11-18) at `openspec/changes/musicxml-export/` and refreshed against commits up to `4e02641` (2026-11-20). Export shipped and archived (`2026-11-20-musicxml-export`). Change 2b `musicxml-import` proposed (2026-11-20) at `openspec/changes/musicxml-import/`.
 **Last updated:** 2026-11-20
 
 ## What We're Exploring

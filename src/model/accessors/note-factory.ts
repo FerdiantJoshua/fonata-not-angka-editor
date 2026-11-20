@@ -1,6 +1,7 @@
 import type { Duration, Note } from "../types"
 import { makeId } from "./id"
 import { durationTicks } from "./ticks"
+import { MAX_OCTAVE } from "../constants"
 
 // Shared Note construction. Rest and dot literals were previously written out
 // inline (~6 sites across mutations.ts and factory.ts); a "dot" is an independent
@@ -77,4 +78,46 @@ export function greedyFill(ticks: number, make: (duration: Duration, index: numb
     }
   }
   return notes
+}
+
+// One octave step. A pitch inside ±MAX_OCTAVE is clamped to it, as before.
+// A pitch already outside (imported files can have them) moves by the full step,
+// so Ctrl+↓ never pulls a 6-dot note up or down to 4.
+export function shiftOctaveValue(octave: number, delta: number): number {
+  const shifted = octave + delta
+  if (Math.abs(octave) > MAX_OCTAVE) return shifted
+  return Math.max(-MAX_OCTAVE, Math.min(MAX_OCTAVE, shifted))
+}
+
+// Ticks a run starting at `offsetTicks` can fill before it would cross a beat (or the bar's end).
+// - Pickup beats count from the bar's end: pass the bar's beat offset as `pickupOffsetTicks`.
+// - `barLengthTicks` stops a short closing bar from letting a note spill over.
+export function ticksBeforeBoundary(
+  offsetTicks: number,
+  beatTicks: number,
+  pickupOffsetTicks: number,
+  barLengthTicks: number,
+): number {
+  const ticksWithinBeat = (offsetTicks + pickupOffsetTicks) % beatTicks
+  const remainingInBeat = ticksWithinBeat === 0 ? beatTicks : beatTicks - ticksWithinBeat
+  const remainingInBar = barLengthTicks - offsetTicks
+  return remainingInBar > 0 ? Math.min(remainingInBeat, remainingInBar) : remainingInBeat
+}
+
+// One run of `totalTicks` that crosses a beat, split so it never does:
+//   • the part up to the boundary = a head + continuation notes,
+//   • the overflow = continuation notes only.
+// Shared by typing a note (entry.ts) and MusicXML import, so both place notes the same way.
+// `makeHead` builds the first note (a pitch, a rest or a leading dot); `makeContinuation` the rest.
+export function splitRunAtBeats(
+  totalTicks: number,
+  ticksBeforeBoundaryValue: number,
+  makeHead: (duration: Duration) => Note,
+  makeContinuation: (duration: Duration) => Note,
+): Note[] {
+  const first = Math.min(totalTicks, ticksBeforeBoundaryValue)
+  return [
+    ...greedyFill(first, (duration, index) => (index === 0 ? makeHead(duration) : makeContinuation(duration))),
+    ...greedyFill(totalTicks - first, makeContinuation),
+  ]
 }

@@ -9,6 +9,8 @@ import { QuickGuideDialog } from "@/components/editor/quick-guide-dialog"
 import { NewScoreDialog } from "@/components/editor/new-score-dialog"
 import { KeyChangeDialog } from "@/components/editor/key-change-dialog"
 import { MusicXmlExportDialog } from "@/components/editor/musicxml-export-dialog"
+import { MusicXmlImportDialog } from "@/components/editor/musicxml-import-dialog"
+import { ConversionReportDialog } from "@/components/editor/conversion-report-dialog"
 import { TimeSignatureDialog } from "@/components/editor/time-signature-dialog"
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu"
 import {
@@ -32,7 +34,7 @@ import {
   toggleHideWhenEmpty,
   togglePageBreak, togglePageBreakAfterMeasure,
   insertMeasureAfterCursor, deleteMeasureAtCursor, duplicateMeasure, measureHasNonRest,
-  replaceInPlaceAtCursor, replaceDurationAtCursor, shiftOctaveOnNote, toggleAccidentalOnNote,
+  replaceInPlaceAtCursor, replaceDurationAtCursor, shiftOctaveOnNote, shiftOctaveOnRange, toggleAccidentalOnNote,
   toggleArticulationOnNote, toggleTiedOnNote,
   createNewScore, DEFAULT_NEW_SCORE_SETTINGS, type NewScoreSettings,
   setRepeatStart, setRepeatEnd, setRepetitionCount,
@@ -55,12 +57,17 @@ import type { CursorPosition, EditorState } from "@/src/store/useEditorStore"
 import { parseNotangka, serializeNotangka, type ExportPrefs } from "@/src/io/notangka-file"
 import { storeRecentScore, type RecentScoreEntry } from "@/src/io/recent-scores"
 import {
-  openingKeyName, readMusicXmlPrefs, sameMusicXmlPrefs, serializeMusicXml, withMusicXmlPrefs,
-  type MusicXmlPrefs,
+  MusicXmlImportError, buildScoreFromMusicXml, openingKeyName, readMusicXml, readMusicXmlPrefs, sameMusicXmlPrefs,
+  scanMusicXml, serializeMusicXml, withMusicXmlPrefs,
+  type ImportChoices, type ImportScan, type MusicXmlPrefs,
 } from "@/src/io/musicxml"
 import { useRecentScores } from "@/src/hooks/useRecentScores"
 
-type ReplaceAction = { kind: "new" } | { kind: "open" } | { kind: "recent"; entry: RecentScoreEntry }
+type ReplaceAction =
+  | { kind: "new" }
+  | { kind: "open" }
+  | { kind: "importMusicXml" }
+  | { kind: "recent"; entry: RecentScoreEntry }
 
 export default function NotAngkaEditor() {
   const { score, editorState, uiState, exportPrefs, setScore, setEditorState, setUiState, setExportPrefs } = useEditorStore()
@@ -86,6 +93,7 @@ export default function NotAngkaEditor() {
   // File open/save (M8): hidden file input for Open, plus two confirmation dialogs
   // gating destructive actions (discard-unsaved, invalid-file-load-anyway).
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const importFileInputRef = useRef<HTMLInputElement>(null)
   // New / Open / Recent request, held while the "not in a file" dialog is open.
   const [pendingReplaceAction, setPendingReplaceAction] = useState<ReplaceAction | null>(null)
   const recentScores = useRecentScores()
@@ -180,6 +188,7 @@ export default function NotAngkaEditor() {
 
   const runReplaceAction = (action: ReplaceAction) => {
     if (action.kind === "open") openFilePicker()
+    else if (action.kind === "importMusicXml") importFileInputRef.current?.click()
     else if (action.kind === "new") setUiState({ newScoreDialogOpen: true })
     else restoreRecentScore(action.entry)
   }
@@ -190,6 +199,7 @@ export default function NotAngkaEditor() {
   }
 
   const handleOpenFileRequest = () => requestReplace({ kind: "open" })
+  const handleImportMusicXmlRequest = () => requestReplace({ kind: "importMusicXml" })
   const handleNewFileRequest = () => requestReplace({ kind: "new" })
   const handleOpenRecentRequest = (entry: RecentScoreEntry) => requestReplace({ kind: "recent", entry })
 
@@ -246,6 +256,52 @@ export default function NotAngkaEditor() {
       }
     }
     reader.readAsText(file)
+  }
+
+  // MusicXML import (spec §3.19): picker → read + scan → dialog → build → replace the score.
+  // The scan waits in state until Import or Cancel, so Cancel changes nothing.
+  const [pendingImport, setPendingImport] = useState<{ scan: ImportScan; fileName: string } | null>(null)
+  const [importReport, setImportReport] = useState<{ summary: string; lines: string[] } | null>(null)
+
+  const handleImportFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ""
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      try {
+        const scan = scanMusicXml(readMusicXml(new Uint8Array(reader.result as ArrayBuffer)))
+        setPendingImport({ scan, fileName: file.name })
+      } catch (error) {
+        const description = error instanceof MusicXmlImportError ? error.message : "That file couldn't be read as MusicXML."
+        if (!(error instanceof MusicXmlImportError)) console.error(error)
+        toast({ title: "Couldn't import file", description, variant: "destructive" })
+      }
+    }
+    reader.onerror = () => toast({ title: "Couldn't import file", description: "That file couldn't be read.", variant: "destructive" })
+    reader.readAsArrayBuffer(file)   // bytes, so a renamed .mxl is still recognised
+  }
+
+  const handleImportConfirm = (choices: ImportChoices) => {
+    if (!pendingImport) return
+    let result: ReturnType<typeof buildScoreFromMusicXml>
+    try {
+      result = buildScoreFromMusicXml(pendingImport.scan, choices, score, pendingImport.fileName)
+    } catch (error) {
+      console.error(error)
+      toast({ title: "Couldn't import file", description: error instanceof Error ? error.message : "The import failed.", variant: "destructive" })
+      setPendingImport(null)
+      return
+    }
+    archiveCurrentScore()
+    setScore(result.score)
+    setExportPrefs(result.exportPrefs)
+    setUiState({ currentFilename: "", isDirty: true })
+    setEditorState({ cursorPosition: null, selection: null, selectionAnchor: null, activePart: result.score.parts[0]?.id ?? null })
+    setPendingImport(null)
+    const summary = `Imported ${result.partCount} ${result.partCount === 1 ? "part" : "parts"}, ${result.measureCount} ${result.measureCount === 1 ? "bar" : "bars"}.`
+    if (result.report.length > 0) setImportReport({ summary, lines: result.report.map((line) => line.text) })
+    else toast({ title: "Import finished", description: summary })
   }
 
   const handleLoadInvalidFileAnyway = () => {
@@ -411,13 +467,21 @@ export default function NotAngkaEditor() {
         }
         return
       }
-      case "octaveShift":
+      case "octaveShift": {
+        const { selection, selectionAnchor } = editorState
+        if (selection && selection.length >= 2) {
+          const result = shiftOctaveOnRange(editScore, selectionAnchor?.partId ?? cursor.partId, selection, value as 1 | -1)
+          if ("error" in result) toast({ title: "Can't shift octave", description: result.error, variant: "destructive" })
+          else setScore(result.score)
+          return
+        }
         setScore(
           activeVoiceLine > 1
             ? updateDivisiPitch(editScore, cursor, activeVoiceLine, { octaveDelta: value as 1 | -1 })
             : shiftOctaveOnNote(editScore, cursor, value as 1 | -1),
         )
         return
+      }
       case "accidental": {
         const accidental = value as Accidental | null
         if (activeVoiceLine > 1) {
@@ -1171,7 +1235,7 @@ export default function NotAngkaEditor() {
         onSaveFile={handleSaveFile}
         onExportPdf={() => window.print()}
         onExportMusicXml={() => setMusicXmlDialogOpen(true)}
-        onImportMusicXml={() => {}}
+        onImportMusicXml={handleImportMusicXmlRequest}
         onUndo={() => undo()}   /* zundo's undo/redo take an optional steps count — the click MouseEvent must not leak into it */
         onRedo={() => redo()}
         canUndo={canUndo}
@@ -1386,6 +1450,25 @@ export default function NotAngkaEditor() {
         className="hidden"
         onChange={handleFileInputChange}
       />
+      <input
+        ref={importFileInputRef}
+        type="file"
+        accept=".musicxml,.xml"
+        className="hidden"
+        onChange={handleImportFileChange}
+      />
+      <MusicXmlImportDialog
+        open={pendingImport !== null}
+        onOpenChange={(open) => { if (!open) setPendingImport(null) }}
+        scan={pendingImport?.scan ?? null}
+        onImport={handleImportConfirm}
+      />
+      <ConversionReportDialog
+        open={importReport !== null}
+        onOpenChange={(open) => { if (!open) setImportReport(null) }}
+        summary={importReport?.summary ?? ""}
+        lines={importReport?.lines ?? []}
+      />
 
       <AlertDialog
         open={pendingReplaceAction !== null}
@@ -1405,7 +1488,9 @@ export default function NotAngkaEditor() {
                     ? "Starting a new score"
                     : pendingReplaceAction?.kind === "recent"
                       ? "Opening a recent score"
-                      : "Opening another file"}{" "}
+                      : pendingReplaceAction?.kind === "importMusicXml"
+                        ? "Importing a MusicXML file"
+                        : "Opening another file"}{" "}
                   replaces it here. A copy stays under File → Recent in this browser.
                 </p>
               </div>

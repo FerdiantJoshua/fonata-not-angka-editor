@@ -18,6 +18,7 @@ import {
   toggleArticulationOnNote,
   toggleTiedOnNote,
   shiftOctaveOnNote,
+  shiftOctaveOnRange,
   extendSelection,
   collapseSelection,
   toggleSlurOnSelection,
@@ -1159,8 +1160,20 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
   // Modifier shortcuts (mode-independent, require cursor)
   if (cursorPosition) {
     // Octave: Ctrl+↑ / Ctrl+↓
-    if (e.ctrlKey && e.key === "ArrowUp") { e.preventDefault(); setScore(shiftOctaveOnNote(scoreForEdit(), cursorPosition, 1)); return }
-    if (e.ctrlKey && e.key === "ArrowDown") { e.preventDefault(); setScore(shiftOctaveOnNote(scoreForEdit(), cursorPosition, -1)); return }
+    // A range of 2+ notes moves as one; otherwise just the cursor note.
+    if (e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault()
+      const delta = e.key === "ArrowUp" ? 1 : -1
+      const { selection, selectionAnchor } = editorState
+      if (selection && selection.length >= 2) {
+        const result = shiftOctaveOnRange(scoreForEdit(), selectionAnchor?.partId ?? cursorPosition.partId, selection, delta)
+        if ("error" in result) toast({ title: "Can't shift octave", description: result.error, variant: "destructive" })
+        else setScore(result.score)
+        return
+      }
+      setScore(shiftOctaveOnNote(scoreForEdit(), cursorPosition, delta))
+      return
+    }
 
     // Accidentals: Shift+S (sharp), Shift+F (flat), N (natural/remove)
     if (e.shiftKey && e.key === "S") { e.preventDefault(); setScore(toggleAccidentalOnNote(scoreForEdit(), cursorPosition, "sharp")); return }

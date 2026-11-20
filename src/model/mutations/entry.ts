@@ -4,10 +4,9 @@ import { createMeasure, createMeasureProperty } from "../accessors/factory"
 import { makeId } from "../accessors/id"
 import { noteTicks, durationTicks } from "../accessors/ticks"
 import { expectedMeasureLength, pickupBeatOffsetTicks } from "../accessors/access"
-import { makeRest, makeDot, greedyFill, withoutDivisi } from "../accessors/note-factory"
+import { makeRest, makeDot, greedyFill, withoutDivisi, shiftOctaveValue, splitRunAtBeats, ticksBeforeBoundary } from "../accessors/note-factory"
 import { locateTupletGroupRange, tupletPosition } from "./tuplets"
 import type { CursorPosition } from "../../store/useEditorStore"
-import { clamp } from "@/lib/utils"
 
 // ── Greedy fills ──────────────────────────────────────────────────────────────
 // All three fills share the greedyFill engine in ./note-factory (quarter→…→32nd
@@ -24,20 +23,11 @@ function greedyDotFill(ticks: number): Note[] {
   return greedyFill(ticks, (duration) => makeDot(duration))
 }
 
-// Decompose `ticks` into: first note = pitchNote with adjusted duration,
-// subsequent = dot notes. Fills the current-beat portion of a beat-crossing insert.
-function buildPitchAndDots(ticks: number, pitchNote: Note): Note[] {
-  return greedyFill(ticks, (duration, index) =>
-    index === 0
-      ? { ...pitchNote, id: makeId(), duration }
-      : makeDot(duration, pitchNote.voice)
-  )
-}
-
 // When an insertion crosses a beat boundary, split insertSeq so that:
 //   • The portion fitting in the current beat becomes pitch-note(s) + dot(s).
 //   • The overflow into the next beat(s)/bar(s) becomes dot note(s).
-// This keeps notes beat-aligned per not angka notation conventions.
+// This keeps notes beat-aligned per not angka notation conventions. The split itself is
+// splitRunAtBeats (shared with MusicXML import); this function only finds the cursor's offset.
 //
 // TODO (cross-bar tie improvement): when the crossing is a bar boundary (not merely a
 // beat boundary), set tied=true on the last note of the current bar and render the
@@ -52,22 +42,22 @@ function handleBeatCrossing(score: Score, cursor: CursorPosition, insertSeq: Not
 
   const cursorOffset = measure.notes.slice(0, noteIndex).reduce((s, n) => s + noteTicks(n), 0)
   const beatSize = (4 * DEFAULT_DIVISION) / score.timeSignature.denominator
-  // Pickup beats count from the bar's end.
-  const ticksWithinBeat = (cursorOffset + pickupBeatOffsetTicks(score, measureIndex)) % beatSize
-  const remainingInBeat = ticksWithinBeat === 0 ? beatSize : beatSize - ticksWithinBeat
-  // Also stop at the bar's end (short closing bars would otherwise let a note spill over).
   const expected = expectedMeasureLength(score, measureIndex)
-  const remainingInBar = (4 * DEFAULT_DIVISION * expected.numerator) / expected.denominator - cursorOffset
-  const remainingBeforeBoundary = remainingInBar > 0 ? Math.min(remainingInBeat, remainingInBar) : remainingInBeat
+  const barLengthTicks = (4 * DEFAULT_DIVISION * expected.numerator) / expected.denominator
+  const remainingBeforeBoundary = ticksBeforeBoundary(
+    cursorOffset, beatSize, pickupBeatOffsetTicks(score, measureIndex), barLengthTicks,
+  )
 
   const insertTicks = insertSeq.reduce((s, n) => s + noteTicks(n), 0)
   if (insertTicks <= remainingBeforeBoundary) return insertSeq
 
   const pitchNote = insertSeq.find((n) => n.type === "note") ?? insertSeq[0]
-  return [
-    ...buildPitchAndDots(remainingBeforeBoundary, pitchNote),
-    ...greedyDotFill(insertTicks - remainingBeforeBoundary),
-  ]
+  return splitRunAtBeats(
+    insertTicks,
+    remainingBeforeBoundary,
+    (duration) => ({ ...pitchNote, id: makeId(), duration }),
+    (duration) => makeDot(duration, pitchNote.voice),
+  )
 }
 
 // ── Instructive rejection messages ───────────────────────────────────────────
@@ -771,11 +761,66 @@ export function shiftOctaveOnNote(score: Score, cursor: CursorPosition, delta: 1
           i !== measureIndex ? m : {
             ...m,
             notes: m.notes.map((n, ni) =>
-              ni !== noteIndex ? n : { ...n, octave: clamp(n.octave + delta, -MAX_OCTAVE, MAX_OCTAVE) }
+              ni !== noteIndex ? n : { ...n, octave: shiftOctaveValue(n.octave, delta) }
             ),
           }
         ),
       }
     ),
+  }
+}
+
+// ── Range octave shift ───────────────────────────────────────────────────────
+
+export type RangeOctaveShiftResult = { score: Score } | { error: string }
+
+// Moves every sounding note of a range (and its split pitches) by one octave.
+// Rests and dots stay as they are.
+//
+// Blocked, with nothing changed, when a pitch inside ±MAX_OCTAVE would leave it.
+// A pitch already outside moves freely, so an imported 6-dot note can come back.
+export function shiftOctaveOnRange(
+  score: Score,
+  partId: string,
+  noteIds: string[],
+  delta: 1 | -1,
+): RangeOctaveShiftResult {
+  const inRange = new Set(noteIds)
+  const wouldLeaveLimit = (octave: number) =>
+    Math.abs(octave) <= MAX_OCTAVE && Math.abs(octave + delta) > MAX_OCTAVE
+
+  const part = score.parts.find((candidate) => candidate.id === partId)
+  if (!part) return { score }
+  for (const measure of part.measures) {
+    for (const note of measure.notes) {
+      if (!inRange.has(note.id) || note.type !== "note") continue
+      const octaves = [note.octave, ...(note.divisi ?? []).map((pitch) => pitch.octave)]
+      if (octaves.some(wouldLeaveLimit)) {
+        return { error: `That range would pass the ${MAX_OCTAVE}-dot limit, so nothing moved.` }
+      }
+    }
+  }
+
+  return {
+    score: {
+      ...score,
+      parts: score.parts.map((candidate) =>
+        candidate.id !== partId ? candidate : {
+          ...candidate,
+          measures: candidate.measures.map((measure) => ({
+            ...measure,
+            notes: measure.notes.map((note) => {
+              if (!inRange.has(note.id) || note.type !== "note") return note
+              const shifted = { ...note, octave: shiftOctaveValue(note.octave, delta) }
+              if (!note.divisi) return shifted
+              return {
+                ...shifted,
+                divisi: note.divisi.map((pitch) => ({ ...pitch, octave: shiftOctaveValue(pitch.octave, delta) })),
+              }
+            }),
+          })),
+        },
+      ),
+    },
   }
 }
