@@ -47,6 +47,7 @@ import { usePrintDocumentTitle } from "@/src/hooks/usePrintDocumentTitle"
 import { useScrollCursorIntoView } from "@/src/hooks/useScrollCursorIntoView"
 import { useFirstVisitHelpHint } from "@/src/hooks/useFirstVisitHelpHint"
 import { Toaster } from "@/components/ui/toaster"
+import { SoftKeyboardButton } from "@/components/editor/soft-keyboard-button"
 import { toast } from "@/hooks/use-toast"
 import { collapseRejectMessage } from "@/src/model"
 import type { CursorPosition, EditorState } from "@/src/store/useEditorStore"
@@ -1423,6 +1424,7 @@ export default function NotAngkaEditor() {
         </AlertDialogContent>
       </AlertDialog>
 
+      <SoftKeyboardButton mode={editorState.mode} />
       <Toaster />
     </div>
   )

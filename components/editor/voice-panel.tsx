@@ -16,13 +16,12 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
-  DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { TapDropdownMenu } from "@/components/editor/tap-dropdown-menu"
 import type { Part } from "@/src/model"
 
 interface VoicePanelProps {
@@ -228,7 +227,7 @@ export function VoicePanel({
               }}
             >
               {/* Drag Handle */}
-              <GripVertical className="h-3.5 w-3.5 cursor-grab text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+              <GripVertical className="h-3.5 w-3.5 cursor-grab text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
 
               {/* Color Swatch / Picker */}
               <input
@@ -273,12 +272,13 @@ export function VoicePanel({
               </button>
 
               {/* More Options */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button className="p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100">
+              <TapDropdownMenu
+                trigger={
+                  <button className="p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 pointer-coarse:opacity-100">
                     <MoreHorizontal className="h-3.5 w-3.5" />
                   </button>
-                </DropdownMenuTrigger>
+                }
+              >
                 <DropdownMenuContent align="end" className="w-52">
                   <DropdownMenuItem onClick={() => handleStartEdit(part)}>
                     <Settings2 className="mr-2 h-4 w-4" />
@@ -307,7 +307,7 @@ export function VoicePanel({
                     Remove
                   </DropdownMenuItem>
                 </DropdownMenuContent>
-              </DropdownMenu>
+              </TapDropdownMenu>
             </div>
 
             {activePartId === part.id && (
@@ -334,7 +334,7 @@ export function VoicePanel({
                       <button
                         onClick={() => onVerseMove(part.id, vi, vi - 1)}
                         disabled={vi === 0}
-                        className="p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/verse:opacity-100 disabled:pointer-events-none disabled:opacity-0"
+                        className="p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/verse:opacity-100 pointer-coarse:opacity-100 disabled:pointer-events-none disabled:opacity-0"
                         title="Move verse up"
                       >
                         <ChevronUp className="h-3 w-3" />
@@ -342,14 +342,14 @@ export function VoicePanel({
                       <button
                         onClick={() => onVerseMove(part.id, vi, vi + 1)}
                         disabled={vi === part.lyricLines.length - 1}
-                        className="p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/verse:opacity-100 disabled:pointer-events-none disabled:opacity-0"
+                        className="p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/verse:opacity-100 pointer-coarse:opacity-100 disabled:pointer-events-none disabled:opacity-0"
                         title="Move verse down"
                       >
                         <ChevronDown className="h-3 w-3" />
                       </button>
                       <button
                         onClick={() => onVerseRemove(part.id, vi)}
-                        className="p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/verse:opacity-100"
+                        className="p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/verse:opacity-100 pointer-coarse:opacity-100"
                         title="Remove verse"
                       >
                         <Trash2 className="h-3 w-3" />

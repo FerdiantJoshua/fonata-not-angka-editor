@@ -1746,10 +1746,21 @@ Pressing `?` opens a modal overlay ("Keyboard Shortcuts") with all shortcuts org
 | Full playback (instruments, dynamics affecting audio, MIDI export) | v3. |
 | User accounts / cloud sync | Significant backend complexity. Post-PMF. |
 | Real-time collaboration | Requires backend. |
-| Mobile / touch input | Keyboard-first model is desktop-centric. Post v1. |
+| Full mobile / touch editing | Keyboard-first model is desktop-centric. Post v1. v1 keeps only the basic touch support below. |
 | MIDI import | MusicXML import is richer (includes key, lyrics). |
 | Transposition tool | Useful but not blocking for v1. |
 | PWA / installable app | v2. Low effort, high perceived value — worth revisiting after v1 ships. |
+
+**Basic touch support in v1 (2026-11-20).** Touch screens = `(pointer: coarse)`.
+- **Menus open on a tap, not when a swipe starts.** Scrolling the top bar or toolbar never opens a menu. Mouse keeps Radix's open-on-press.
+- **Hover-only buttons always show** (toast close ×, the voices panel's ⋯ menu, drag grip and verse buttons). The toast × is also larger.
+- **Phone keyboard in the typing modes.** A round keyboard button (bottom right) opens the phone's keyboard:
+  - Input mode → number keyboard.
+  - Lyrics and Chord modes → text keyboard.
+  - Typed keys go to the normal key handler, as if typed on a keyboard. A word the keyboard rewrites (autocorrect) is sent as Backspaces plus the new letters.
+  - Tapping the score keeps the keyboard open. Tapping the button again, or changing mode, closes it.
+  - Closing the keyboard with the phone's own Back / hide key turns the button off too, so one tap reopens it.
+- **The file name keeps ~16 characters** in the top bar on a narrow screen (plus side margins). The bar scrolls instead of squeezing the name away; longer names still truncate.
 | Plugin / extension system | Over-engineering for v1. |
 | Guitar tabs / other notation | Out of scope. |
 | Row height for above-facing slur arcs | An `above` slur can rise into the band above its row. Below-facing arcs (ties, `below` slurs) are budgeted since v35. |

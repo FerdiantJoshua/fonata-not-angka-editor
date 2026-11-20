@@ -8,7 +8,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { Separator } from "@/components/ui/separator"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { TapDropdownMenu } from "@/components/editor/tap-dropdown-menu"
 import type { Duration, Accidental, ArticulationMark, AnnotationType, DynamicValue } from "@/src/model"
 import type { EditorMode } from "@/src/model/mutations"
 import { shortcutLabel } from "@/src/lib/platform"
@@ -267,8 +268,8 @@ export function Toolbar({
 
       {/* Voice line (divisi) */}
       <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+        <TapDropdownMenu
+          trigger={
             <button
               aria-label="Voice line"
               title={shortcutLabel("Voice line (Alt+↓ / Alt+↑)")}
@@ -282,7 +283,8 @@ export function Toolbar({
             >
               ≡{noteState?.voiceLine ?? 1}
             </button>
-          </DropdownMenuTrigger>
+          }
+        >
           <DropdownMenuContent align="start">
             {[1, 2, 3].map((line) => {
               const lineCount = noteState?.voiceLineCount ?? 1
@@ -298,7 +300,7 @@ export function Toolbar({
               )
             })}
           </DropdownMenuContent>
-        </DropdownMenu>
+        </TapDropdownMenu>
       </div>
 
       <Separator orientation="vertical" className="mx-2 h-6" />

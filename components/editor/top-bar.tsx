@@ -19,7 +19,6 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
-  DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuPortal,
@@ -28,8 +27,8 @@ import {
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { TapDropdownMenu } from "@/components/editor/tap-dropdown-menu"
 import { AboutDialog } from "@/components/editor/about-dialog"
 import { shortcutLabel } from "@/src/lib/platform"
 import type { RecentScoreEntry } from "@/src/io/recent-scores"
@@ -109,13 +108,15 @@ export function TopBar({
         <div className="mx-2 h-5 w-px bg-border" />
 
         {/* File Menu */}
-        <DropdownMenu onOpenChange={(open) => { if (open) onFileMenuOpen() }}>
-          <DropdownMenuTrigger asChild>
+        <TapDropdownMenu
+          onOpenChange={(open) => { if (open) onFileMenuOpen() }}
+          trigger={
             <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-sm">
               File
               <ChevronDown className="h-3 w-3 text-muted-foreground" />
             </Button>
-          </DropdownMenuTrigger>
+          }
+        >
           <DropdownMenuContent align="start" className="w-56">
             <DropdownMenuItem onClick={onNewFile}>
               <File className="mr-2 h-4 w-4" />
@@ -192,16 +193,17 @@ export function TopBar({
               Export MusicXML
             </DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
+        </TapDropdownMenu>
 
         {/* Edit Menu */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+        <TapDropdownMenu
+          trigger={
             <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-sm">
               Edit
               <ChevronDown className="h-3 w-3 text-muted-foreground" />
             </Button>
-          </DropdownMenuTrigger>
+          }
+        >
           <DropdownMenuContent align="start" className="w-48">
             <DropdownMenuItem onClick={onUndo} disabled={!canUndo}>
               <Undo2 className="mr-2 h-4 w-4" />
@@ -214,31 +216,33 @@ export function TopBar({
               <DropdownMenuShortcut>{shortcutLabel("Ctrl+Y")}</DropdownMenuShortcut>
             </DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
+        </TapDropdownMenu>
 
         {/* View Menu */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+        <TapDropdownMenu
+          trigger={
             <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-sm">
               View
               <ChevronDown className="h-3 w-3 text-muted-foreground" />
             </Button>
-          </DropdownMenuTrigger>
+          }
+        >
           <DropdownMenuContent align="start" className="w-48">
             <DropdownMenuItem onClick={onToggleViewMode}>
               {viewMode === "page" ? "Switch to Pageless View" : "Switch to Page View"}
             </DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
+        </TapDropdownMenu>
 
         {/* Help Menu */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+        <TapDropdownMenu
+          trigger={
             <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-sm">
               Help
               <ChevronDown className="h-3 w-3 text-muted-foreground" />
             </Button>
-          </DropdownMenuTrigger>
+          }
+        >
           <DropdownMenuContent align="start" className="w-56">
             <DropdownMenuItem onClick={onShowQuickGuide}>
               <BookOpen className="mr-2 h-4 w-4" />
@@ -255,12 +259,13 @@ export function TopBar({
               About Fonata
             </DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
+        </TapDropdownMenu>
       </div>
 
-      {/* Center section: Filename */}
-      <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
-        <span className="truncate text-sm text-muted-foreground">{filename}</span>
+      {/* Filename: keeps ~16 characters + side margins. A narrow screen scrolls the bar
+          instead of squeezing the name away. Longer names truncate. */}
+      <div className="flex flex-1 items-center justify-center gap-1.5 px-3">
+        <span className="min-w-[16ch] truncate text-center text-sm text-muted-foreground">{filename}</span>
         {/* Spec §3.18: every edit is kept in this browser. Only Save puts it in a file. */}
         {isDirty ? (
           <span
