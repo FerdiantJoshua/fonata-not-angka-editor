@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { readMusicXml } from "./read"
 import { scanMusicXml } from "./scan"
-import { DEMO_XML, FOREIGN_XML } from "./test-fixtures"
+import { DEMO_XML, FOREIGN_MXL } from "./test-fixtures"
 
 
 const FIXTURE = DEMO_XML
@@ -19,7 +19,7 @@ function fileXml(names: string[], bodies: string[] = [], attributes?: string): s
   return `<score-partwise version="3.1"><part-list>${list}</part-list>${parts}</score-partwise>`
 }
 
-const scan = (xml: string) => scanMusicXml(readMusicXml(xml))
+const scan = (xml: string | Uint8Array) => scanMusicXml(readMusicXml(xml))
 
 describe("part candidates", () => {
   it("lists the demo score's four parts as one candidate each, in order", () => {
@@ -31,13 +31,15 @@ describe("part candidates", () => {
     expect(result.measureCount).toBe(41)
   })
 
-  it("lists a MuseScore piano reduction of a hymn as four candidates in order", () => {
-    const result = scan(FOREIGN_XML)
-    expect(result.candidates.map((candidate) => [candidate.staff, candidate.voice])).toEqual([[1, 1], [1, 2], [2, 5], [2, 6]])
-    expect(result.candidates[0].defaultName).toBe("Piano staff 1 voice 1")
-    expect(result.candidates[2].clef).toBe("bass")
-    expect(result.measureCount).toBe(11)
-    expect(result.defaultKeyName).toBe("Eb")
+  it("lists a compressed MuseScore choir + piano score as seven candidates in order", () => {
+    const result = scan(FOREIGN_MXL)
+    expect(result.candidates.map((candidate) => [candidate.staff, candidate.voice])).toEqual([[1, 1], [1, 1], [1, 2], [1, 1], [1, 2], [1, 1], [2, 5]])
+    expect(result.candidates.map((candidate) => candidate.defaultName)).toEqual([
+      "Descant.", "Women voice 1", "Women voice 2", "Men voice 1", "Men voice 2", "Piano staff 1", "Piano staff 2",
+    ])
+    expect(result.candidates.map((candidate) => candidate.clef)).toEqual(["treble", "treble", "treble", "bass", "bass", "treble", "bass"])
+    expect(result.measureCount).toBe(64)
+    expect(result.defaultKeyName).toBe("A")
   })
 
   it("names one candidate per single-voice part after the part", () => {
@@ -101,7 +103,7 @@ describe("file facts", () => {
   it("spots a file Fonata wrote", () => {
     const xml = fileXml(["S"]).replace("<part-list>", "<identification><encoding><software>Fonata</software></encoding></identification><part-list>")
     expect(scan(xml).isFonataFile).toBe(true)
-    expect(scan(FOREIGN_XML).isFonataFile).toBe(false)
+    expect(scan(FOREIGN_MXL).isFonataFile).toBe(false)
     expect(scan(FIXTURE).isFonataFile).toBe(true)
   })
 

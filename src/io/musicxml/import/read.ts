@@ -3,15 +3,18 @@
 // - fast-xml-parser runs with preserveOrder, because meaning depends on sibling order:
 //   <note>, <backup>, <forward>, <direction> and <harmony> interleave inside <measure>.
 // - Later modules only see XmlElement, never the parser's own shape.
-// - Four rejections, each with its own error kind (see MusicXmlImportError).
+// - Compressed (.mxl) bytes are unpacked first (../mxl), then read like any other file.
+// - Each rejection has its own error kind (see MusicXmlImportError).
 import { XMLParser, XMLValidator } from "fast-xml-parser"
+import { isZip, unpackMxl } from "../mxl"
 
-export type ImportErrorKind = "broken" | "timewise" | "compressed" | "no-music"
+export type ImportErrorKind = "broken" | "timewise" | "archive" | "too-large" | "no-music"
 
 const ERROR_MESSAGE: Record<ImportErrorKind, string> = {
   broken: "That file couldn't be read as MusicXML.",
   timewise: "Only partwise MusicXML can be imported.",
-  compressed: "Compressed MusicXML (.mxl) isn't supported yet. Export it as uncompressed MusicXML (.musicxml or .xml) and try again.",
+  archive: "That compressed MusicXML file couldn't be read.",
+  "too-large": "That file is too large to import.",
   "no-music": "That file has no part with notes or rests in it.",
 }
 
@@ -49,12 +52,6 @@ export function childNumber(element: XmlElement, name: string): number | undefin
   if (text === undefined || text === "") return undefined
   const value = Number(text)
   return Number.isFinite(value) ? value : undefined
-}
-
-const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04]   // "PK\x03\x04"
-
-function looksLikeZip(bytes: Uint8Array): boolean {
-  return ZIP_SIGNATURE.every((value, index) => bytes[index] === value)
 }
 
 const ATTRIBUTE_PREFIX = "@_"
@@ -100,8 +97,13 @@ export function readMusicXml(input: Uint8Array | string): XmlElement {
   if (typeof input === "string") {
     text = input
   } else {
-    if (looksLikeZip(input)) throw new MusicXmlImportError("compressed")
-    text = new TextDecoder("utf-8").decode(input)
+    if (isZip(input)) {
+      const unpacked = unpackMxl(input)
+      if (!unpacked.ok) throw new MusicXmlImportError(unpacked.reason)
+      text = unpacked.text
+    } else {
+      text = new TextDecoder("utf-8").decode(input)
+    }
   }
   text = text.replace(/^﻿/, "")
 

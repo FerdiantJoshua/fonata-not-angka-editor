@@ -6,7 +6,7 @@ import { readMusicXml } from "./read"
 import { scanMusicXml } from "./scan"
 import { buildScoreFromMusicXml, type ImportChoices } from "./build"
 import type { Score } from "@/src/model"
-import { DEMO_XML, FOREIGN_XML } from "./test-fixtures"
+import { DEMO_XML, FOREIGN_MXL } from "./test-fixtures"
 
 
 function note(step: string, octave: number, type = "quarter", extra = "", duration = 1): string {
@@ -26,7 +26,7 @@ function fileXml(names: string[], bodies: string[], head = ""): string {
   return `<score-partwise version="3.1">${head}<part-list>${list}</part-list>${parts}</score-partwise>`
 }
 
-function build(xml: string, overrides: Partial<ImportChoices> = {}, fileName = "song.musicxml"): { score: Score; report: string[]; exportPrefs: unknown } {
+function build(xml: string | Uint8Array, overrides: Partial<ImportChoices> = {}, fileName = "song.musicxml"): { score: Score; report: string[]; exportPrefs: unknown } {
   const scan = scanMusicXml(readMusicXml(xml))
   const choices: ImportChoices = {
     keyName: scan.defaultKeyName, tonicMode: scan.defaultTonicMode, baseOctave: 4,
@@ -58,16 +58,32 @@ describe("the fixture", () => {
     expect(report).toBeDefined()
   })
 
-  it("builds a MuseScore hymn: 4 parts, 11 bars, Eb, only the 13:16 tuplet bar (5) reported", () => {
-    const { score, report } = build(FOREIGN_XML)
+  it("builds a compressed MuseScore choir + piano score: 7 parts, 64 bars, A, key change in bar 54", () => {
+    const { score, report } = build(FOREIGN_MXL, {}, "Meraja Dalam Hatiku.mxl")
     expect(scoreSchema.safeParse(score).success).toBe(true)
-    expect(score.parts).toHaveLength(4)
-    expect(score.measureProperties).toHaveLength(11)
-    expect(score.title).toBe("Great Is Thy Faithfulness")
-    expect(score.keySignature).toEqual({ type: "fourths", value: 3 })   // Eb
-    const barLines = report.filter((line) => / in bar \d+/.test(line))
-    expect(barLines.length).toBeGreaterThan(0)
-    expect(barLines.every((line) => line.endsWith("in bar 5"))).toBe(true)
+    expect(score.parts).toHaveLength(7)
+    expect(score.measureProperties).toHaveLength(64)
+    expect(score.title).toBe("Meraja Dalam Hatiku")
+    expect(score.composer).toBe("Isidor L.D.")
+    expect(score.keySignature).toEqual({ type: "fifths", value: 3 })   // A
+    expect(score.chords.length).toBeGreaterThan(0)
+    expect(report).toEqual([
+      "1 key change kept the tonic mode already in force, in bar 54",
+      "15 system or page breaks were ignored",
+    ])
+  })
+
+  it("reads <time-modification> and reports a ratio Fonata can't hold, with its bar", () => {
+    const triplet = (step: string) => note(step, 4, "eighth", "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>", 1)
+    const odd = (step: string) => note(step, 4, "16th", "<time-modification><actual-notes>13</actual-notes><normal-notes>16</normal-notes></time-modification>", 3)
+    const attributes = "<attributes><divisions>3</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>"
+    const quarterRests = "<note><rest/><duration>3</duration><voice>1</voice><type>quarter</type></note>".repeat(3)   // full bar, so not a pickup
+    const bar1 = `${triplet("C")}${triplet("D")}${triplet("E")}${quarterRests}`
+    const xml = fileXml(["S"], [bar1]).replace(/<attributes>.*?<\/attributes>/, attributes)
+    const { score } = build(xml)
+    expect(score.parts[0].measures[0].notes[0].tuplet?.ratio).toEqual({ actual: 3, normal: 2 })
+    const oddXml = fileXml(["S"], [`${odd("C")}${quarterRests}`]).replace(/<attributes>.*?<\/attributes>/, attributes)
+    expect(build(oddXml).report).toEqual(["1 tuplet Fonata can't hold (ratio or nesting) became plain notes, in bar 1"])
   })
 })
 
@@ -225,6 +241,6 @@ describe("export prefs", () => {
     const attributes = "<attributes><divisions>1</divisions><clef><sign>F</sign><line>4</line></clef></attributes>"
     const xml = fileXml(["B"], [note("C", 3)]).replace(/<attributes>.*?<\/attributes>/, attributes)
     const { exportPrefs, score } = build(xml, { candidates: [{ id: "0:1:1", included: true, name: "B", octaveShift: -1 }] })
-    expect(exportPrefs).toEqual({ musicxml: { baseOctave: 4, parts: { [score.parts[0].id]: { octaveShift: -1, clef: "bass" } } } })
+    expect(exportPrefs).toEqual({ musicxml: { baseOctave: 4, format: "mxl", parts: { [score.parts[0].id]: { octaveShift: -1, clef: "bass" } } } })
   })
 })

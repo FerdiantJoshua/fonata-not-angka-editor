@@ -22,11 +22,13 @@ import {
 import {
   BASE_OCTAVE_MAX,
   BASE_OCTAVE_MIN,
+  MUSICXML_FORMATS,
   OCTAVE_SHIFT_MAX,
   OCTAVE_SHIFT_MIN,
   partPrefsFor,
   tonicPitchLabel,
   type MusicXmlClef,
+  type MusicXmlFormat,
   type MusicXmlPrefs,
 } from "@/src/io/musicxml"
 
@@ -59,6 +61,12 @@ const CLEF_LABELS: Record<MusicXmlClef, string> = {
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
 const BASE_OCTAVES = range(BASE_OCTAVE_MIN, BASE_OCTAVE_MAX)
+
+const FORMAT_LABEL: Record<MusicXmlFormat, string> = {
+  mxl: "Compressed (.mxl)",
+  musicxml: "Uncompressed (.musicxml)",
+}
+
 const OCTAVE_SHIFTS = range(OCTAVE_SHIFT_MIN, OCTAVE_SHIFT_MAX)
 const signed = (value: number) => (value > 0 ? `+${value}` : String(value))
 
@@ -82,12 +90,14 @@ export function MusicXmlExportDialog({
   onExport,
 }: MusicXmlExportDialogProps) {
   const [baseOctave, setBaseOctave] = useState(savedPrefs.baseOctave)
+  const [format, setFormat] = useState<MusicXmlFormat>(savedPrefs.format)
   const [rows, setRows] = useState<Record<string, PartRow>>(() => buildRows(parts, savedPrefs))
 
   // Re-fill each time the dialog opens.
   useEffect(() => {
     if (!open) return
     setBaseOctave(savedPrefs.baseOctave)
+    setFormat(savedPrefs.format)
     setRows(buildRows(parts, savedPrefs))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refill on open only
   }, [open])
@@ -104,7 +114,7 @@ export function MusicXmlExportDialog({
       const row = rows[part.id]
       if (row) nextParts[part.id] = { octaveShift: row.octaveShift, clef: row.clef }
     }
-    onExport({ baseOctave, parts: nextParts }, includedPartIds)
+    onExport({ baseOctave, format, parts: nextParts }, includedPartIds)
   }
 
   return (
@@ -127,6 +137,21 @@ export function MusicXmlExportDialog({
             <SelectContent>
               {BASE_OCTAVES.map((octave) => (
                 <SelectItem key={octave} value={String(octave)}>{octave}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 py-2">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="musicxml-format">Format</Label>
+            <span className="text-xs text-muted-foreground">Compressed files are smaller. Both open in MuseScore, Sibelius and Finale.</span>
+          </div>
+          <Select value={format} onValueChange={(value) => setFormat(value as MusicXmlFormat)}>
+            <SelectTrigger id="musicxml-format" className="w-48"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {MUSICXML_FORMATS.map((option) => (
+                <SelectItem key={option} value={option}>{FORMAT_LABEL[option]}</SelectItem>
               ))}
             </SelectContent>
           </Select>

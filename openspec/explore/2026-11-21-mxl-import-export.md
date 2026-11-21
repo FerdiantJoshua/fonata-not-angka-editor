@@ -1,6 +1,6 @@
 # Exploration: Compressed MusicXML (.mxl) import + export
 
-Status: proposed as change `openspec/changes/musicxml-mxl` (all 4 artifacts, validates --strict). Next: `/opsx:apply`. No code written.
+Status: implemented in change `openspec/changes/musicxml-mxl` (2026-11-21). Next: `/opsx:archive`.
 Last updated: 2026-11-21
 
 ## What We're Exploring
@@ -65,7 +65,7 @@ So: **yes, it's basically unzipping** — plus one small XML read (container.xml
 - 4 parts: Descant., Women, Men, Piano (2 staves). **64 bars each** (256 `<measure>` total). Earlier version had 68.
 - Voices 1, 2, 5. 128 `<backup>`, 335 `<lyric>`, 74 `<tie>`, 4 `<slur>`, 9 `<chord/>`, 121 `<harmony>` (chord symbols).
 - None: tuplets, grace notes, `<direction>`, repeats, voltas.
-- Key: Bb (fifths −2) with a change to A (fifths 3). Meter: 2/4 and 4/4 changes.
+- Key: A (fifths 3) with a change to Bb (fifths −2) in bar 54. Meter: 2/4 and 4/4 changes.
 - Exact candidate list, report lines etc. get pinned when the tests are rewritten (run the scan, then assert).
 - Coverage gaps vs GITF: **tuplets** (GITF bar 5 had 13:16) and **directions** (dynamics/tempo/text). Both already have inline-XML tests or need one small inline test during the swap.
 

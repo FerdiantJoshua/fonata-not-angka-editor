@@ -49,7 +49,7 @@ None.
 
 - Reading or writing any other files in the archive, such as embedded PDFs, images or extra rootfiles.
 - Multi-score archives: only the first MusicXML rootfile is read.
-- Encrypted ZIPs or ZIP64. They fail with the broken-archive message.
+- Encrypted ZIPs. They fail with the broken-archive message. ZIP64 is not promised (fflate happens to read it).
 - Accepting `.mxl` through `Ctrl+O` / File → Open. MusicXML stays import-only.
 - Any change to how the music inside is converted.
 - Non-UTF-8 XML inside the archive. This is unchanged from uncompressed import.

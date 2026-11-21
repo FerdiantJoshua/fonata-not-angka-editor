@@ -68,6 +68,7 @@ src/io/                                 bytes ↔ Score pipeline, shared by file
   score-schema.ts    scoreSchema (zod) — validates untrusted input; length-invariant .superRefine (measureProperties.length === every part's measure count)
   recent-scores.ts   File → Recent: IndexedDB list of up to 10 scores, stored right before New/Open/restore replaces the current one; planRecentScoresWrite is the pure dedup/prune rule
   musicxml/          File → Export MusicXML. Pure modules, one job each (index.ts is the public surface):
+    mxl.ts           compressed .mxl ↔ XML text, both directions (fflate): packMxl (fixed mtime, deterministic), unpackMxl (container.xml rootfile → fallback entry, 50 MB uncompressed cap checked before inflating). readMusicXml calls it on ZIP bytes
     xml-writer.ts    el()/renderXmlDocument — escaping, 2-space indent, deterministic bytes
     prefs.ts         readMusicXmlPrefs/withMusicXmlPrefs/sameMusicXmlPrefs — exportPrefs.musicxml, per-field fallback
     pitch.ts         degree + octave + accidental → step/alter/octave; AccidentalTracker (per-bar staff marks)
@@ -141,7 +142,7 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `fonata-spec-v38.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `fonata-spec-v39.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 
@@ -176,7 +177,7 @@ Other docs: `fonata-spec-v38.md` (source of truth), `decision-history.md` (why),
 - `AnnotationType` includes `"rehearsal"` (format v3.8): `partId` / `noteId` / `endNoteId` all null, value 1–4 characters, at most one per measure.
 - `Score.arranger` is drawn as typed: no automatic `Arr. ` prefix, same font size as the composer (v3.8, no migration).
 - `Score.composerLabel` is gone (v3.10): composer is drawn as typed too. Older files get the label prepended to `composer` with a space on load (`foldLegacyComposerLabel` in `io/migrations.ts`).
-- `exportPrefs.musicxml` = `{ baseOctave: 1–7, parts: { [partId]: { octaveShift: −2…2, clef: "treble" | "treble-8vb" | "bass" } } }`. Lives in the envelope's untyped `exportPrefs`, so no format bump. Read only through `readMusicXmlPrefs` (bad field → default). Autosaved under `not-angka-export-prefs-v1`, cleared by New Score, replaced by Open / File → Recent restore. Include is per export, never saved.
+- `exportPrefs.musicxml` = `{ baseOctave: 1–7, format: "mxl" | "musicxml" (default "mxl"), parts: { [partId]: { octaveShift: −2…2, clef: "treble" | "treble-8vb" | "bass" } } }`. Lives in the envelope's untyped `exportPrefs`, so no format bump. Read only through `readMusicXmlPrefs` (bad field → default). Autosaved under `not-angka-export-prefs-v1`, cleared by New Score, replaced by Open / File → Recent restore. Include is per export, never saved.
 - `Score.voltas: Volta[]` — 1st/2nd-ending brackets as score-level spans (`{ id, startIndex, endIndex, text }`), same pattern as `slurs`/`annotations`, never per-measure flags. Ranges never overlap.
 
 ## Out of Scope for v1

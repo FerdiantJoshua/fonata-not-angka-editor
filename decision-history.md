@@ -6,6 +6,23 @@ Organized newest-first by change/milestone.
 
 ---
 
+## musicxml-mxl (2026-11-21)
+
+Change: `openspec/changes/musicxml-mxl`. Spec v0.39. File format unchanged. The new `exportPrefs.musicxml.format` is untyped and read with a per-field fallback.
+
+- **fflate, not `DecompressionStream`.**
+  - fflate is synchronous, so `readMusicXml` keeps its signature. It runs in the browser and in vitest, and adds about 8 KB.
+  - `DecompressionStream("deflate-raw")` needs no dependency, but it is async. We would also have to write a ZIP directory reader, a zip writer and CRC-32 ourselves.
+- **The 50 MB cap is on the uncompressed score entry, not on the `.mxl` file.**
+  - A first draft capped at 10 MB. It was raised once it was clear the cap measures content: MusicXML inflates about 20x (the 22 KB fixture becomes 450 KB of XML).
+  - The cap is checked against the entry's declared size inside fflate's `filter`, before anything is inflated.
+  - fflate inflates into a buffer of the declared size, so an archive that lies about its size can't grow past the cap. `mxl.test.ts` checks this.
+- **Default format is `.mxl`.** It is what other notation apps hand out, and it is smaller. Imported scores also get `format: "mxl"` in their export prefs.
+- **The MuseScore 4 container has no `media-type` and no `mimetype` entry.** So "no media type" counts as MusicXML when choosing the score entry. `Meraja Dalam Hatiku.mxl` (the foreign test fixture, which replaced the 70 KB Great Is Thy Faithfulness `.xml`) is a real example of this.
+- **Lost coverage from the old fixture**: tuplet parsing from XML (13:16) is now an inline-XML test in `build.test.ts`.
+
+---
+
 ## musicxml-import (2026-11-20)
 
 Change: `openspec/changes/musicxml-import`. Spec v0.38. Format stays 3.9. Shipped in one pass.

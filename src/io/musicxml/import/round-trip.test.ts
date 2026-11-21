@@ -11,14 +11,15 @@ import { DEFAULT_DIVISION } from "@/src/model"
 import { expectedMeasureLength, noteTicks } from "@/src/model/accessors"
 import { DEMO_SCORE } from "@/src/model/demo-score"
 import { parseNotangka } from "../../notangka-file"
-import { openingKeyName, readMusicXmlPrefs, serializeMusicXml } from "../index"
+import { openingKeyName, packMxl, readMusicXmlPrefs, serializeMusicXml } from "../index"
+import { unzipSync, strFromU8 } from "fflate"
 import { buildScoreFromMusicXml } from "./build"
 import { readMusicXml } from "./read"
 import { scanMusicXml } from "./scan"
 
 const SAMPLE_DIR = resolve(__dirname, "../../../../sample")
 
-function importWithSettings(xml: string, score: Score, exportPrefs: Record<string, unknown>): Score {
+function importWithSettings(xml: string | Uint8Array, score: Score, exportPrefs: Record<string, unknown>): Score {
   const prefs = readMusicXmlPrefs(exportPrefs)
   const visible = score.parts.filter((part) => part.visible)
   const scan = scanMusicXml(readMusicXml(xml))
@@ -123,6 +124,15 @@ function differences(original: Score, imported: Score): string[] {
 describe("round trip: export → import", () => {
   it("DEMO_SCORE keeps every part's notes", () => {
     const imported = roundTrip(DEMO_SCORE, {})
+    expect(differences(DEMO_SCORE, imported)).toEqual([])
+  })
+
+  it("DEMO_SCORE keeps every part's notes through a compressed (.mxl) export", () => {
+    const prefs = readMusicXmlPrefs({})
+    const xml = serializeMusicXml(DEMO_SCORE, prefs, { includedPartIds: DEMO_SCORE.parts.filter((part) => part.visible).map((part) => part.id) })
+    const archive = packMxl(xml)
+    expect(strFromU8(unzipSync(archive)["score.musicxml"])).toBe(xml)   // same bytes as the uncompressed export
+    const imported = importWithSettings(archive, DEMO_SCORE, {})
     expect(differences(DEMO_SCORE, imported)).toEqual([])
   })
 

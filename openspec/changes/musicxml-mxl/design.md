@@ -37,7 +37,7 @@
 ### 2. New module `src/io/musicxml/mxl.ts`
 
 ```
-unpackMxl(bytes: Uint8Array): string      // throws MusicXmlImportError("archive" | "too-large")
+unpackMxl(bytes: Uint8Array): { ok: true, text } | { ok: false, reason: "archive" | "too-large" }   // read.ts maps reason → MusicXmlImportError (no import cycle)
 packMxl(xml: string): Uint8Array
 isZip(bytes: Uint8Array): boolean          // moved from read.ts (looksLikeZip)
 MXL_MAX_SCORE_BYTES = 50 * 1024 * 1024     // uncompressed score entry
@@ -68,7 +68,7 @@ MXL_MAX_SCORE_BYTES = 50 * 1024 * 1024     // uncompressed score entry
 - Added to `MusicXmlPrefs`: `format: "mxl" | "musicxml"`, read with its own zod enum. Anything else reads as `"mxl"`.
 - `MUSICXML_FORMATS` and `DEFAULT_MUSICXML_FORMAT` are exported constants.
 - `sameMusicXmlPrefs` compares `format`. Changing only the format marks the score unsaved, the same as any other remembered setting.
-- Import (`build.ts`) does not write `format`. Imported scores fall back to the default, `mxl`.
+- Import (`build.ts`) writes `format: DEFAULT_MUSICXML_FORMAT` (`mxl`), since `MusicXmlPrefs.format` is a required field.
 - The dialog shows one score-wide control next to Base octave, a Select with "Compressed (.mxl)" and "Uncompressed (.musicxml)".
 
 ### 5. Download path

@@ -1,8 +1,8 @@
 # Fonata — Product Specification
 
-**Version:** 0.38  
+**Version:** 0.39  
 **Status:** Draft — under review  
-**Last updated:** 2026-11-20
+**Last updated:** 2026-11-21
 
 ---
 
@@ -879,11 +879,17 @@ interface Migration {
 
 #### Export
 
-Run: File → Export MusicXML → pick settings → Export. Downloads `<title>.musicxml` (`Untitled Score.musicxml` when the title is empty).
+Run: File → Export MusicXML → pick settings → Export. Downloads `<title>.mxl` or `<title>.musicxml`, by the Format setting (`Untitled Score` when the title is empty).
 
-- **Format:** MusicXML 4.0 `score-partwise`, using only elements that also exist in 3.1. Compatible with MuseScore, Sibelius, Finale, Flat.io.
+- **XML:** MusicXML 4.0 `score-partwise`, using only elements that also exist in 3.1. Compatible with MuseScore, Sibelius, Finale, Flat.io.
+- **Compressed file (`.mxl`):** a ZIP with exactly three entries, in order:
+  - `mimetype`, stored uncompressed: `application/vnd.recordare.musicxml`
+  - `META-INF/container.xml`: one rootfile `score.musicxml`, media type `application/vnd.recordare.musicxml+xml`
+  - `score.musicxml`: byte-identical to the uncompressed export
+  - Entry times are fixed, so the same score and settings always give the same bytes.
 - **Dialog settings** (saved in `exportPrefs.musicxml`, see §3.18):
   - **Base octave** (1–7, default 4): the octave of an undotted `1` for a part with shift 0.
+  - **Format** (default Compressed): Compressed (`.mxl`) or Uncompressed (`.musicxml`). Missing or unknown saved value → Compressed.
   - Per part: **Include** (defaults from visibility, not saved), **Octave shift** (−2…+2, default 0), **Clef** (Treble, Treble 8vb, Bass).
   - A live hint under each row shows where an undotted `1` lands, e.g. "An undotted 1 sounds as Eb3".
   - A clef follows the shift only when first filled. Changing the shift later never moves a clef the user picked.
@@ -898,10 +904,14 @@ Run: File → Export MusicXML → pick settings → Export. Downloads `<title>.m
 
 #### Import
 
-Run: File → Import MusicXML… → pick a `.musicxml` / `.xml` file → set the dialog → Import. Cancel at any step leaves everything as it was.
+Run: File → Import MusicXML… → pick a `.mxl` / `.musicxml` / `.xml` file → set the dialog → Import. Cancel at any step leaves everything as it was.
 
 1. **Unsaved changes** are asked about first, same prompt as Open. The score you replace goes to File → Recent.
-2. **Unreadable files** show a toast and change nothing: broken XML, a non-`score-partwise` root, no note or rest in any part, or a compressed `.mxl` (says to export uncompressed). `Ctrl+O` never accepts MusicXML.
+2. **Unreadable files** show a toast and change nothing: broken XML, a non-`score-partwise` root, no note or rest in any part, a compressed file that can't be unpacked or has no score in it, or a compressed score over 50 MB uncompressed ("too large"). `Ctrl+O` never accepts MusicXML, compressed or not.
+   - **Compressed files** are recognised by their bytes (ZIP signature), whatever the name.
+   - **Score entry:** the first `container.xml` rootfile with no media type or a MusicXML one, whose path exists. Fallback: the first `.musicxml` / `.xml` entry outside `META-INF/`. Every other entry is ignored.
+   - **Size cap:** 50 MB, on the score entry's uncompressed size, checked before it is unpacked.
+   - After unpacking, everything below applies exactly as for an uncompressed file.
 3. **Dialog.** One row per **candidate** = one (part, staff, voice) found in the file. Each included candidate becomes one Fonata part.
    - Up to **10** included. Extra candidates start excluded. Import is disabled with none included.
    - **Key** and **Tonic mode** are prefilled from the first `<key>` (minor `<mode>`, or no `<mode>` and the lowest voice ending on the relative minor's tonic → La, else Do). No key → C / Do.
@@ -921,7 +931,7 @@ Rules (details: the §4.4 table and §4.4.1):
 - **Notes split at beats** like typed notes (`splitRunAtBeats`, shared with entry). A pickup bar counts beats from its end.
 - **Ties between equal pitches become sustain dots**, across barlines too. Tuplets and notes carrying a lyric, articulation or slur mark stay a `tied` note.
 - **Chords → divisi.** Own files keep file order. Foreign chords sort high → low, top 3 kept.
-- **Not imported:** layout (breaks, page size, margins, colours), `.mxl`, `score-timewise`, voices above 1 (each voice is its own part), grace notes, most ornaments (counted in the report).
+- **Not imported:** layout (breaks, page size, margins, colours), other files inside a `.mxl` (PDFs, images, extra rootfiles), `score-timewise`, voices above 1 (each voice is its own part), grace notes, most ornaments (counted in the report).
 - **Modulation cues** come back as plain text.
 
 ### 3.20 Pagination and PDF Export
@@ -1871,4 +1881,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.38 —*
+*— End of Specification v0.39 —*

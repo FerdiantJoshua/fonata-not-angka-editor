@@ -57,8 +57,8 @@ import type { CursorPosition, EditorState } from "@/src/store/useEditorStore"
 import { parseNotangka, serializeNotangka, type ExportPrefs } from "@/src/io/notangka-file"
 import { storeRecentScore, type RecentScoreEntry } from "@/src/io/recent-scores"
 import {
-  MusicXmlImportError, buildScoreFromMusicXml, openingKeyName, readMusicXml, readMusicXmlPrefs, sameMusicXmlPrefs,
-  scanMusicXml, serializeMusicXml, withMusicXmlPrefs,
+  MusicXmlImportError, MXL_MIMETYPE, buildScoreFromMusicXml, openingKeyName, packMxl, readMusicXml, readMusicXmlPrefs,
+  sameMusicXmlPrefs, scanMusicXml, serializeMusicXml, withMusicXmlPrefs,
   type ImportChoices, type ImportScan, type MusicXmlPrefs,
 } from "@/src/io/musicxml"
 import { useRecentScores } from "@/src/hooks/useRecentScores"
@@ -111,8 +111,7 @@ export default function NotAngkaEditor() {
     return base.toLowerCase().endsWith(".fonata") ? base : `${base}.fonata`
   }
 
-  const downloadTextFile = (filename: string, contents: string, mimeType = "application/json") => {
-    const blob = new Blob([contents], { type: mimeType })
+  const downloadBlob = (filename: string, blob: Blob) => {
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = url
@@ -122,13 +121,17 @@ export default function NotAngkaEditor() {
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
   }
+  const downloadTextFile = (filename: string, contents: string, mimeType = "application/json") =>
+    downloadBlob(filename, new Blob([contents], { type: mimeType }))
 
   // MusicXML export (spec §3.19). The dialog holds the choices; this runs the serializer.
   const [musicXmlDialogOpen, setMusicXmlDialogOpen] = useState(false)
   const handleExportMusicXml = (prefs: MusicXmlPrefs, includedPartIds: string[]) => {
     let xml: string
+    let archive: Uint8Array | null
     try {
       xml = serializeMusicXml(score, prefs, { includedPartIds })
+      archive = prefs.format === "mxl" ? packMxl(xml) : null
     } catch (error) {
       console.error(error)
       toast({ title: "Couldn't export MusicXML", description: "This looks like a bug in Fonata. Nothing was downloaded.", variant: "destructive" })
@@ -140,7 +143,11 @@ export default function NotAngkaEditor() {
       setUiState({ isDirty: true })
     }
     const base = (score.title || "").trim() || "Untitled Score"
-    downloadTextFile(`${base}.musicxml`, xml, "application/vnd.recordare.musicxml+xml")
+    if (archive) {
+      downloadBlob(`${base}.mxl`, new Blob([archive], { type: MXL_MIMETYPE }))
+    } else {
+      downloadTextFile(`${base}.musicxml`, xml, "application/vnd.recordare.musicxml+xml")
+    }
     setMusicXmlDialogOpen(false)
   }
 
@@ -1453,7 +1460,7 @@ export default function NotAngkaEditor() {
       <input
         ref={importFileInputRef}
         type="file"
-        accept=".musicxml,.xml"
+        accept=".mxl,.musicxml,.xml"
         className="hidden"
         onChange={handleImportFileChange}
       />

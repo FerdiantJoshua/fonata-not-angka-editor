@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { readMusicXml, MusicXmlImportError, child, children } from "./read"
-import { DEMO_XML, FOREIGN_XML } from "./test-fixtures"
+import { DEMO_XML, FOREIGN_MXL } from "./test-fixtures"
+import { packMxl } from "../mxl"
 
 const FIXTURE = DEMO_XML
 
@@ -22,8 +23,16 @@ describe("readMusicXml", () => {
     expect(failureKind("<score-timewise><measure number='1'><part id='P1'/></measure></score-timewise>")).toBe("timewise")
   })
 
-  it("rejects ZIP bytes (a .mxl file), even renamed", () => {
-    expect(failureKind(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0]))).toBe("compressed")
+  it("reads ZIP bytes (a .mxl file) like the XML inside", () => {
+    expect(readMusicXml(packMxl(FIXTURE))).toEqual(readMusicXml(FIXTURE))
+  })
+
+  it("rejects a damaged ZIP as archive", () => {
+    expect(failureKind(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0]))).toBe("archive")
+  })
+
+  it("applies the XML checks to the score inside a ZIP", () => {
+    expect(failureKind(packMxl("<score-timewise><measure number='1'><part id='P1'/></measure></score-timewise>"))).toBe("timewise")
   })
 
   it("rejects a file with no note-bearing part", () => {
@@ -37,7 +46,8 @@ describe("readMusicXml", () => {
   })
 
   it("keeps sibling order in a MuseScore file (a backup stays between the notes it separates)", () => {
-    const firstMeasure = children(child(readMusicXml(FOREIGN_XML), "part")!, "measure")[0]
+    const piano = children(readMusicXml(FOREIGN_MXL), "part")[3]
+    const firstMeasure = children(piano, "measure")[0]
     const names = firstMeasure.children.map((item) => item.name)
     const backupIndex = names.indexOf("backup")
     expect(backupIndex).toBeGreaterThan(0)

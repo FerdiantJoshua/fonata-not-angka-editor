@@ -19,7 +19,7 @@ import { DEFAULT_NEW_SCORE_SETTINGS, createNewScore } from "@/src/model/mutation
 import type { ExportPrefs } from "../../notangka-file"
 import { scoreSchema } from "../../score-schema"
 import { diatonicNumber, importPitch, regimeForChoice, regimeFromFifths, type ImportedPitch, type KeyRegime } from "./pitch"
-import { withMusicXmlPrefs, type MusicXmlPartPrefs } from "../prefs"
+import { withMusicXmlPrefs, DEFAULT_MUSICXML_FORMAT, type MusicXmlPartPrefs } from "../prefs"
 import { convertDirections, type DirectionTarget } from "./directions"
 import { ReportCollector, type ReportLine } from "./report"
 import { buildCandidateNotes, type RhythmMeasureSpec } from "./rhythm"
@@ -424,7 +424,7 @@ export function buildScoreFromMusicXml(
 
   return {
     score,
-    exportPrefs: withMusicXmlPrefs({}, { baseOctave: choices.baseOctave, parts: exportParts }),
+    exportPrefs: withMusicXmlPrefs({}, { baseOctave: choices.baseOctave, format: DEFAULT_MUSICXML_FORMAT, parts: exportParts }),
     report: report.lines(),
     partCount: parts.length,
     measureCount,

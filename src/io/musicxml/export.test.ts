@@ -9,7 +9,7 @@ import { serializeMusicXml } from "./export"
 import type { MusicXmlPrefs } from "./prefs"
 import { makeScore, note, rest, sustain, tupletNotes } from "./test-helpers"
 
-const DEFAULT_PREFS: MusicXmlPrefs = { baseOctave: 4, parts: {} }
+const DEFAULT_PREFS: MusicXmlPrefs = { baseOctave: 4, format: "mxl", parts: {} }
 
 const REPEATING = new Set([
   "part", "measure", "note", "direction", "direction-type", "barline", "credit", "credit-words", "creator",
@@ -86,6 +86,7 @@ describe("file shape and measure attributes", () => {
     const score = makeScore({ parts: [[[note(1)]], [[note(1)]]] })
     const prefs: MusicXmlPrefs = {
       baseOctave: 4,
+      format: "mxl",
       parts: { p1: { octaveShift: -1, clef: "treble-8vb" }, p2: { octaveShift: -1, clef: "bass" } },
     }
     const { doc } = exportScore(score, prefs)
@@ -131,7 +132,7 @@ describe("file shape and measure attributes", () => {
 describe("pitch, accidentals and notes", () => {
   it("writes pitch with base octave and part shift", () => {
     const score = makeScore({ parts: [[[note(1), note(5), note(1, "quarter", { octave: 1 }), note(2)]]] })
-    const prefs: MusicXmlPrefs = { baseOctave: 4, parts: { p1: { octaveShift: -1, clef: "bass" } } }
+    const prefs: MusicXmlPrefs = { baseOctave: 4, format: "mxl", parts: { p1: { octaveShift: -1, clef: "bass" } } }
     const pitches = notesOf(exportScore(score, prefs).doc).map((entry) => `${entry.pitch.step}${entry.pitch.octave}`)
     expect(pitches).toEqual(["C3", "G3", "C4", "D3"])
   })

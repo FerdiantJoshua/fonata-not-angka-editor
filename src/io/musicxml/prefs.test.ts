@@ -3,11 +3,11 @@ import { readMusicXmlPrefs, withMusicXmlPrefs, partPrefsFor, sameMusicXmlPrefs }
 
 describe("readMusicXmlPrefs", () => {
   it("returns defaults when the entry is missing", () => {
-    expect(readMusicXmlPrefs({})).toEqual({ baseOctave: 4, parts: {} })
+    expect(readMusicXmlPrefs({})).toEqual({ baseOctave: 4, format: "mxl" as const, parts: {} })
   })
 
   it("keeps a valid entry unchanged", () => {
-    const value = { baseOctave: 3, parts: { b: { octaveShift: -1, clef: "bass" as const } } }
+    const value = { baseOctave: 3, format: "mxl" as const, parts: { b: { octaveShift: -1, clef: "bass" as const } } }
     expect(readMusicXmlPrefs({ musicxml: value })).toEqual(value)
   })
 
@@ -30,8 +30,14 @@ describe("readMusicXmlPrefs", () => {
   })
 
   it("survives non-object entries", () => {
-    expect(readMusicXmlPrefs({ musicxml: "x" })).toEqual({ baseOctave: 4, parts: {} })
-    expect(readMusicXmlPrefs({ musicxml: { parts: [] } })).toEqual({ baseOctave: 4, parts: {} })
+    expect(readMusicXmlPrefs({ musicxml: "x" })).toEqual({ baseOctave: 4, format: "mxl" as const, parts: {} })
+    expect(readMusicXmlPrefs({ musicxml: { parts: [] } })).toEqual({ baseOctave: 4, format: "mxl" as const, parts: {} })
+  })
+
+  it("reads a missing or unknown format as mxl, keeps musicxml", () => {
+    expect(readMusicXmlPrefs({ musicxml: { baseOctave: 3 } }).format).toBe("mxl")
+    expect(readMusicXmlPrefs({ musicxml: { format: "zip" } }).format).toBe("mxl")
+    expect(readMusicXmlPrefs({ musicxml: { format: "musicxml" } }).format).toBe("musicxml")
   })
 
   it("keeps stale part ids in the read result", () => {
@@ -42,32 +48,36 @@ describe("readMusicXmlPrefs", () => {
 
 describe("partPrefsFor", () => {
   it("gives a part without an entry shift 0 and Treble", () => {
-    expect(partPrefsFor({ baseOctave: 4, parts: {} }, "new")).toEqual({ octaveShift: 0, clef: "treble" })
+    expect(partPrefsFor({ baseOctave: 4, format: "mxl" as const, parts: {} }, "new")).toEqual({ octaveShift: 0, clef: "treble" })
   })
 })
 
 describe("withMusicXmlPrefs", () => {
   it("keeps other exportPrefs keys", () => {
-    const next = withMusicXmlPrefs({ foo: "bar" }, { baseOctave: 4, parts: {} })
-    expect(next).toEqual({ foo: "bar", musicxml: { baseOctave: 4, parts: {} } })
+    const next = withMusicXmlPrefs({ foo: "bar" }, { baseOctave: 4, format: "mxl" as const, parts: {} })
+    expect(next).toEqual({ foo: "bar", musicxml: { baseOctave: 4, format: "mxl" as const, parts: {} } })
   })
 })
 
 describe("sameMusicXmlPrefs", () => {
-  const stored = { baseOctave: 4, parts: {} }
+  const stored = { baseOctave: 4, format: "mxl" as const, parts: {} }
 
   it("explicit defaults equal a missing entry", () => {
-    const filled = { baseOctave: 4, parts: { a: { octaveShift: 0, clef: "treble" as const } } }
+    const filled = { baseOctave: 4, format: "mxl" as const, parts: { a: { octaveShift: 0, clef: "treble" as const } } }
     expect(sameMusicXmlPrefs(stored, filled, ["a"])).toBe(true)
   })
 
   it("a changed shift, clef or base octave is a change", () => {
-    expect(sameMusicXmlPrefs(stored, { baseOctave: 4, parts: { a: { octaveShift: -1, clef: "treble" } } }, ["a"])).toBe(false)
-    expect(sameMusicXmlPrefs(stored, { baseOctave: 4, parts: { a: { octaveShift: 0, clef: "bass" } } }, ["a"])).toBe(false)
-    expect(sameMusicXmlPrefs(stored, { baseOctave: 3, parts: {} }, ["a"])).toBe(false)
+    expect(sameMusicXmlPrefs(stored, { baseOctave: 4, format: "mxl" as const, parts: { a: { octaveShift: -1, clef: "treble" } } }, ["a"])).toBe(false)
+    expect(sameMusicXmlPrefs(stored, { baseOctave: 4, format: "mxl" as const, parts: { a: { octaveShift: 0, clef: "bass" } } }, ["a"])).toBe(false)
+    expect(sameMusicXmlPrefs(stored, { baseOctave: 3, format: "mxl" as const, parts: {} }, ["a"])).toBe(false)
+  })
+
+  it("a changed format alone is a change", () => {
+    expect(sameMusicXmlPrefs(stored, { ...stored, format: "musicxml" }, ["a"])).toBe(false)
   })
 
   it("ignores stale part ids", () => {
-    expect(sameMusicXmlPrefs(stored, { baseOctave: 4, parts: { gone: { octaveShift: 2, clef: "bass" } } }, ["a"])).toBe(true)
+    expect(sameMusicXmlPrefs(stored, { baseOctave: 4, format: "mxl" as const, parts: { gone: { octaveShift: 2, clef: "bass" } } }, ["a"])).toBe(true)
   })
 })

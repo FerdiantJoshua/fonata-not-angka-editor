@@ -17,6 +17,11 @@ export const OCTAVE_SHIFT_MAX = 2
 export const MUSICXML_CLEFS = ["treble", "treble-8vb", "bass"] as const
 export type MusicXmlClef = (typeof MUSICXML_CLEFS)[number]
 
+// "mxl" = compressed archive, "musicxml" = plain XML file.
+export const MUSICXML_FORMATS = ["mxl", "musicxml"] as const
+export type MusicXmlFormat = (typeof MUSICXML_FORMATS)[number]
+export const DEFAULT_MUSICXML_FORMAT: MusicXmlFormat = "mxl"
+
 export interface MusicXmlPartPrefs {
   octaveShift: number
   clef: MusicXmlClef
@@ -24,12 +29,14 @@ export interface MusicXmlPartPrefs {
 
 export interface MusicXmlPrefs {
   baseOctave: number
+  format: MusicXmlFormat
   parts: Record<string, MusicXmlPartPrefs>   // keyed by part id; stale ids are kept, ignored by the dialog
 }
 
 const baseOctaveSchema = z.number().int().min(BASE_OCTAVE_MIN).max(BASE_OCTAVE_MAX)
 const octaveShiftSchema = z.number().int().min(OCTAVE_SHIFT_MIN).max(OCTAVE_SHIFT_MAX)
 const clefSchema = z.enum(MUSICXML_CLEFS)
+const formatSchema = z.enum(MUSICXML_FORMATS)
 
 // Clef a part gets until the user picks one: Treble at shift 0 or above, Bass below.
 export function defaultClefForShift(octaveShift: number): MusicXmlClef {
@@ -60,7 +67,12 @@ export function readMusicXmlPrefs(exportPrefs: ExportPrefs): MusicXmlPrefs {
   if (isRecord(record.parts)) {
     for (const [partId, partRaw] of Object.entries(record.parts)) parts[partId] = readPartPrefs(partRaw)
   }
-  return { baseOctave: baseResult.success ? baseResult.data : DEFAULT_BASE_OCTAVE, parts }
+  const formatResult = formatSchema.safeParse(record.format)
+  return {
+    baseOctave: baseResult.success ? baseResult.data : DEFAULT_BASE_OCTAVE,
+    format: formatResult.success ? formatResult.data : DEFAULT_MUSICXML_FORMAT,
+    parts,
+  }
 }
 
 export function withMusicXmlPrefs(exportPrefs: ExportPrefs, value: MusicXmlPrefs): ExportPrefs {
@@ -74,7 +86,7 @@ export function partPrefsFor(prefs: MusicXmlPrefs, partId: string): MusicXmlPart
 // Same settings for these parts? A part with no entry counts as its defaults, so a first
 // export with untouched defaults is not a change.
 export function sameMusicXmlPrefs(a: MusicXmlPrefs, b: MusicXmlPrefs, partIds: string[]): boolean {
-  if (a.baseOctave !== b.baseOctave) return false
+  if (a.baseOctave !== b.baseOctave || a.format !== b.format) return false
   return partIds.every((partId) => {
     const left = partPrefsFor(a, partId)
     const right = partPrefsFor(b, partId)
