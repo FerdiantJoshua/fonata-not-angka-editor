@@ -22,8 +22,16 @@ tsconfig.tsbuildinfo
 # Claude settings
 .claude/
 
-# Old Sample files
-sample/before_v2
+# Sample files
+sample/**
+!sample/Great is Thy Faithfullness.fonata
+
+# Images in the root directory
+*.png
+*.jpg
+
+# Scratch files related to other similar not-angka editor
+other_projects/
 
 # Branding generated files
 branding/*.pdf
