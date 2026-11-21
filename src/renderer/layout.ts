@@ -368,6 +368,10 @@ const ARC_STROKE_ALLOWANCE = 1           // px — half a selected arc's stroke,
 const BELOW_ARC_LYRIC_GAP = 2            // px kept between a below arc's lowest point and the lyric band
 // A quadratic arc's apex is half its control-point offset: a below arc dips at most ARC_HEIGHT_MAX / 2.
 export const BELOW_ARC_DIP_H = ARC_HEIGHT_MAX / 2 + ARC_STROKE_ALLOWANCE
+// An above arc rises at most ARC_HEIGHT_MAX / 2 over its endpoints. The endpoint gap already sits
+// inside NOTE_TOP_CLEARANCE, so only the rise (plus stroke) is added to the part's height above.
+export const ABOVE_ARC_RISE_H = ARC_HEIGHT_MAX / 2 + ARC_STROKE_ALLOWANCE
+const ABOVE_ARC_BAND_GAP = 2             // px kept between an above arc's apex and anything stacked over it (hairpins, annotations)
 
 // px from a note line's baseline down to a below arc's endpoints (ties, "below" slurs).
 // Just under the numeral, or under its below-octave dots. No descenders, so the arc hugs the glyph.
@@ -1099,6 +1103,13 @@ export function buildPartShownLookup(plan: LayoutPlan): PartShownLookup {
 
 interface BelowArcSpan { partId: string; startNoteId: string; endNoteId: string }
 
+// Every "above" slur. Same shape as the below spans, so partsWithBelowArcs can filter it per row.
+function collectAboveSlurSpans(score: Score): BelowArcSpan[] {
+  return score.slurs
+    .filter((slur) => slur.direction !== "below")
+    .map((slur) => ({ partId: slur.partId, startNoteId: slur.startNoteId, endNoteId: slur.endNoteId }))
+}
+
 // Every below-note arc: each tie (dots skipped) + each "below" slur. Built once per layout; rows filter it.
 function collectBelowArcSpans(score: Score): BelowArcSpan[] {
   const spans: BelowArcSpan[] = []
@@ -1163,6 +1174,7 @@ function computePartHeightBudgets(
   bands: TopBandHeights,
   displaySettings: Score["displaySettings"],
   belowArcParts: Set<string>,
+  aboveArcParts: Set<string>,
 ): PartHeightBudgets {
   const { rehearsalBandH, labelBandH, voltaBandH, chordBandH } = bands
   const { partDepths, sysAnnotationBandH, bandH, stackStepH, partCueExtra } = annMetrics
@@ -1190,6 +1202,8 @@ function computePartHeightBudgets(
       }
     }
     if (belowArcParts.has(part.id)) belowH = Math.max(belowH, belowArcH(rowPartNotes(group, part), linePitch))
+    // Reserved before the first-part logic below, so the band stack is pushed up past the arc too.
+    if (aboveArcParts.has(part.id)) aboveH += ABOVE_ARC_RISE_H + ABOVE_ARC_BAND_GAP
     // First part reserves space above its notes for the top bands. The bar-number box shares
     // that height (it lives in the left gutter), so the reservation is the larger of the two,
     // not their sum. Bands sit at the bottom of it, the box at the top.
@@ -1467,6 +1481,7 @@ export function computeLayout(
   }
 
   const belowArcSpans = collectBelowArcSpans(score)
+  const aboveSlurSpans = collectAboveSlurSpans(score)
 
   // p===0 is guarded explicitly: 0 * Infinity is NaN in JS, not 0.
   function pageContentTop(p: number): number {
@@ -1509,7 +1524,8 @@ export function computeLayout(
     const rowParts = computeRowPartSet(score, visibleParts, ri, rowMinMeasure, rowMaxMeasure, noteOrderMap)
     const rowPartOrder = rowParts.map((p) => p.id)
     const belowArcParts = partsWithBelowArcs(belowArcSpans, noteOrderMap, rowMinMeasure, rowMaxMeasure)
-    const heights = computePartHeightBudgets(group, rowParts, rowPartOrder, annMetrics, bands, displaySettings, belowArcParts)
+    const aboveArcParts = partsWithBelowArcs(aboveSlurSpans, noteOrderMap, rowMinMeasure, rowMaxMeasure)
+    const heights = computePartHeightBudgets(group, rowParts, rowPartOrder, annMetrics, bands, displaySettings, belowArcParts, aboveArcParts)
 
     // computeRowPositions is additive in rowY, so a y=0 trial call gives the row's true
     // height before we know where it'll land.

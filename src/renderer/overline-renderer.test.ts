@@ -22,6 +22,30 @@ function eighths(count: number): OverlineNoteInfo[] {
 
 const ids = (groups: OverlineNoteInfo[][]) => groups.map((g) => g.map((n) => n.noteId))
 
+describe("formBeatGroups — tuplets", () => {
+  const triplet = (prefix: string, startTick: number): OverlineNoteInfo[] =>
+    [0, 1, 2].map((i) => ({
+      noteId: `${prefix}${i}`,
+      overlineCount: 1,
+      x: startTick + i * 10,
+      slotX: startTick + i * 10,
+      slotWidth: 10,
+      topY: 0,
+      tickOffset: startTick + i * 40,
+      tuplet: {
+        position: (i === 0 ? "start" : i === 2 ? "end" : "middle") as "start" | "middle" | "end",
+        ratio: { actual: 3, normal: 2 },
+      },
+      voice: 1,
+    }))
+
+  it("two same-ratio triplets with an overline-less crotchet between them stay separate brackets", () => {
+    // The crotchet never reaches formBeatGroups (no overline, not a tuplet).
+    const notes = [...triplet("a", DIVISION), ...triplet("b", 3 * DIVISION)]
+    expect(ids(formBeatGroups(notes, DIVISION, FOUR_FOUR))).toEqual([["a0", "a1", "a2"], ["b0", "b1", "b2"]])
+  })
+})
+
 describe("formBeatGroups — pickup beat offset", () => {
   it("leaves a bar without a pickup unchanged", () => {
     expect(ids(formBeatGroups(eighths(4), DIVISION, FOUR_FOUR))).toEqual([["n0", "n1"], ["n2", "n3"]])

@@ -40,7 +40,9 @@ export function formBeatGroups(
   for (const note of eligible) {
     if (note.tuplet !== null) {
       const tKey = `${note.tuplet.ratio.actual}:${note.tuplet.ratio.normal}`
-      if (tKey !== currentTupletKey || currentTupletKey === "") {
+      // A "start" note opens a new bracket even when the ratio matches the previous one
+      // (e.g. two triplets with a bare crotchet between them, which has no overline and is filtered out above).
+      if (tKey !== currentTupletKey || currentTupletKey === "" || note.tuplet.position === "start") {
         if (currentGroup.length > 0) groups.push(currentGroup)
         currentGroup = []
         currentTupletKey = tKey
