@@ -325,11 +325,11 @@ function creditLines(credit: string | null): string[] {
 
 // Credit columns of the title block. Height estimate and renderer both read this, so they can't drift.
 // `right` = composer lines, then arranger lines (from index arrangerStart).
-// The arranger is drawn as typed: no automatic prefix (v3.8). arrangerStart only names React keys.
+// Composer and arranger are drawn as typed: no automatic prefix (arranger v3.8, composer v3.10).
+// arrangerStart only names React keys.
 export function creditColumns(score: Score): { left: string[]; right: string[]; arrangerStart: number } {
   const left = creditLines(score.lyricist)
   const composer = creditLines(score.composer)
-  if (composer.length > 0 && score.composerLabel) composer[0] = `${score.composerLabel}: ${composer[0]}`
   const arranger = creditLines(score.arranger)
   return { left, right: [...composer, ...arranger], arrangerStart: composer.length }
 }

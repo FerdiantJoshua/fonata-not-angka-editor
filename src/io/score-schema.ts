@@ -172,7 +172,6 @@ export const scoreSchema = z.object({
   title: z.string(),
   subtitle: z.string().nullable(),
   composer: z.string().nullable(),
-  composerLabel: z.string().nullable(),
   lyricist: z.string().nullable(),
   arranger: z.string().nullable(),
   footerText: z.string().nullable(),

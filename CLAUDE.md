@@ -29,8 +29,9 @@ src/main.tsx / App.tsx / index.css      entry point, editor shell, Tailwind + sc
 
 src/model/                              data layer
   types.ts, constants.ts, key-mapping.ts, validation.ts   canonical types/constants
-  demo-score.ts                         DEMO_SCORE — 31 measures × 4 parts, feature-coverage fixtures
-                                         (mirrors sample/demo-score-sample.json — keep in sync)
+  demo-score.ts                         DEMO_SCORE — 41 bars × 4 parts, every feature once
+                                         (same music as sample/Demo Score.fonata + sample/musicxml/Demo Score.musicxml;
+                                         musicxml/import/round-trip.test.ts checks both files. Edit here, re-save the files by hand)
   index.ts                              re-export barrel — always import from here
   clipboard.ts                          stateful clipboard singleton (only stateful model file, at root on purpose)
   accessors/                            read-only helpers — import path @/src/model/accessors
@@ -174,6 +175,7 @@ Other docs: `fonata-spec-v38.md` (source of truth), `decision-history.md` (why),
 - `Note.tuplet.ratio.actual` is a whole number from `MIN_TUPLET_ACTUAL` (2) to `MAX_TUPLET_ACTUAL` (11), enforced by the file schema. Changing a bound changes the chord tick unit: ship a migration that rescales `Score.chords[].tickOffset`.
 - `AnnotationType` includes `"rehearsal"` (format v3.8): `partId` / `noteId` / `endNoteId` all null, value 1–4 characters, at most one per measure.
 - `Score.arranger` is drawn as typed: no automatic `Arr. ` prefix, same font size as the composer (v3.8, no migration).
+- `Score.composerLabel` is gone (v3.10): composer is drawn as typed too. Older files get the label prepended to `composer` with a space on load (`foldLegacyComposerLabel` in `io/migrations.ts`).
 - `exportPrefs.musicxml` = `{ baseOctave: 1–7, parts: { [partId]: { octaveShift: −2…2, clef: "treble" | "treble-8vb" | "bass" } } }`. Lives in the envelope's untyped `exportPrefs`, so no format bump. Read only through `readMusicXmlPrefs` (bad field → default). Autosaved under `not-angka-export-prefs-v1`, cleared by New Score, replaced by Open / File → Recent restore. Include is per export, never saved.
 - `Score.voltas: Volta[]` — 1st/2nd-ending brackets as score-level spans (`{ id, startIndex, endIndex, text }`), same pattern as `slurs`/`annotations`, never per-measure flags. Ranges never overlap.
 

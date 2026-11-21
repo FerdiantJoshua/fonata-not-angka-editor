@@ -840,7 +840,7 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"3.9"`: adds `ScoreDisplaySettings.titleCreditGap` (additive, no migration, older files read `0`).
+- Initial version: `"1.0"`. Current version: `"3.10"`: removes `Score.composerLabel`; on load an older file's label is prepended to `composer` with a space (`foldLegacyComposerLabel`, no chain step since same MAJOR). Earlier: 3.9 added `ScoreDisplaySettings.titleCreditGap` (additive, older files read `0`).
 - `"3.8"` added, all optional, with no migration:
   - `Score.chords` (the chord line). Older files read `[]`.
   - `ScoreDisplaySettings.showChords`. Older files read `true`.
@@ -917,6 +917,7 @@ Rules (details: the §4.4 table and §4.4.1):
 - **Keys outside the list:** seven sharps → stored as Db, seven flats → B. The numerals are the same.
 - **Lengths** come from `<type>`, dots and `<time-modification>`, never `<duration>`. `<duration>` only places notes in time and finds gaps.
 - **Bars are filled to length** with rests. A bar that runs over stays as written and shows as invalid.
+- **Closing bar:** only when bar 1 is a pickup. A short last bar keeps its own length (`partialLength`), no rests added. Without a pickup, a short last bar is filled like any other.
 - **Notes split at beats** like typed notes (`splitRunAtBeats`, shared with entry). A pickup bar counts beats from its end.
 - **Ties between equal pitches become sustain dots**, across barlines too. Tuplets and notes carrying a lyric, articulation or slur mark stay a `tied` note.
 - **Chords → divisi.** Own files keep file order. Foreign chords sort high → low, top 3 kept.
@@ -1020,7 +1021,6 @@ interface Score {
   title: string;
   subtitle: string | null;
   composer: string | null;
-  composerLabel: string | null;      // free-form attribution prefix, e.g. "Composed by", "Traditional arr."
   lyricist: string | null;           // displayed left of score header, counterpart to right-side arranger
   arranger: string | null;
   footerText: string | null;         // e.g. choir name + date, shown at bottom of printed score

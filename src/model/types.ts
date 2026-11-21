@@ -30,7 +30,6 @@ export interface Score {
   title: string
   subtitle: string | null
   composer: string | null
-  composerLabel: string | null
   lyricist: string | null
   arranger: string | null
   footerText: string | null

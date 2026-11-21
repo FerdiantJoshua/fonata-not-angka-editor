@@ -24,7 +24,7 @@ import { convertDirections, type DirectionTarget } from "./directions"
 import { ReportCollector, type ReportLine } from "./report"
 import { buildCandidateNotes, type RhythmMeasureSpec } from "./rhythm"
 import { MAX_INCLUDED_CANDIDATES } from "./scan"
-import type { ImportScan, ParsedBarline, ParsedNote } from "./types"
+import { TICK_EPSILON, type ImportScan, type ParsedBarline, type ParsedNote } from "./types"
 
 export interface CandidateChoice {
   id: string
@@ -266,6 +266,18 @@ export function buildScoreFromMusicXml(
     const length = pickupBeatsToLength(beats, firstTime)
     if (length.numerator > 0 && barTicks(length) < barTicks(firstTime)) pickupLength = length
   }
+  // Pickup + short last bar = closing bar. Keep its length (partialLength), add no rests.
+  // No pickup: the short last bar is filled like any other.
+  const lastIndex = measureCount - 1
+  const lastTime = timeSignatures[lastIndex]
+  let closingLength: TimeSignature | null = null
+  if (pickupLength !== null && lastIndex > 0) {
+    const longestLast = Math.max(...included.map(({ candidate }) => candidate.extentByMeasure[lastIndex] ?? 0))
+    if (longestLast > 0 && longestLast < barTicks(lastTime) - TICK_EPSILON) {
+      const length = pickupBeatsToLength((longestLast * lastTime.denominator) / WHOLE_NOTE_TICKS, lastTime)
+      if (length.numerator > 0 && Math.abs(barTicks(length) - longestLast) < TICK_EPSILON) closingLength = length
+    }
+  }
   const report = new ReportCollector(pickupLength !== null)
 
   const fileFirstFifths = scan.firstKey?.fifths ?? 0
@@ -315,7 +327,8 @@ export function buildScoreFromMusicXml(
   for (const { choice, candidate } of included) {
     const specs: RhythmMeasureSpec[] = timeSignatures.map((timeSignature, index) => {
       const isPickup = index === 0 && pickupLength !== null
-      const expectedLength = isPickup ? pickupLength! : timeSignature
+      const isClosing = index === lastIndex && closingLength !== null
+      const expectedLength = isPickup ? pickupLength! : isClosing ? closingLength! : timeSignature
       const full = barTicks(timeSignature)
       return {
         events: candidate.eventsByMeasure[index] ?? [],
@@ -379,7 +392,7 @@ export function buildScoreFromMusicXml(
     ...properties,
     timeSignatureChange: timeChanges.get(index) ?? null,
     keyChange: keyChanges.has(index) ? { key: keyChanges.get(index)!, tonicMode: choices.tonicMode } : null,
-    partialLength: index === 0 ? pickupLength : null,
+    partialLength: index === 0 ? pickupLength : index === lastIndex ? closingLength : null,
   }))
 
   const directions = convertDirections(scan, targets, measureCount, report)

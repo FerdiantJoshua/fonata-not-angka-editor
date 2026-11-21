@@ -544,9 +544,9 @@ describe("creditColumns / header height (Pass 1)", () => {
     expect(creditColumns(baseScore({}))).toMatchObject({ left: [], right: [] })
   })
 
-  it("composer + arranger make two right-hand lines; only the composer gets a prefix", () => {
-    const columns = creditColumns(baseScore({ composer: "Bach", composerLabel: "Music", arranger: "Me" }))
-    expect(columns.right).toEqual(["Music: Bach", "Me"])
+  it("composer + arranger make two right-hand lines, both as typed", () => {
+    const columns = creditColumns(baseScore({ composer: "Music Bach", arranger: "Me" }))
+    expect(columns.right).toEqual(["Music Bach", "Me"])
     expect(columns.arrangerStart).toBe(1)
   })
 

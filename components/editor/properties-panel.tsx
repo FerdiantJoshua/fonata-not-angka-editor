@@ -391,16 +391,6 @@ function ScoreSettingsForm({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="composerLabel" className="text-xs text-muted-foreground">Composer Label (prefix)</Label>
-              <Input
-                id="composerLabel"
-                value={score.composerLabel ?? ""}
-                onChange={(e) => onChange({ composerLabel: e.target.value })}
-                placeholder="Composed by"
-                className="h-8"
-              />
-            </div>
-            <div className="flex flex-col gap-1">
               <Label htmlFor="arranger" className="text-xs text-muted-foreground">Arranger (right, below)</Label>
               <Textarea
                 id="arranger"

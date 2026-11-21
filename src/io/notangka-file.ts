@@ -2,7 +2,7 @@
 // (decision 1). parseNotangka never decides policy — caller does.
 import { CURRENT_VERSION, type Score } from "@/src/model"
 import { scoreSchema } from "./score-schema"
-import { resolveMigrationChain, applyMigrationChain, normalizeHideEmptyVerses } from "./migrations"
+import { resolveMigrationChain, applyMigrationChain, normalizeHideEmptyVerses, foldLegacyComposerLabel } from "./migrations"
 
 export type ExportPrefs = Record<string, unknown>
 
@@ -62,7 +62,8 @@ function resolveScore(rawScore: unknown, exportPrefs: ExportPrefs): ParseResult 
     }
   }
 
-  const { result: migrated, issues: migrationIssues } = applyMigrationChain(rawScore, resolution.chain)
+  const { result: chained, issues: migrationIssues } = applyMigrationChain(rawScore, resolution.chain)
+  const migrated = foldLegacyComposerLabel(chained)
 
   const validation = scoreSchema.safeParse(migrated)
   if (validation.success && migrationIssues.length === 0) {

@@ -2,8 +2,10 @@ import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { readMusicXml } from "./read"
 import { scanMusicXml } from "./scan"
+import { DEMO_XML, FOREIGN_XML } from "./test-fixtures"
 
-const FIXTURE = readFileSync("great-is-thy-faithfulness.xml", "utf8")
+
+const FIXTURE = DEMO_XML
 
 const NOTE_C4 = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>"
 
@@ -20,13 +22,22 @@ function fileXml(names: string[], bodies: string[] = [], attributes?: string): s
 const scan = (xml: string) => scanMusicXml(readMusicXml(xml))
 
 describe("part candidates", () => {
-  it("lists a piano reduction of a hymn as four candidates in order", () => {
+  it("lists the demo score's four parts as one candidate each, in order", () => {
     const result = scan(FIXTURE)
-    expect(result.candidates.map((candidate) => [candidate.staff, candidate.voice])).toEqual([[1, 1], [1, 2], [2, 5], [2, 6]])
+    expect(result.candidates.map((candidate) => candidate.defaultName)).toEqual(["Soprano", "Alto", "Tenor", "Bass"])
+    expect(result.candidates.map((candidate) => [candidate.staff, candidate.voice])).toEqual([[1, 1], [1, 1], [1, 1], [1, 1]])
     expect(result.candidates.every((candidate) => candidate.includedByDefault)).toBe(true)
+    expect(result.candidates[2].clef).toBe("bass")
+    expect(result.measureCount).toBe(41)
+  })
+
+  it("lists a MuseScore piano reduction of a hymn as four candidates in order", () => {
+    const result = scan(FOREIGN_XML)
+    expect(result.candidates.map((candidate) => [candidate.staff, candidate.voice])).toEqual([[1, 1], [1, 2], [2, 5], [2, 6]])
     expect(result.candidates[0].defaultName).toBe("Piano staff 1 voice 1")
     expect(result.candidates[2].clef).toBe("bass")
     expect(result.measureCount).toBe(11)
+    expect(result.defaultKeyName).toBe("Eb")
   })
 
   it("names one candidate per single-voice part after the part", () => {
@@ -81,8 +92,8 @@ describe("key and tonic mode prefill", () => {
     expect(result.defaultTonicMode).toBe("la")
   })
 
-  it("reads the fixture's key as Eb", () => {
-    expect(scan(FIXTURE).defaultKeyName).toBe("Eb")
+  it("reads the fixture's key as F", () => {
+    expect(scan(FIXTURE).defaultKeyName).toBe("F")
   })
 })
 
@@ -90,7 +101,8 @@ describe("file facts", () => {
   it("spots a file Fonata wrote", () => {
     const xml = fileXml(["S"]).replace("<part-list>", "<identification><encoding><software>Fonata</software></encoding></identification><part-list>")
     expect(scan(xml).isFonataFile).toBe(true)
-    expect(scan(FIXTURE).isFonataFile).toBe(false)
+    expect(scan(FOREIGN_XML).isFonataFile).toBe(false)
+    expect(scan(FIXTURE).isFonataFile).toBe(true)
   })
 
   it("counts system and page breaks once for the file", () => {

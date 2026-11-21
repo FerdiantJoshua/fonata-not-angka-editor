@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest"
-import { readFileSync } from "node:fs"
 import { readMusicXml, MusicXmlImportError, child, children } from "./read"
+import { DEMO_XML, FOREIGN_XML } from "./test-fixtures"
 
-const FIXTURE = readFileSync("great-is-thy-faithfulness.xml", "utf8")
+const FIXTURE = DEMO_XML
 
 function failureKind(input: string | Uint8Array): string | undefined {
   try {
@@ -30,10 +30,14 @@ describe("readMusicXml", () => {
     expect(failureKind("<score-partwise><part id='P1'><measure number='1'/></part></score-partwise>")).toBe("no-music")
   })
 
-  it("parses the fixture and keeps sibling order (a backup stays between the notes it separates)", () => {
+  it("parses the fixture", () => {
     const root = readMusicXml(FIXTURE)
     expect(root.name).toBe("score-partwise")
-    const firstMeasure = children(child(root, "part")!, "measure")[0]
+    expect(children(root, "part")).toHaveLength(4)
+  })
+
+  it("keeps sibling order in a MuseScore file (a backup stays between the notes it separates)", () => {
+    const firstMeasure = children(child(readMusicXml(FOREIGN_XML), "part")!, "measure")[0]
     const names = firstMeasure.children.map((item) => item.name)
     const backupIndex = names.indexOf("backup")
     expect(backupIndex).toBeGreaterThan(0)

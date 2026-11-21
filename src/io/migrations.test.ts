@@ -23,7 +23,6 @@ function makeLegacyRawScore(partsMeasures: ReturnType<typeof makeLegacy1_4Measur
     title: "Legacy",
     subtitle: null,
     composer: null,
-    composerLabel: null,
     lyricist: null,
     arranger: null,
     footerText: null,
@@ -58,7 +57,7 @@ function makeLegacyRawScore(partsMeasures: ReturnType<typeof makeLegacy1_4Measur
 
 describe("resolveMigrationChain", () => {
   it("refuses a version newer than CURRENT_VERSION", () => {
-    const result = resolveMigrationChain("3.10")
+    const result = resolveMigrationChain("3.11")
     expect(result).toEqual({ ok: false, reason: "newer-version" })
   })
 

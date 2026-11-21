@@ -17,7 +17,6 @@ function makeLegacyRawScore(version: string, overrides: Record<string, unknown> 
     title: "Test",
     subtitle: null,
     composer: null,
-    composerLabel: null,
     lyricist: null,
     arranger: null,
     footerText: null,
@@ -266,6 +265,24 @@ describe("parseNotangka — chords, rehearsal marks, tuplet sizes (v3.8)", () =>
     expect(saved.kind === "success" && saved.score.arranger).toBe("Jane")
   })
 
+  it("folds a legacy composerLabel into composer with a space, and drops the key on save", () => {
+    const raw = rawScore({ version: "3.9", composer: "Bach" })
+    raw.composerLabel = "Music by"
+    const result = parseNotangka(JSON.stringify(raw))
+    expect(result.kind).toBe("success")
+    if (result.kind !== "success") return
+    expect(result.score.composer).toBe("Music by Bach")
+    expect("composerLabel" in result.score).toBe(false)
+    expect(serializeNotangka(result.score, {})).not.toContain("composerLabel")
+  })
+
+  it("drops a legacy composerLabel when there is no composer to attach it to", () => {
+    const raw = rawScore({ version: "3.9", composer: null })
+    raw.composerLabel = "Music by"
+    const result = parseNotangka(JSON.stringify(raw))
+    expect(result.kind === "success" && result.score.composer).toBeNull()
+  })
+
   it("round-trips two chords, a rehearsal mark and showChords: false at 3.8", () => {
     const base = makeScore()
     const score: Score = {
@@ -283,7 +300,7 @@ describe("parseNotangka — chords, rehearsal marks, tuplet sizes (v3.8)", () =>
     expect(result.score.chords).toEqual(score.chords)
     expect(result.score.annotations).toEqual(score.annotations)
     expect(result.score.displaySettings.showChords).toBe(false)
-    expect(result.score.version).toBe("3.9")
+    expect(result.score.version).toBe("3.10")
   })
 
   it.each([
@@ -334,6 +351,6 @@ describe("exportPrefs.musicxml in the envelope", () => {
   it("the envelope version stays the current format version", () => {
     const envelope = JSON.parse(serializeNotangka(makeScore(), { musicxml }))
     expect(envelope.version).toBe(CURRENT_VERSION)
-    expect(envelope.version).toBe("3.9")
+    expect(envelope.version).toBe("3.10")
   })
 })

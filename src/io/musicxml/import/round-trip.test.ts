@@ -1,6 +1,8 @@
-// Export a score, import the file with the same settings, compare the music.
-// Compared apart from the listed exceptions (see "Fonata exports round-trip" in the import spec):
-// ids, modulation cues (come back as text), ties between equal pitches (come back as sustain dots).
+// Export a score, import it with the same settings, compare the music.
+// Ignored (see "Fonata exports round-trip" in the import spec):
+// - ids
+// - modulation cues (come back as text)
+// - ties between equal pitches (come back as sustain dots)
 import { describe, it, expect } from "vitest"
 import { readFileSync, readdirSync } from "node:fs"
 import { resolve } from "node:path"
@@ -16,10 +18,9 @@ import { scanMusicXml } from "./scan"
 
 const SAMPLE_DIR = resolve(__dirname, "../../../../sample")
 
-function roundTrip(score: Score, exportPrefs: Record<string, unknown>): Score {
+function importWithSettings(xml: string, score: Score, exportPrefs: Record<string, unknown>): Score {
   const prefs = readMusicXmlPrefs(exportPrefs)
   const visible = score.parts.filter((part) => part.visible)
-  const xml = serializeMusicXml(score, prefs, { includedPartIds: visible.map((part) => part.id) })
   const scan = scanMusicXml(readMusicXml(xml))
   const result = buildScoreFromMusicXml(scan, {
     keyName: openingKeyName(score),
@@ -31,6 +32,13 @@ function roundTrip(score: Score, exportPrefs: Record<string, unknown>): Score {
     })),
   }, score, "round-trip.musicxml")
   return result.score
+}
+
+function roundTrip(score: Score, exportPrefs: Record<string, unknown>): Score {
+  const prefs = readMusicXmlPrefs(exportPrefs)
+  const visible = score.parts.filter((part) => part.visible)
+  const xml = serializeMusicXml(score, prefs, { includedPartIds: visible.map((part) => part.id) })
+  return importWithSettings(xml, score, exportPrefs)
 }
 
 // ── Canonical form ──────────────────────────────────────────────────────────
@@ -123,7 +131,6 @@ describe("round trip: export → import", () => {
     const parsed = parseNotangka(readFileSync(resolve(SAMPLE_DIR, name), "utf8"))
     if (parsed.kind === "hard-failure") return
     const imported = roundTrip(parsed.score, parsed.exportPrefs)
-    // Printed so a mismatch names its bars; the assertion keeps the test red until each is fixed or listed.
     expect(differences(parsed.score, imported)).toEqual([])
   })
 })

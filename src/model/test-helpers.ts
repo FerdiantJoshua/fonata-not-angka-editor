@@ -34,7 +34,6 @@ export function makeTestScore(parts: Part[], overrides: Partial<Score> = {}): Sc
     title: "Test",
     subtitle: null,
     composer: null,
-    composerLabel: null,
     lyricist: null,
     arranger: null,
     footerText: null,

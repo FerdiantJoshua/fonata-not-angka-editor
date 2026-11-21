@@ -11,7 +11,6 @@ export interface NewScoreSettings {
   subtitle: string
   composer: string
   key: string
-  composerLabel: string
   lyricist: string
   arranger: string
   footerText: string
@@ -29,7 +28,6 @@ export const DEFAULT_NEW_SCORE_SETTINGS: NewScoreSettings = {
   title: "Untitled Score",
   subtitle: "",
   composer: "",
-  composerLabel: "",
   lyricist: "",
   arranger: "",
   footerText: "",
@@ -75,7 +73,6 @@ export function createNewScore(previousScore: Score, settings: NewScoreSettings)
     title: settings.title,
     subtitle: settings.subtitle,
     composer: settings.composer,
-    composerLabel: "",
     lyricist: settings.lyricist,
     arranger: settings.arranger,
     footerText: settings.footerText,

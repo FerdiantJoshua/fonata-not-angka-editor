@@ -190,6 +190,19 @@ export function applyMigrationChain(raw: unknown, chain: Migration[]): { result:
   return { result, issues }
 }
 
+// Score.composerLabel was retired in v3.10 (the composer is drawn as typed). Same-MAJOR
+// versions get no migration chain, so this runs on every loaded score instead: an older file's
+// label is prepended to its composer, joined by a space, and the key is dropped. A label with
+// no composer had nothing to attach to (it never rendered), so it is dropped. Idempotent.
+export function foldLegacyComposerLabel(raw: unknown): unknown {
+  if (!isRecord(raw) || !("composerLabel" in raw)) return raw
+  const { composerLabel, ...rest } = raw
+  const label = typeof composerLabel === "string" ? composerLabel.trim() : ""
+  const composer = typeof rest.composer === "string" ? rest.composer : null
+  if (label === "" || composer === null || composer.trim() === "") return rest
+  return { ...rest, composer: `${label} ${composer}` }
+}
+
 // Part.hideEmptyVerses is new in v1.3 (schema default: null). A score saved before this
 // field existed reads back as null; normalize it to true so pre-existing scores keep the
 // already-shipped hide-empty-verse rendering instead of silently reverting to "show all"

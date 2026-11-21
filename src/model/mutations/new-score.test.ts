@@ -10,7 +10,6 @@ function makeSettings(overrides: Partial<NewScoreSettings> = {}): NewScoreSettin
     subtitle: "",
     composer: "",
     key: "C",
-    composerLabel: "",
     lyricist: "",
     arranger: "",
     footerText: "",

@@ -13,7 +13,6 @@ function makeBareScoreAtVersion(version: string, displaySettings: object) {
     title: "Test",
     subtitle: null,
     composer: null,
-    composerLabel: null,
     lyricist: null,
     arranger: null,
     footerText: null,
@@ -53,8 +52,8 @@ function makeBareScoreAtVersion(version: string, displaySettings: object) {
 }
 
 describe("version gate", () => {
-  it("refuses a 3.10 fixture as a newer-version hard failure", () => {
-    const score = makeBareScoreAtVersion("3.10", DEFAULT_DISPLAY_SETTINGS)
+  it("refuses a 3.11 fixture as a newer-version hard failure", () => {
+    const score = makeBareScoreAtVersion("3.11", DEFAULT_DISPLAY_SETTINGS)
 
     const result = parseNotangka(JSON.stringify(score))
 

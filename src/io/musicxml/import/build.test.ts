@@ -1,5 +1,4 @@
 import { describe, it, expect } from "vitest"
-import { readFileSync } from "node:fs"
 import { PART_COLOR_MAP } from "@/src/model"
 import { DEMO_SCORE } from "@/src/model/demo-score"
 import { scoreSchema } from "../../score-schema"
@@ -7,8 +6,8 @@ import { readMusicXml } from "./read"
 import { scanMusicXml } from "./scan"
 import { buildScoreFromMusicXml, type ImportChoices } from "./build"
 import type { Score } from "@/src/model"
+import { DEMO_XML, FOREIGN_XML } from "./test-fixtures"
 
-const FIXTURE = readFileSync("great-is-thy-faithfulness.xml", "utf8")
 
 function note(step: string, octave: number, type = "quarter", extra = "", duration = 1): string {
   return `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>${duration}</duration><voice>1</voice><type>${type}</type>${extra}</note>`
@@ -45,16 +44,30 @@ const shapeOf = (score: Score, partIndex = 0, measureIndex = 0) =>
     entry.type === "note" ? `${entry.degree}${entry.accidental === "sharp" ? "#" : entry.accidental === "flat" ? "b" : ""}@${entry.octave}`
       : entry.type === "dot" ? "." : "r")
 
+const FIXTURE = DEMO_XML
+
 describe("the fixture", () => {
-  it("builds a schema-valid 4-part score with 11 bars", () => {
+  it("builds a schema-valid 4-part score with 41 bars", () => {
     const { score, report } = build(FIXTURE)
     expect(scoreSchema.safeParse(score).success).toBe(true)
     expect(score.parts).toHaveLength(4)
+    expect(score.measureProperties).toHaveLength(41)
+    expect(score.parts.every((part) => part.measures.length === 41)).toBe(true)
+    expect(score.title).toBe("Demo Score")
+    expect(score.keySignature).toEqual({ type: "fourths", value: 1 })   // F
+    expect(report).toBeDefined()
+  })
+
+  it("builds a MuseScore hymn: 4 parts, 11 bars, Eb, only the 13:16 tuplet bar (5) reported", () => {
+    const { score, report } = build(FOREIGN_XML)
+    expect(scoreSchema.safeParse(score).success).toBe(true)
+    expect(score.parts).toHaveLength(4)
     expect(score.measureProperties).toHaveLength(11)
-    expect(score.parts.every((part) => part.measures.length === 11)).toBe(true)
     expect(score.title).toBe("Great Is Thy Faithfulness")
     expect(score.keySignature).toEqual({ type: "fourths", value: 3 })   // Eb
-    expect(report).toBeDefined()
+    const barLines = report.filter((line) => / in bar \d+/.test(line))
+    expect(barLines.length).toBeGreaterThan(0)
+    expect(barLines.every((line) => line.endsWith("in bar 5"))).toBe(true)
   })
 })
 

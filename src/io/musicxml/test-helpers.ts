@@ -65,7 +65,7 @@ export function makeScore(fixture: ScoreFixture): Score {
     ...(fixture.measureProperties?.[index] ?? {}),
   }))
   return {
-    id: "test-score", version: CURRENT_VERSION, title: "Test", subtitle: null, composer: null, composerLabel: null,
+    id: "test-score", version: CURRENT_VERSION, title: "Test", subtitle: null, composer: null,
     lyricist: null, arranger: null, footerText: null,
     keySignature: { type: null, value: 0 }, tonicMode: "do",
     timeSignature: { numerator: 4, denominator: 4 }, tempo: { bpm: 90, label: null },
