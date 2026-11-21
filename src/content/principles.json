@@ -19,7 +19,7 @@
         "heading": "Another vibe-coded app?",
         "paragraphs": [
           "No. I work as a software engineer at a tech company in Indonesia with 6 YoE, plus 10 YoE as a classical ecclesiastical choirs accompanist. Fonata is built close to a proper software development lifecycle (SDLC): designed first, then built and tested.",
-          "You can retype existing SATB scores, such as the ones sold on music-score platforms, from start to end, seamlessly. Fonata is not bug-free, and there may be UX hiccups, which is why I need testers and feedback. But I promise you won't find a bug in your first five interactions, as this app is AI-assisted, not vibe coded."
+          "You can retype existing SATB scores, such as the ones sold on music-score platforms, from start to end, seamlessly. If the score is already in not balok as MusicXML, you can import it and skip the retyping. Fonata is not bug-free, and there may be UX hiccups, which is why I need testers and feedback. But I promise you won't find a bug in your first five interactions, as this app is AI-assisted, not vibe coded."
         ]
       },
       {
@@ -37,14 +37,15 @@
         "paragraphs": [
           "That's a valid and logical concern, especially because Fonata is a side project and I'm not working on it full time. It is the reason your save file is yours and unencrypted.",
           "Fonata saves to `.fonata`, a plain JSON file. You can open it in any text editor and read it. Nothing in it is hidden or encrypted, so nobody needs Fonata, or me, to read your scores. If Fonata stops, the file still holds everything you wrote.",
-          "MusicXML import and export are planned, so your scores can also move to other notation software. Closed, encrypted formats leave people unable to open their own old scores when a program dies. I don't believe in locking people into a format.",
+          "Fonata also imports and exports MusicXML (.mxl or .musicxml), the standard format of other notation software. Your scores can move to MuseScore, Sibelius or Finale, and a score written in not balok can come into Fonata as not angka. Closed, encrypted formats leave people unable to open their own old scores when a program dies. I don't believe in locking people into a format.",
           "There is also no account and no server of mine holding your scores, so there is nothing of yours to lose on my side."
         ]
       },
       {
         "heading": "No accounts, no data collection",
         "paragraphs": [
-          "Fonata doesn't ask you to sign up and doesn't collect your data. Holding people's data is a responsibility I'm not ready to take on. Your score stays in your browser until you save it to your local machine. Save a `.fonata` file regularly, because clearing your browser data erases the browser's copy."
+          "Fonata doesn't ask you to sign up and doesn't collect your data. Holding people's data is a responsibility I'm not ready to take on. Your score stays in your browser until you save it to your local machine.",
+          "Therefore, save a `.fonata` file regularly, because clearing your browser data erases the browser's copy."
         ]
       },
       {
@@ -80,8 +81,8 @@
       {
         "heading": "App *vibe coding* bukan nih?",
         "paragraphs": [
-          "Bukan! dan terima kasih sudah skeptis. Sedikit background, saya seorang 6 YoE *software engineer* di perusahaan tech di Indonesia, dengan pengalaman sebagai *classical accompanist* padus gereja selama 10 tahun. Fonata dibuat sesuai dengan standard SDLC (*Software Development Life Cycle*) yang layak: dirancang, diimplementasi, dites, baru rilis.",
-          "Silakan ketik ulang berbagai partitur SATB (misalnya yang dijual di toko-toko partitur daring) dari awal sampai selesai, akan selesai dengan mulus. Fonata memang belum bebas *bug* dan mungkin masih ada UX yang belum nyaman, makanya saya butuh tester dan feedback. Tapi saya berani jamin lima interaksi pertama pasti bebas *bug*, karena ini aplikasi *AI-assisted*, bukan *vibe coded*."
+          "Bukan! dan terima kasih sudah skeptis. Sedikit *background*, saya seorang 6 YoE *software engineer* di perusahaan *tech* di Indonesia, dengan pengalaman sebagai *classical accompanist* padus gereja selama 10 tahun. Fonata dibuat sesuai dengan standard SDLC (*Software Development Life Cycle*) yang layak: dirancang, diimplementasi, dites, baru rilis.",
+          "Silakan ketik ulang berbagai partitur SATB (misalnya yang dijual di toko-toko partitur daring) dari awal sampai selesai, akan selesai dengan mulus. Kalau partiturnya sudah ada dalam not balok (format MusicXML), bisa langsung di-*import*. Fonata memang belum bebas *bug* dan mungkin masih ada UX yang belum nyaman, makanya saya butuh tester dan feedback. Tapi saya berani jamin lima interaksi pertama pasti bebas *bug*, karena ini aplikasi *AI-assisted*, bukan *vibe coded*."
         ]
       },
       {
@@ -90,23 +91,24 @@
           "Selama Fonata masih baru, akan terus gratis. *Maintain software* itu mahal, menjalankan server lebih mahal, dan memastikan seluruh sistem stabil lebih mahal lagi.",
           "Fonata ini side-project, sudah harapan semua *app developer* kalau bisa dimonetisasi. Tapi saya meyakini pengguna harus dapet nilai yang sepadan dengan harga yang dibayar.",
           "Menerima bayaran itu setara tanda tangan kontrak: pengguna bayar, aplikasi wajib kasih servis yang fungsional. Aplikasi harus berkualitas tinggi, dirancang dengan benar, stabil, di-*maintain*, bahkan termasuk *technical support*. Saya tidak akan tanda tangan kontrak sampai Fonata sudah dites dengan benar oleh banyak orang, lewat proses *software development* yang benar juga.",
-          "Kalaupun suatu hari Fonata jadi berbayar, saya mau sistem yang adil. Hal-hal basic harus gratis: tidak ada batas seperti \"max lima partitur\", \"print/export/import yang di-lock\", dll. Biaya yang dibayar konsumen harus sesuai dengan biaya/nilai yang real, misalnya sesuatu yang memang mahal untuk disediakan. *Cloud provider* pun cara kerjanya seperti ini: ada *free-tier* untuk hal-hal *basic*, dan *payment-tier* baru ada setelah melewati batas tertentu. Saya jauh lebih suka praktik seperti ini, dibanding *paywall* agresif yang mencegah *basic actions*.",
-          "Fonata tidak ada online sync, tidak ada server di belakang layar. Ini supaya aplikasi tetep simpel, fungsional, dan puguh."
+          "Kalaupun suatu hari Fonata jadi berbayar, saya mau sistem yang adil. Hal-hal *basic* harus gratis: tidak ada batas seperti \"max lima partitur\", \"print/export/import yang di-lock\", dll. Biaya yang dibayar konsumen harus sesuai dengan biaya/nilai yang real, misalnya sesuatu yang memang mahal untuk disediakan. *Cloud provider* pun cara kerjanya seperti ini: ada *free-tier* untuk hal-hal *basic*, dan *payment-tier* baru ada setelah melewati batas tertentu. Saya jauh lebih suka praktik seperti ini, dibanding *paywall* agresif yang mencegah *basic actions*.",
+          "Fonata tidak ada online sync, tidak ada *server* di belakang layar. Ini supaya aplikasi tetep simpel, fungsional, dan puguh."
         ]
       },
       {
         "heading": "Kalo Fonata *discontinue* gimana?",
         "paragraphs": [
-          "Ini kekhawatiran yang sangat valid dan wajar, apalagi Fonata yang berstatus side-project dan saya tidak full time ngerjain ini. Inilah alasan file *save*-an disimpan di *local machine*, dan tidak dienkripsi (*unencrypted*).",
-          "Hasil *save*-an formatnya `.fonata`, dan ini file JSON biasa. File ini 100% transparan dan *unencrpyted*, jadi bisa dibuka dengan teks editor apapun, bisa dibaca siapa saja. Jadi tidak ada yang butuh Fonata (atau saya) untuk bongkar isi *save*-an file tersebut. Kalaupun amit-amit Fonata discontinue, partiturnya sangat bisa diselamatkan.",
-          "Sekarang fitur import/export MusicXML masih dalam pengembangan, jadi nanti Fonata akan bisa oper-operan partitur dengan *software* notasi lain. Format yang tidak transparan dan dienkripsi mencegah orang untuk buka partitur lama ketika aplikasinya mati. Terus terang, saya anti dengan mekanisme vendor-locking seperti ini.",
+          "Ini kekhawatiran yang sangat valid dan wajar, apalagi Fonata yang berstatus side-project dan saya tidak *full time* ngerjain ini. Inilah alasan file *save*-an disimpan di *local machine*, dan tidak dienkripsi (*unencrypted*).",
+          "Hasil *save*-an formatnya `.fonata`, dan ini file JSON biasa. File ini 100% transparan dan *unencrpyted*, jadi bisa dibuka dengan teks editor apapun, bisa dibaca siapa saja. Jadi tidak ada yang butuh Fonata (atau saya) untuk bongkar isi *save*-an file tersebut. Kalaupun amit-amit Fonata *discontinue*, partiturnya sangat bisa diselamatkan.",
+          "Fonata juga sudah bisa import/export MusicXML (.mxl atau .musicxml), format standar *software* notasi lain. Jadi bisa oper-operan partitur dengan MuseScore, Sibelius, atau Finale, dan partitur not balok bisa langsung diubah jadi not angka di Fonata. Format yang tidak transparan dan dienkripsi mencegah orang untuk buka partitur lama ketika aplikasinya mati. Terus terang, saya anti dengan mekanisme *vendor-locking* seperti ini.",
           "Fonata tidak ada akun dan tidak ada server yang menyimpan partitur siapapun, jadi sama sekali tidak ada data pengguna yang bisa hilang di sisi saya."
         ]
       },
       {
         "heading": "Tanpa akun, tanpa pengumpulan data",
         "paragraphs": [
-          "Fonata tidak minta register akun dan tidak mengumpulkan data pengguna sama sekali. Buat saya, menyimpan data orang adalah tanggung jawab yang belum mau saya ambil. Partitur tetap di browser sampai pengguna *save* ke *local machine*. *Save* file `.fonata` secara berkala, karena kalau data browser terhapus, partiturnya juga hilang."
+          "Fonata tidak minta register akun dan tidak mengumpulkan data pengguna sama sekali. Buat saya, menyimpan data orang adalah tanggung jawab yang belum mau saya ambil. Partitur tetap di browser sampai pengguna *save* ke *local machine*.",
+          "Jadi, *save* file `.fonata` secara berkala, karena kalau data browser terhapus, partiturnya juga hilang."
         ]
       },
       {

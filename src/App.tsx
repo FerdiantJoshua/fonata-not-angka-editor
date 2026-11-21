@@ -1416,11 +1416,13 @@ export default function NotAngkaEditor() {
         open={uiState.quickGuideOpen}
         onOpenChange={(open) => setUiState({ quickGuideOpen: open })}
         onOpenShortcuts={() => setUiState({ quickGuideOpen: false, shortcutsModalOpen: true })}
+        onImportMusicXml={() => { setUiState({ quickGuideOpen: false }); handleImportMusicXmlRequest() }}
       />
       <NewScoreDialog
         open={uiState.newScoreDialogOpen}
         onOpenChange={(open) => setUiState({ newScoreDialogOpen: open })}
         onCreateScore={handleCreateScore}
+        onImportMusicXml={() => { setUiState({ newScoreDialogOpen: false }); runReplaceAction({ kind: "importMusicXml" }) }}
       />
       <MusicXmlExportDialog
         open={musicXmlDialogOpen}

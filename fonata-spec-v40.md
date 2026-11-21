@@ -1,6 +1,6 @@
 # Fonata — Product Specification
 
-**Version:** 0.39  
+**Version:** 0.40  
 **Status:** Draft — under review  
 **Last updated:** 2026-11-21
 
@@ -260,6 +260,10 @@ When creating a new score, a setup panel collects:
 | Number of voices | 1 or more — no upper limit. Voice names editable (defaults: S, A, T, B, Dsc., then V6, V7, … for additional voices) |
 | Pickup bar | Optional. On/off plus a length in beats of the meter's beat unit (half-beat steps, between 0 and a full bar; 0.5–3.5 in 4/4). Sets bar 0 to that length and the last bar to the remainder (both `partialLength`, rests only). After that, edit each bar in the measure panel (§2.4). |
 | Initial bar count | Number of measures to create. Freely adjustable after setup. |
+
+**Import instead (v40).** The setup panel's footer also has an **Import MusicXML…** button, left of Cancel, for users who want to convert an existing staff-notation (not balok) score rather than start blank.
+- It closes the setup panel and opens the same file picker as File → Import MusicXML… (§3.19).
+- It does not ask about unsaved changes again: New Score already asked before the panel opened.
 
 > **Title–credits gap (format 3.9):** `ScoreDisplaySettings.titleCreditGap` adds that many px between the title/subtitle and the credit lines. Default 0 (the old spacing). Score settings → Metadata has a "Title–Credits Gap" slider, 0–60px in 2px steps. No credits → no effect.
 
@@ -1766,11 +1770,15 @@ Pressing `?` opens a modal overlay ("Keyboard Shortcuts") with all shortcuts org
   - **Guide** opens the Quick Guide.
   - **Shortcuts** opens this modal (same as `?`).
   - The Help menu lists both, plus About. Each dialog links to the other in its subtitle.
-  - On a browser's first visit a one-time toast points to Guide (per-viewer flag in localStorage; storage blocked = the hint shows again).
+  - On a browser's first visit a one-time toast points to Guide (per-viewer flag in localStorage; storage blocked = the hint shows again). Since v40 it leads with conversion: "Have sheet music in not balok? File → Import MusicXML converts it to not angka. Or click Guide for a quick tour."
 - **Quick Guide (v37).** Built to be skimmed, never paragraphs. It replaces the v35 "How do I…?" cards, which read as a wall of text.
+  - **Not balok → not angka strip (v40)** comes first, above Start in 3 steps, because converting an existing staff-notation score is what most new users come for. It is one slim row, so it doesn't pull focus from the typing guide:
+    - chips: `.mxl / .musicxml` → File → Import MusicXML → Key + octave → Import
+    - an **Import…** button that closes the Guide and starts the import (unsaved-changes prompt first, as from the menu)
+    - one muted line: "Only a PDF? Open it in MuseScore first" and "Back to not balok: File → Export MusicXML"
   - **Start in 3 steps:** a visual stepper (click a bar → `Enter` for Input mode → type 1–7, with a sample bar), then one line of `Esc` / `Ctrl+Z` / `?`.
   - **Modes strip:** five mode-coloured tiles, each with a 2-word purpose and its enter key.
-  - **Task tables:** Notes, Bars, Lyrics/chords/marks, File. One row = task + key sequence (`→` means "then"; an italic *select* step means "select first"), plus at most one mouse route and one short tip.
+  - **Task tables:** Notes, Bars, Lyrics/chords/marks, File. File also lists "From not balok" (File → Import MusicXML…) and "To not balok" (File → Export MusicXML). One row = task + key sequence (`→` means "then"; an italic *select* step means "select first"), plus at most one mouse route and one short tip.
 - **Mac key names (v35).** On a Mac (detected from the browser's platform), every shortcut label reads `Cmd` for `Ctrl` and `Option` for `Alt` — in this modal, toolbar tooltips, menus, the properties panel and toasts. `Cmd` works wherever `Ctrl` does (the key handler treats Cmd as Ctrl); the Control key keeps working too. `Option+digit` tuplets are matched by physical key, since Option types a symbol. Browser-reserved Mac combos (e.g. `Cmd+Option+I` opens DevTools) can't be captured; their Control-key form still works.
 
 - **Modes** comes first (v34): one row per mode — Select, Input, Lyrics, Annotation, Chord. The Chord row shows `Ctrl+Alt+C` to enter and `Enter` / `Escape` to leave. Each row shows the enter keys, the leave keys, a short purpose, and a link that scrolls to (and opens) the section to read next. Mode-only bindings live here and in Essentials only, not in the other groups.
@@ -1881,4 +1889,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.39 —*
+*— End of Specification v0.40 —*

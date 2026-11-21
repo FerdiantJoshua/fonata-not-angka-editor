@@ -142,7 +142,7 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `fonata-spec-v39.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `fonata-spec-v40.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 

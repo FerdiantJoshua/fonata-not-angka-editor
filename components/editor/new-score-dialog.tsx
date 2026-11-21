@@ -27,6 +27,7 @@ interface NewScoreDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onCreateScore: (settings: NewScoreSettings) => void
+  onImportMusicXml: () => void   // starts File → Import MusicXML (the unsaved prompt already ran for New)
 }
 
 export type { NewScoreSettings }
@@ -38,6 +39,7 @@ export function NewScoreDialog({
   open,
   onOpenChange,
   onCreateScore,
+  onImportMusicXml,
 }: NewScoreDialogProps) {
   const [settings, setSettings] = useState<NewScoreSettings>({ ...DEFAULT_NEW_SCORE_SETTINGS })
 
@@ -234,6 +236,10 @@ export function NewScoreDialog({
           />
         </div>
         <DialogFooter>
+          {/* Converting an existing not balok score is the other common way to start. */}
+          <Button variant="ghost" className="sm:mr-auto" onClick={onImportMusicXml}>
+            Import MusicXML…
+          </Button>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>

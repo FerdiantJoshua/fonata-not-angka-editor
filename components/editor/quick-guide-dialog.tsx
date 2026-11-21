@@ -1,7 +1,8 @@
 "use client"
 
 import { Fragment } from "react"
-import { ArrowRight, MousePointerClick } from "lucide-react"
+import { ArrowRight, FileMusic, MousePointerClick } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -15,6 +16,7 @@ import { keyTokenLabel, shortcutLabel } from "@/src/lib/platform"
 import { Kbd, KeyCombos, MODE_COLORS, MODE_LABELS, type EditorMode } from "@/components/editor/keyboard-shortcuts-modal"
 
 // Quick Guide: task-first help for new users, built to be skimmed.
+// Convert strip first: turning a not balok score into not angka is what most new users come for.
 // Rules: no paragraphs. A row is a task, its keys, and at most one short mouse route or tip.
 // The full key list stays in the Keyboard Shortcuts dialog (`?`). Ctrl/Alt show as Cmd/Option on a Mac.
 
@@ -22,6 +24,7 @@ interface QuickGuideDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onOpenShortcuts: () => void
+  onImportMusicXml: () => void
 }
 
 // One step of a key sequence: a key combo (["Ctrl", "C"]) or a plain action word ("select").
@@ -80,6 +83,8 @@ const taskTables: TaskTable[] = [
     rows: [
       { task: "Save", steps: [["Ctrl", "S"]] },
       { task: "Print or PDF", steps: [], mouse: "Export PDF (top right)" },
+      { task: "From not balok", steps: [], mouse: "File → Import MusicXML…" },
+      { task: "To not balok", steps: [], mouse: "File → Export MusicXML" },
       { task: "Undo", steps: [["Ctrl", "Z"]] },
       { task: "Redo", steps: [["Ctrl", "Shift", "Z"]] },
     ],
@@ -108,6 +113,34 @@ function StepCard({ number, title, children }: { number: number; title: string; 
       <span className="text-sm font-semibold text-foreground">{title}</span>
       {children}
     </div>
+  )
+}
+
+// One slim strip, so it points the way without pulling focus from the typing guide below.
+const CONVERT_STEPS = [".mxl / .musicxml", "File → Import MusicXML"]
+
+function ConvertStrip({ onImportMusicXml }: { onImportMusicXml: () => void }) {
+  return (
+    <section className="flex flex-col gap-1 rounded-md border border-l-4 border-border/60 border-l-emerald-500 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+          <FileMusic className="h-4 w-4 text-emerald-500" /> Not balok → not angka
+        </span>
+        <span className="flex flex-wrap items-center gap-1 text-xs">
+          {CONVERT_STEPS.map((step, i) => (
+            <Fragment key={step}>
+              {i > 0 && <ArrowRight className="h-3 w-3 text-muted-foreground" />}
+              <span className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-foreground">{step}</span>
+            </Fragment>
+          ))}
+        </span>
+        <Button size="sm" className="ml-auto h-7 px-2.5 text-xs" onClick={onImportMusicXml}>Import…</Button>
+      </div>
+      <span className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+        <span>Only a PDF? Open it in MuseScore first</span>
+        <span>Back to not balok: File → Export MusicXML</span>
+      </span>
+    </section>
   )
 }
 
@@ -214,7 +247,7 @@ function TaskTableView({ table }: { table: TaskTable }) {
   )
 }
 
-export function QuickGuideDialog({ open, onOpenChange, onOpenShortcuts }: QuickGuideDialogProps) {
+export function QuickGuideDialog({ open, onOpenChange, onOpenShortcuts, onImportMusicXml }: QuickGuideDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-5xl" onOpenAutoFocus={(e) => e.preventDefault()}>
@@ -229,6 +262,7 @@ export function QuickGuideDialog({ open, onOpenChange, onOpenShortcuts }: QuickG
         </DialogHeader>
         <ScrollArea className="max-h-[70vh]">
           <div className="flex flex-col gap-5 p-1">
+            <ConvertStrip onImportMusicXml={onImportMusicXml} />
             <StartSteps />
             <ModeStrip />
             <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-2">

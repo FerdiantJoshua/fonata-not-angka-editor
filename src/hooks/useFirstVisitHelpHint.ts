@@ -17,7 +17,7 @@ export function useFirstVisitHelpHint(): void {
     }
     toast({
       title: "New to Fonata?",
-      description: "Click Guide (top right) for a quick tour, or press ? for every shortcut.",
+      description: "Have sheet music in not balok? File → Import MusicXML converts it to not angka. Or click Guide (top right) for a quick tour.",
       duration: HELP_HINT_DURATION_MS,
     })
   }, [])

@@ -59,13 +59,13 @@ Vite 6, React 19, TypeScript (strict), Tailwind v4, Radix UI / shadcn, Zustand +
 
 ## Documentation
 
-- [`fonata-spec-v34.md`](fonata-spec-v34.md): the product spec (source of truth)
+- [`fonata-spec-v40.md`](fonata-spec-v40.md): the product spec (source of truth)
 - [`decision-history.md`](decision-history.md): why things are the way they are
 - [`CLAUDE.md`](CLAUDE.md): current-state architecture notes for contributors
 
 ## Roadmap
 
-- **v1:** print-ready editor (in progress). MusicXML import/export is planned but not implemented yet.
+- **v1:** print-ready editor (in progress). MusicXML import/export (`.mxl` and `.musicxml`) works today, including converting a not balok score to not angka.
 - **Later:** audio playback, two-voices-per-row layout, transposition, PWA.
 - **Out of scope for now:** accounts, cloud sync, collaboration, mobile/touch input, MIDI import.
 
