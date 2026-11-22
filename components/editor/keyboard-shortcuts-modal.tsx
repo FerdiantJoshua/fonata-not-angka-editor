@@ -95,6 +95,7 @@ const shortcutGroups: ShortcutGroup[] = [
     shortcuts: [
       { keys: ["Shift", "A"], description: "Toggle accent" },
       { keys: ["Shift", "D"], description: "Toggle staccato" },
+      { keys: ["Shift", "T"], description: "Toggle tenuto" },
       { keys: ["Shift", "E"], description: "Toggle fermata" },
     ],
   },

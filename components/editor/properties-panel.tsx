@@ -1397,6 +1397,7 @@ function NotePropertiesForm({
           {[
             { value: "accent" as ArticulationMark, label: ">" },
             { value: "staccato" as ArticulationMark, label: "·" },
+            { value: "tenuto" as ArticulationMark, label: "–" },
             { value: "fermata" as ArticulationMark, label: "𝄐" },
           ].map(({ value, label }) => (
             <button

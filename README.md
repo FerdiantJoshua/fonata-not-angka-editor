@@ -21,7 +21,7 @@ Not angka (solmisasi) is the dominant notation in Indonesian choirs, schools and
 - **Keyboard-first entry:** every note-entry action has a shortcut; the mouse is optional.
 - **WYSIWYG canvas:** a custom SVG renderer; what you see is what prints (Export PDF uses the browser's print).
 - **Multi-part scores:** SATB-style parts, polyphony voices within a part, optional hiding of empty parts per row.
-- **Notation coverage:** durations with overlines, dots, rests, octave dots, accidentals, tuplets, ties and slurs, articulations (accent, staccato, fermata).
+- **Notation coverage:** durations with overlines, dots, rests, octave dots, accidentals, tuplets, ties and slurs, articulations (accent, staccato, tenuto, fermata).
 - **Structure:** key and time-signature changes, repeats with repetition counts, 1st/2nd-ending voltas, multi-measure rest collapsing, line breaks.
 - **Annotations:** dynamics, hairpins, text, tempo, modulation cues, navigation marks (segno, coda, etc.).
 - **Lyrics:** multiple verses, hyphens and melisma lines.

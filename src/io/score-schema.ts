@@ -7,7 +7,7 @@ import { REHEARSAL_TEXT_MAX_LENGTH } from "@/src/model/mutations"
 
 const durationSchema = z.enum(["whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond"])
 const accidentalSchema = z.enum(["sharp", "flat", "natural"])
-const articulationMarkSchema = z.enum(["accent", "staccato", "fermata"])
+const articulationMarkSchema = z.enum(["accent", "staccato", "tenuto", "fermata"])
 const annotationTypeSchema = z.enum(["dynamic", "text", "modulationCue", "tempoChange", "hairpin", "navigation", "rehearsal"])
 const barlineTypeSchema = z.enum(["normal", "double", "final", "heavy", "double-heavy"])
 const tonicModeSchema = z.enum(["do", "la", "sol", "mi", "re", "fa", "ti"])

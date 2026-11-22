@@ -610,6 +610,18 @@ Spec bumped v18→v19. Active part now follows the cursor on every navigation ke
 
 ---
 
+## tenuto-articulation (2026-11-22)
+
+Added `tenuto` to `ArticulationMark` (`Shift+T`, toolbar button between staccato and fermata, properties panel, shortcuts modal). Drawn as a short horizontal dash in Pass 4.
+
+- **No format bump / no migration:** `articulations` was already an extensible array, so the schema enum just gained a value. Older files load unchanged. A file with `"tenuto"` opened in an older build would fail validation — accepted.
+- **MusicXML:** export already wrote each mark as its own element, so `<tenuto/>` came for free. Import maps `<tenuto/>` to the mark; it was previously counted as "dropped".
+- **Test impact:** `build.test.ts` used `<tenuto/>` as its example of an unsupported mark. It now uses `<strong-accent/>`.
+- **Demo score:** bar 5's second note (`s3-1`) carries tenuto. Re-saved `sample/Demo Score.fonata` and `sample/musicxml/Demo Score.musicxml` by hand to match.
+- **Spec:** `fonata-spec-v40.md` updated in place (shortcut table, button list, data model, MusicXML table, Pass 4, decision 7.10). Version not bumped, since this was implementation, not a spec-refinement turn.
+
+---
+
 ## Framework note: Next.js → Vite (M1, 2026)
 
 The UI prototype scaffold used Next.js 16.2 to generate the baseline UI, but a pure client-side app doesn't need SSR — Vite was chosen for smaller bundle size and to avoid SSR concepts leaking into editor code. Migration was done early (M1) while the cost was still low.

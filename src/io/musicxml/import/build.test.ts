@@ -155,10 +155,10 @@ describe("slurs, lyrics and articulations", () => {
     expect(second.syllables[ids[0]].text).toBe("One")
   })
 
-  it("turns accent, staccato and fermata into marks and counts the rest", () => {
-    const body = note("C", 4, "quarter", "<notations><articulations><accent/><tenuto/></articulations><fermata/></notations>") + pad(3)
+  it("turns accent, staccato, tenuto and fermata into marks and counts the rest", () => {
+    const body = note("C", 4, "quarter", "<notations><articulations><accent/><tenuto/><strong-accent/></articulations><fermata/></notations>") + pad(3)
     const { score, report } = build(fileXml(["S"], [body]))
-    expect(score.parts[0].measures[0].notes[0].articulations).toEqual(["accent", "fermata"])
+    expect(score.parts[0].measures[0].notes[0].articulations).toEqual(["accent", "tenuto", "fermata"])
     expect(report).toContain("1 articulation or ornament Fonata has no mark for was dropped, in bar 1")
   })
 })

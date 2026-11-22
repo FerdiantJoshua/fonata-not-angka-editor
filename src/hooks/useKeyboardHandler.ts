@@ -1190,7 +1190,8 @@ export function handleNoteEntryModeKey(ctx: KeyContext): void {
       return
     }
 
-    // Articulations: Shift+A (accent), Shift+D (staccato), Shift+E (fermata)
+    // Articulations: Shift+A (accent), Shift+D (staccato), Shift+T (tenuto), Shift+E (fermata)
+    if (e.shiftKey && e.key === "T") { e.preventDefault(); setScore(toggleArticulationOnNote(scoreForEdit(), cursorPosition, "tenuto")); return }
     if (e.shiftKey && e.key === "A") { e.preventDefault(); setScore(toggleArticulationOnNote(scoreForEdit(), cursorPosition, "accent")); return }
     if (e.shiftKey && e.key === "D") { e.preventDefault(); setScore(toggleArticulationOnNote(scoreForEdit(), cursorPosition, "staccato")); return }
     if (e.shiftKey && e.key === "E") { e.preventDefault(); setScore(toggleArticulationOnNote(scoreForEdit(), cursorPosition, "fermata")); return }

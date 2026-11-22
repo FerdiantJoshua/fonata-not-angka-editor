@@ -426,6 +426,7 @@ Because `ratio.actual` members at the derived duration, compressed by `ratio.nor
 |---|---|
 | `Shift+A` | Toggle accent (`>`) on selected note |
 | `Shift+D` | Toggle staccato on selected note |
+| `Shift+T` | Toggle tenuto on selected note |
 | `Shift+E` | Toggle fermata on selected note |
 
 ### 3.7 Slur Input
@@ -583,7 +584,7 @@ A row of **clickable square buttons** for each duration. The active duration is 
 
 #### Articulation buttons
 
-`>` (accent), `·` (staccato), `𝄐` (fermata). Available in the toolbar, collapsed into an overflow section if space is tight. Acts on the cursor note directly, in both modes.
+`>` (accent), `·` (staccato), `–` (tenuto), `𝄐` (fermata). Available in the toolbar, collapsed into an overflow section if space is tight. Acts on the cursor note directly, in both modes.
 
 #### Mode buttons
 
@@ -1228,7 +1229,7 @@ interface Note {
                                                // tick duration: note_ticks = baseDuration_ticks × normal / actual
     // NOTE: no `type` enum field — ratio is self-sufficient; bracket numeral = ratio.actual
   } | null;
-  articulations: ("accent" | "staccato" | "fermata")[];   // extensible array; empty = no articulation
+  articulations: ("accent" | "staccato" | "tenuto" | "fermata")[];   // extensible array; empty = no articulation
 }
 ```
 
@@ -1331,7 +1332,7 @@ All music data maps to standard MusicXML 4.0 with **no custom extensions**. Expo
 | Key changes | `<key>` in `<attributes>` | Standard |
 | Time sig changes | `<time>` in `<attributes>` | Standard |
 | Tempo (score and `tempoChange`) | `<metronome>` + `<sound tempo>` + label `<words>` in `<direction>` | Standard |
-| Accents, staccato, fermata | `<accent>`, `<staccato>`, `<fermata>` in `<notations>` | Standard |
+| Accents, staccato, tenuto, fermata | `<accent>`, `<staccato>`, `<tenuto>`, `<fermata>` in `<notations>` | Standard |
 | Tuplets | `<time-modification>` + `<tuplet>` in `<notations>` | Standard |
 | Divisi (`Note.divisi`) | A chord: the host `<note>`, then one `<note>` with `<chord/>` per split pitch, copying the host's duration, type, time-modification and voice | Ties, slurs, articulations, lyrics on the host only. Import: a `<chord/>` note becomes a split pitch on the preceding note (own files keep file order; foreign chords sort high → low; more than 3 pitches keeps the top 3 and warns). A chord can't hold a rest, hence no rest in `DivisiPitch`. |
 | Chords (`Score.chords`) | `<harmony>` in the first included part, at its beat (`<offset>` when inside a note). Root and `/bass` are parsed; the rest of the text goes to `<kind text="…">` with the closest standard kind, else `other`; no leading note name → kind `none`. | Exported even when `showChords` is off. Import: text = root + `kind@text` (else the standard suffix for the kind) + `/bass`; a `none` kind uses its text, else "N.C."; the first chord per beat wins. |
@@ -1632,6 +1633,7 @@ See full algorithm spec: `openspec/changes/m1-data-model-renderer/specs/overline
 Consumes `LayoutPlan`, `Score`, and the `articulationAnchors` map from Pass 3. For each note with `articulations.length > 0`, looks up the note's `NoteLayout` from `LayoutPlan` and the overline anchor from `articulationAnchors`. Renders articulation symbols above the anchor point:
 - `accent` → `>` text glyph at `fontSize × 0.9`.
 - `staccato` → small filled circle (r = 2px).
+- `tenuto` → short horizontal dash (8px wide, 1.5px stroke, round caps).
 - `fermata` → `𝄐` text glyph at `fontSize × 1.1`.
 
 Multiple articulations on the same note stack upward, 14px apart. Rendering articulations in this separate pass (after overlines in SVG DOM order) ensures they always appear visually above overlines — the bug where articulations rendered beneath overlines is fixed by this pass separation.
@@ -1837,7 +1839,7 @@ All resolved. This section is now a decision log — the outcome of each questio
 | 7.7 | Collapsed multi-rest MusicXML | Export individual rest-filled measures (safer import compatibility than `<measure-rest/>` alone). |
 | 7.8 | Staccato key conflict | `Shift+D` is safe — no OS/browser conflict. |
 | 7.9 | Framework: Vite vs Next.js | Migrated to Vite — smaller bundle, no SSR leakage into editor code, low migration cost at that stage. |
-| 7.10 | Articulation representation | `articulations: ("accent"\|"staccato"\|"fermata")[]`, extensible array — not three booleans. |
+| 7.10 | Articulation representation | `articulations: ("accent"\|"staccato"\|"tenuto"\|"fermata")[]`, extensible array — not three booleans. |
 | 7.11 | Slur storage location | `Score.slurs: Slur[]` — not per-note slur flags (prototype's `slurStart`/`slurEnd` were demo-only). |
 | 7.12 | Dynamics/text annotation storage | `Score.annotations: Annotation[]` — not stored on `Note`, so mid-measure/span placement works. |
 | 7.13 | Line break storage location | `Score.lineBreaks: number[]` — not a per-measure `lineBreakAfter` flag. |

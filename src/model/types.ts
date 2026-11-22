@@ -6,7 +6,7 @@ export type Duration = "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "
 // "quarter" | "eighth" | "sixteenth" | "thirtysecond" are always allowed.
 
 export type Accidental = "sharp" | "flat" | "natural"
-export type ArticulationMark = "accent" | "staccato" | "fermata"
+export type ArticulationMark = "accent" | "staccato" | "tenuto" | "fermata"
 export type AnnotationType = "dynamic" | "text" | "modulationCue" | "tempoChange" | "hairpin" | "navigation" | "rehearsal"
 export type BarlineType = "normal" | "double" | "final" | "heavy" | "double-heavy"
 export type DynamicValue = "pp" | "p" | "mp" | "mf" | "f" | "ff" | "sfz"

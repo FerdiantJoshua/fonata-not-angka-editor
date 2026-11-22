@@ -327,6 +327,15 @@ export function Toolbar({
         </ToolbarButton>
         <ToolbarButton
           disabled={pitchDisabled}
+          active={noteState?.articulations.includes("tenuto") ?? false}
+          onClick={() => onArticulationToggle("tenuto")}
+          tooltip="Tenuto"
+          shortcut="Shift+T"
+        >
+          –
+        </ToolbarButton>
+        <ToolbarButton
+          disabled={pitchDisabled}
           active={noteState?.articulations.includes("fermata") ?? false}
           onClick={() => onArticulationToggle("fermata")}
           tooltip="Fermata"

@@ -29,7 +29,7 @@ const TYPE_TICKS: Record<string, number> = {
 
 export const dotFactor = (dots: number): number => 2 - 2 ** -dots
 
-const ARTICULATION_ELEMENTS: Partial<Record<string, ArticulationMark>> = { accent: "accent", staccato: "staccato" }
+const ARTICULATION_ELEMENTS: Partial<Record<string, ArticulationMark>> = { accent: "accent", staccato: "staccato", tenuto: "tenuto" }
 
 function toInteger(text: string | undefined, fallback: number): number {
   if (text === undefined) return fallback

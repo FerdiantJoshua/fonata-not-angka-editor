@@ -146,7 +146,7 @@ const sopranoMeasures: Measure[] = [
   // bar 5 (index 4)
   measure([
     n("s3-0", 5, "eighth", { octave: 2, articulations: ["accent"] }),
-    n("s3-1", 3, "eighth"),
+    n("s3-1", 3, "eighth", { articulations: ["tenuto"] }),
     n("s3-2", 1, "eighth"),
     n("s3-3", 3, "eighth", { articulations: ["staccato"] }),
     n("s3-4", 5, "eighth", { octave: 1, accidental: "natural" }),

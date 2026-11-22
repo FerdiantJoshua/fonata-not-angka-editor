@@ -10,7 +10,10 @@ const ACCENT_FONT_SCALE = 0.9       // font size fraction for accent (>)
 const FERMATA_FONT_SCALE = 1.1      // font size fraction for fermata (𝄐)
 const STACCATO_Y_OFFSET = 2        // additional px above artY for staccato dot center
 const STACCATO_RADIUS = 2
-const ARTICULATION_STEP = 14       // px vertical step between stacked articulations
+const TENUTO_HALF_WIDTH = 4        // px, half the tenuto dash length
+const TENUTO_Y_OFFSET = 3          // px above artY for the tenuto dash
+const TENUTO_STROKE_WIDTH = 1.5
+const ARTICULATION_STEP = 14      // px vertical step between stacked articulations
 
 export function renderArticulations(
   plan: LayoutPlan,
@@ -60,6 +63,15 @@ export function renderArticulations(
                 key={`${note.id}-art-stac`}
                 cx={noteLayout.x} cy={artY - STACCATO_Y_OFFSET}
                 r={STACCATO_RADIUS} fill="#1a1a1a"
+              />
+            )
+          } else if (art === "tenuto") {
+            pageElements.push(
+              <line
+                key={`${note.id}-art-ten`}
+                x1={noteLayout.x - TENUTO_HALF_WIDTH} x2={noteLayout.x + TENUTO_HALF_WIDTH}
+                y1={artY - TENUTO_Y_OFFSET} y2={artY - TENUTO_Y_OFFSET}
+                stroke="#1a1a1a" strokeWidth={TENUTO_STROKE_WIDTH} strokeLinecap="round"
               />
             )
           } else if (art === "fermata") {
