@@ -103,7 +103,7 @@ export const MAX_DIVISI_LINES = 3
 // Toast reject messages
 const COLLAPSE_REJECT_MESSAGE: Record<string, string> = {
   "not-all-rest": "Every part must be rest-only across the selected measures.",
-  "structural-event-in-range": "The range contains a key change, time signature change, a pickup or closing bar, or a non-final special barline.",
+  "structural-event-in-range": "The range contains a key, tempo or time signature change after its first beat,a repeat or volta, a pickup or closing bar, or a non-final special barline.",
   "invalid-range": "Select a range of complete measures first.",
   "chords": "The range has chords. Clear them first, or collapse a range without chords.",
 }

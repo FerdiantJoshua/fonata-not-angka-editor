@@ -779,6 +779,10 @@ The target's rests are re-divided to fit. Leftover rest time is rewritten as pla
   - A rehearsal mark on any measure of the range except the first rejects the collapse. A mark on the first measure is allowed: it sits at the block's left edge.
   - Any chord in the range rejects the collapse, because a collapsed block has no chord slots.
   - The toast for a mark names it: `Can't collapse across rehearsal mark "B" (bar 12). Collapse each side separately.`
+- **Key, tempo and time signature changes at the block's start:**
+  - A key change (`keyChange`) or time signature change (`timeSignatureChange`) on the range's first measure is allowed. Its label is drawn at the block's left edge, in the usual key/meter label band.
+  - A tempo change (`tempoChange` annotation) is allowed only at the start of the range: on its first measure, anchored to that measure's first note (or measure-anchored). It is drawn just inside the block's left barline.
+  - A key or time signature change on any later measure, or a tempo change anywhere else in the range, rejects the collapse as a structural event. A collapsed block has no inner positions to draw them at.
 - Visual: a thick horizontal bar spanning the collapsed measures in every visible part's band, with the measure count above the top part's band; normal barlines remain at both edges of the block.
 - The cursor treats a collapsed block as a single navigation stop; any content-changing key pressed while on the block first expands it (its own undo step), then applies the edit normally.
 - MusicXML export: individual rest measures are written normally (or using `<measure-rest/>`).

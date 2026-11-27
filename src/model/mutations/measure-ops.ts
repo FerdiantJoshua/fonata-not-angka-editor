@@ -441,7 +441,10 @@ export function collapseMeasures(
   for (let i = startIndex; i <= endIndex; i++) {
     const property = score.measureProperties[i]
     if (!property) return { score, rejected: "invalid-range" }
-    if (property.keyChange || property.timeSignatureChange) return { score, rejected: "structural-event-in-range" }
+    // A key or meter change on the first measure is allowed: its label sits at the block's left edge.
+    if (i > startIndex && (property.keyChange || property.timeSignatureChange)) {
+      return { score, rejected: "structural-event-in-range" }
+    }
     if (i < endIndex && property.barlineEnd !== "normal") return { score, rejected: "structural-event-in-range" }
     if (property.repeatStart || property.repeatEnd) return { score, rejected: "structural-event-in-range" }
     if (property.partialLength) return { score, rejected: "structural-event-in-range" }
@@ -473,6 +476,16 @@ export function collapseMeasures(
       blockingMark: { value: blocking.value, barNumber: displayBarNumber(score, blocking.measureIndex) },
     }
   }
+  // A tempo change is allowed only at the block's start (the first measure's first slot), where
+  // it is drawn at the block's left edge. Anywhere else in the range it would be hidden.
+  const firstNoteIds = new Set(score.parts.map((part) => part.measures[startIndex]?.notes[0]?.id))
+  const hiddenTempo = score.annotations.some((a) =>
+    a.type === "tempoChange" &&
+    a.measureIndex >= startIndex && a.measureIndex <= endIndex &&
+    !(a.measureIndex === startIndex && (a.noteId === null || firstNoteIds.has(a.noteId)))
+  )
+  if (hiddenTempo) return { score, rejected: "structural-event-in-range" }
+
   // A collapsed block has no chord slots, so chords anywhere in the range would be hidden.
   if (score.chords.some((chord) => chord.measureIndex >= startIndex && chord.measureIndex <= endIndex)) {
     return { score, rejected: "chords" }

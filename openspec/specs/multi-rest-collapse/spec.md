@@ -8,7 +8,8 @@ TBD - created by archiving change m7-layout-editing-conveniences. Update Purpose
 ### Requirement: Collapse is a measure-column operation with an all-rest precondition
 `collapseMeasures(score, startIndex, count)` SHALL set `collapsed: true` on the measure property entries `startIndex … startIndex+count-1`, and `collapseGroupSize: count` on the first entry of the group, only when the precondition holds:
 - every voice-1 note of every part in the range is a rest,
-- no measure in the range carries a `keyChange` or `timeSignatureChange`,
+- no measure in the range except the first carries a `keyChange` or `timeSignatureChange`,
+- no `tempoChange` annotation falls in the range, except one on the first measure anchored to that measure's first note (or measure-anchored, `noteId: null`),
 - no measure in the range except the last has a non-`regular` `barlineEnd`,
 - no measure in the range carries `repeatStart` or `repeatEnd`,
 - no measure in the range has a non-null `partialLength`,
@@ -20,7 +21,9 @@ Repeat marks and volta brackets are structural events for the same reason key an
 are: a collapsed block renders as one fixed-width bar with no internal boundaries, so any mark that
 belongs to a specific measure inside the range would be silently dropped from view while remaining
 in the data. A rehearsal mark on the first measure of the range is allowed: it sits at the block's
-left edge, which is that measure's left edge. Chords are rejected anywhere in the range because a
+left edge, which is that measure's left edge. The same holds for a key or time signature change on the first
+measure (its label sits at the block's left edge) and a tempo change at the very start of the
+first measure (drawn just inside the block's left barline). Chords are rejected anywhere in the range because a
 collapsed block has no chord slots to draw them on.
 
 Because collapse state lives once per measure index in `Score.measureProperties` rather than once per part, the mutation writes a single entry per measure and no longer fans out across parts. The precondition still inspects every part, since it is the *notes* — which remain per-part — that must all be rests.
@@ -36,8 +39,28 @@ If the precondition fails, the mutation SHALL be a no-op and the user SHALL be i
 - **THEN** the score is unchanged and a toast explains the range must be all rests in every part
 
 #### Scenario: Range containing a key change is rejected
-- **WHEN** a measure property entry inside the range carries `keyChange`
+- **WHEN** a measure property entry inside the range, other than the first, carries `keyChange`
 - **THEN** the collapse is rejected with a toast
+
+#### Scenario: Key change on the first measure is allowed
+- **WHEN** the user collapses an all-rest range whose first measure carries `keyChange`
+- **THEN** the range collapses and the key label is drawn at the block's left edge
+
+#### Scenario: Tempo change at the start of the range is allowed
+- **WHEN** the user collapses an all-rest range with a `tempoChange` on the first note of its first measure
+- **THEN** the range collapses and the tempo mark is drawn just inside the block's left barline
+
+#### Scenario: Tempo change elsewhere in the range is rejected
+- **WHEN** a `tempoChange` sits on a later note of the first measure, or on any later measure of the range
+- **THEN** the collapse is rejected with a toast reporting a structural event in the range
+
+#### Scenario: Time signature change on the first measure is allowed
+- **WHEN** the user collapses an all-rest range whose first measure carries `timeSignatureChange`
+- **THEN** the range collapses and the meter label is drawn at the block's left edge
+
+#### Scenario: Time signature change on a later measure is rejected
+- **WHEN** a measure property entry inside the range, other than the first, carries `timeSignatureChange`
+- **THEN** the collapse is rejected with a toast reporting a structural event in the range
 
 #### Scenario: Range containing a repeat mark is rejected
 - **WHEN** a measure property entry inside the range carries `repeatStart` or `repeatEnd`

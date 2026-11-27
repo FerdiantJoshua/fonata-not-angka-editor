@@ -356,6 +356,83 @@ describe("collapseMeasures rejects repeat marks and volta overlap", () => {
   })
 })
 
+// ── collapseMeasures: key and tempo changes only at the group's start ───────
+
+describe("collapseMeasures allows a key or tempo change only at the group's start", () => {
+  const KEY_CHANGE = { key: "G", tonicMode: "do" as const }
+
+  function withKeyChangeAt(measureIndex: number) {
+    const score = makeScore([makePart("p1", "S", 6)])
+    return {
+      ...score,
+      measureProperties: score.measureProperties.map((mp, i) => (i === measureIndex ? { ...mp, keyChange: KEY_CHANGE } : mp)),
+    }
+  }
+
+  function tempoOnNote(score: ReturnType<typeof makeScore>, measureIndex: number, noteIndex: number): Annotation {
+    const note = score.parts[0].measures[measureIndex].notes[noteIndex]
+    return annotationAt(measureIndex, { type: "tempoChange", value: "90", italic: false, noteId: note.id })
+  }
+
+  it("accepts a key change on the first measure", () => {
+    expect(collapseMeasures(withKeyChangeAt(1), 1, 3).rejected).toBeUndefined()
+  })
+
+  it("rejects a key change on a later measure", () => {
+    expect(collapseMeasures(withKeyChangeAt(2), 1, 3).rejected).toBe("structural-event-in-range")
+  })
+
+  function withMeterChangeAt(measureIndex: number) {
+    const score = makeScore([makePart("p1", "S", 6)])
+    return {
+      ...score,
+      measureProperties: score.measureProperties.map((mp, i) => (i === measureIndex ? { ...mp, timeSignatureChange: { numerator: 3, denominator: 4 } } : mp)),
+    }
+  }
+
+  it("accepts a time signature change on the first measure", () => {
+    expect(collapseMeasures(withMeterChangeAt(1), 1, 3).rejected).toBeUndefined()
+  })
+
+  it("rejects a time signature change on a later measure", () => {
+    expect(collapseMeasures(withMeterChangeAt(3), 1, 3).rejected).toBe("structural-event-in-range")
+  })
+
+  it("accepts a tempo change on the first note of the first measure", () => {
+    const score = makeScore([makePart("p1", "S", 6)])
+    const withTempo = { ...score, annotations: [tempoOnNote(score, 1, 0)] }
+    expect(collapseMeasures(withTempo, 1, 3).rejected).toBeUndefined()
+  })
+
+  it("rejects a tempo change later in the first measure", () => {
+    const score = makeScore([makePart("p1", "S", 6)])
+    const withTempo = { ...score, annotations: [tempoOnNote(score, 1, 1)] }
+    expect(collapseMeasures(withTempo, 1, 3).rejected).toBe("structural-event-in-range")
+  })
+
+  it("rejects a tempo change on a later measure", () => {
+    const score = makeScore([makePart("p1", "S", 6)])
+    const withTempo = { ...score, annotations: [tempoOnNote(score, 2, 0)] }
+    expect(collapseMeasures(withTempo, 1, 3).rejected).toBe("structural-event-in-range")
+  })
+
+  it("draws the key label band and the tempo mark on the collapsed block", () => {
+    const score = withKeyChangeAt(1)
+    const withTempo = { ...score, annotations: [tempoOnNote(score, 1, 0)] }
+    const collapsed = collapseMeasures(withTempo, 1, 3).score
+    const row = computeLayout(collapsed, 1000).pages[0].rows[0]
+    const plain = computeLayout(collapseMeasures(makeScore([makePart("p1", "S", 6)]), 1, 3).score, 1000).pages[0].rows[0]
+    // The tempo mark's system band is reserved on the block's row.
+    expect(row.systemAnnotationTop).not.toBeNull()
+    expect(plain.systemAnnotationTop).toBeNull()
+    // The key label band is reserved too, exactly as it is for the same key change uncollapsed.
+    const keyCollapsed = computeLayout(collapseMeasures(withKeyChangeAt(1), 1, 3).score, 1000).pages[0].rows[0]
+    const keyExpanded = computeLayout(withKeyChangeAt(1), 1000).pages[0].rows[0]
+    expect(keyCollapsed.labelBandTop).toBeLessThan(plain.labelBandTop)
+    expect(keyCollapsed.labelBandTop).toBe(keyExpanded.labelBandTop)
+  })
+})
+
 // ── anacrusis: partial bars ─────────────────────────────────────────────────
 
 describe("partial bars (anacrusis)", () => {

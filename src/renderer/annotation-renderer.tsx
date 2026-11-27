@@ -235,8 +235,14 @@ export function renderAnnotations(
     }
     if (a.noteId) {
       const hit = noteMap.get(a.noteId)
-      if (!hit) return null
-      return { x: hit.nl.slotX, row: hit.row }
+      if (hit) return { x: hit.nl.slotX, row: hit.row }
+      // A tempo change at a collapsed block's start (the only place collapseMeasures allows one):
+      // its rest has no slot, so it anchors just inside the block's left barline.
+      const blockHit = measureMap.get(a.measureIndex)
+      if (a.type === "tempoChange" && blockHit?.ml.isCollapsedBlock) {
+        return { x: blockHit.ml.x + MEASURE_LEFT_PAD, row: blockHit.row }
+      }
+      return null
     }
     // Measure-anchored (noteId null): anchor at the measure's first slot left edge.
     const mhit = measureMap.get(a.measureIndex)
