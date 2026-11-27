@@ -622,6 +622,49 @@ Added `tenuto` to `ArticulationMark` (`Shift+T`, toolbar button between staccato
 
 ---
 
+## extract-divisi (2026-11-27)
+
+**What:** voice panel ⋯ → **Extract divisi…** moves the lowest line of each split note to another part, or to a new part right under it. After a MusicXML import, a hint offers it when a part looks like two parts on one staff. Spec §3.14 and §3.19, change `openspec/changes/extract-divisi/`.
+
+**Spec:** bumped to `fonata-spec-v41.md` (v0.41, 2026-11-27) at the user's request.
+
+**Why it exists:** MuseScore often writes S+A (or T+B) as chords on one staff and voice. Import turns each chord into a split note, so Alto ends up stacked under Soprano. Retyping it took the user bars 1–74 by hand (`sample/I Give You Praise - Cindy Berry.fonata`).
+
+**Decisions:**
+- **Last line only, never a choice of line.** Import sorts foreign chords high → low, so the last line is the lower part. On a 3-line note, lines 1–2 stay.
+- **Skip, never overwrite.** A unit (the note + its sustain dots) moves only when the target is all rests under it. This also protects bars the user already split by hand: Tenor bar 32 stays.
+- **Unisons by phrase rule, checkbox on.** A shared voice writes a unison as one unsplit note. Rule: an unsplit note in a rest-to-rest phrase that has a split note is copied.
+  - Measured against the hand-split bars 1–74: about 75% right (Soprano 20 right / 11 wrong / 5 missed, Bass 23 / 4 / 7). That's fewer fixes than adding about 55 unisons by hand.
+  - A unison that doesn't fit isn't counted as skipped: the source keeps it, so nothing is lost. Raw import bar 90 has 16 of these, where voice 2 already sings.
+- **New part named `<source> (lower)`.** The first idea was `S2`, but `Soprano voice 1` would become `Soprano voice 12`, and parsing the name isn't worth it.
+- **A hint, not an import-dialog option.** The user wanted people to discover the feature. The hint names the menu path and has an Extract now button.
+  - Trigger: split count only (≥ 8 and ≥ 20%). The part below only decides the target (≥ 50% silent → that part, else a new part).
+- **One function for preview and apply.** `planDivisiExtraction` runs the whole extraction and returns the new score with its counts. The dialog's preview and the Extract button use the same result, so they can't disagree.
+- **One tick grid for all parts.** `FINE_TICKS_PER_QUARTER` = 8 × the chord tick unit. A 32nd at this grid divides by every tuplet size, so spans compare exactly across parts with different tuplets. This replaced the per-bar `lcm` from the design draft.
+
+**Edge handling:**
+- A unit inside a tuplet takes the whole group.
+- A target rest-dot right after a copied pitch becomes a rest, so it can't sustain the new note.
+- Annotations and slurs on replaced target rests move to the first new note. Syllables on them are dropped.
+
+**Tests use the demo score, not the user's files.** `sample/**` is gitignored, and the choir files are private. `DEMO_SCORE` bars 29–32 got a short Tenor + Bass stacked passage with only the important shapes:
+- a dot-sustained split
+- a 3-line note
+- a unison
+- a split held over a barline
+- a solo phrase
+- one split blocked by Bass
+
+`divisi-extraction.test.ts` runs on that passage, and the full-size files were only checked by hand.
+
+**Verified:** live at `localhost:5173` by importing `sample/musicxml/I Give You Praise - Cindy Berry.mxl` (piano voices unticked).
+1. The report shows first, then the hint.
+2. Extract now: 205 + 23 unisons for Soprano, then 211 + 24 for Bass, 0 skipped. No wrong-length bars.
+3. One undo per extraction.
+4. New part: `Bass voice 1 (lower)` lands under its source. One undo removes it.
+
+---
+
 ## Framework note: Next.js → Vite (M1, 2026)
 
 The UI prototype scaffold used Next.js 16.2 to generate the baseline UI, but a pure client-side app doesn't need SSR — Vite was chosen for smaller bundle size and to avoid SSR concepts leaking into editor code. Migration was done early (M1) while the cost was still low.

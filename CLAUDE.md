@@ -32,6 +32,8 @@ src/model/                              data layer
   demo-score.ts                         DEMO_SCORE — 41 bars × 4 parts, every feature once
                                          (same music as sample/Demo Score.fonata + sample/musicxml/Demo Score.musicxml;
                                          musicxml/import/round-trip.test.ts checks both files. Edit here, re-save the files by hand)
+                                         Bars 29–32: Tenor + Bass stacked on one staff = the Extract divisi test fixture.
+                                         sample/** is gitignored: tests that must run anywhere use DEMO_SCORE, not sample files
   index.ts                              re-export barrel — always import from here
   clipboard.ts                          stateful clipboard singleton (only stateful model file, at root on purpose)
   accessors/                            read-only helpers — import path @/src/model/accessors
@@ -41,6 +43,8 @@ src/model/                              data layer
     factory.ts   createMeasure(timeSignature) — pre-fills rests per §3.1; createMeasureProperty(barlineEnd) — one Score.measureProperties entry
     note-factory.ts   makeRest, makeDot, remapNoteIds, greedyFill, shiftOctaveValue, splitRunAtBeats/ticksBeforeBoundary (beat split shared by typing and MusicXML import)
     ties.ts      buildTieTargets — tied note → next non-dot note (skips its sustain dots, crosses barlines); used by the tie renderer and the row-height budget
+    divisi-split.ts   Extract divisi reads: FINE_TICKS_PER_QUARTER grid (exact across tuplets), flattenTimed, restLikeFlags,
+                       suggestDivisiTarget, detectDivisiSplitCandidates (post-import hint thresholds), extractedPartName ("S (lower)")
   accessors/chords.ts                   chordSlotTicks (the one slot definition), soundingNoteAt, chord position helpers
   mutations/chords.ts                   setChord, clearChordsInRange, chord shifts for measure edits
   mutations/                            all score mutations — import path @/src/model/mutations
@@ -50,8 +54,10 @@ src/model/                              data layer
     selection.ts     extendSelection, collapseSelection, toggleSlurOnSelection, removeSlurById
     annotations.ts   annotation CRUD, findAnnotationAtSlot, setMeasureKeyChange, setMeasureTimeSignatureChange
     lyrics.ts        ensureFirstVerse, addVerse, removeVerse, setSyllable, clearSyllables (copy/paste is in clipboard-ops)
-    parts.ts         addPart, removePart, reorderParts
+    parts.ts         addPart, insertPartAt (addPart = insert at the end), removePart, reorderParts
     divisi.ts        setDivisiPitch, updateDivisiPitch, removeDivisiLine — split pitches (Note.divisi) on voice lines 2–3
+    divisi-extraction.ts  planDivisiExtraction — Extract divisi (§3.14): last line of each split note → another/new part.
+                     One call = preview AND apply (returns the new score + counts)
     clipboard-ops.ts EVERY clipboard kind's copy/paste/cut, one section each — put new clipboard code here:
                      notes (normalizeSelectionForClipboard, buildClipboardPayload, pasteAtCursor, cutSelection),
                      lyrics (copySyllables, pasteSyllables), annotations (copyAnnotations, pasteAnnotations,
@@ -124,6 +130,8 @@ src/lib/platform.ts                    IS_MAC, shortcutLabel/keyTokenLabel — C
 ```
 components/editor/musicxml-import-dialog.tsx (File → Import MusicXML: key, tonic mode, base octave, per-candidate include/name/shift + dot-range hint),
                    conversion-report-dialog.tsx (list shown after an import that dropped or guessed anything),
+                   divisi-split-hint-dialog.tsx (after an import with stacked parts; shows after the report closes),
+                   extract-divisi-dialog.tsx (voice panel ⋯ → Extract divisi…; target, bars, unisons, live preview),
 components/editor/toolbar.tsx, top-bar.tsx, voice-panel.tsx, properties-panel.tsx,
                    keyboard-shortcuts-modal.tsx, new-score-dialog.tsx,
                    key-change-dialog.tsx, time-signature-dialog.tsx,
@@ -142,7 +150,7 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `fonata-spec-v40.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `fonata-spec-v41.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 

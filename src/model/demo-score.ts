@@ -1,4 +1,4 @@
-import type { Score, Note, Measure, MeasureProperty, LyricLine, Annotation, Slur, ChordSymbol } from "./types"
+import type { Score, Note, Measure, MeasureProperty, LyricLine, Annotation, Slur, ChordSymbol, DivisiPitch } from "./types"
 import { CURRENT_VERSION, DEFAULT_DISPLAY_SETTINGS } from "./constants"
 import { CHORD_TICKS_PER_QUARTER } from "./accessors/ticks"
 
@@ -38,6 +38,11 @@ function r(id: string, dur: Note["duration"], voice = 1): Note {
 
 function d(id: string, dur: Note["duration"], voice = 1): Note {
   return { id, type: "dot", degree: null, octave: 0, accidental: null, duration: dur, voice, tuplet: null, tied: false, articulations: [] }
+}
+
+// One split pitch (Note.divisi entry).
+function dp(degree: DivisiPitch["degree"], octave = 0): DivisiPitch {
+  return { degree, octave, accidental: null }
 }
 
 function measure(notes: Note[]): Measure {
@@ -975,33 +980,41 @@ const tenorMeasures: Measure[] = [
     r("nmqgfi6dd7f", "quarter"),
     r("nmqgfi6dd7g", "quarter"),
   ]),
+  // Bars 29–32: Tenor + Bass written on one staff, the way a MuseScore import arrives.
+  // Fixture for Extract divisi (spec §3.14) and the post-import hint (§3.19).
+  // Tests: src/model/mutations/divisi-extraction.test.ts ("demo score").
+  // - bar 29: a split note sustained by a dot, and a 3-line note (only line 3 moves)
+  // - bar 30: an unsplit unison (4) between split notes, and a split note held over the barline
+  // - bar 31–32: a solo phrase (1 7 | 1), never copied
+  // - bar 32 beat 4: Bass already sings here, so this split is skipped
   // bar 29 (index 28)
   measure([
-    r("nmqgfg9lr5h", "quarter"),
-    r("nmqgfg9lr5i", "quarter"),
-    r("nmqgfg9lr5j", "quarter"),
-    r("nmqgfg9lr5k", "quarter"),
+    n("nmqgfg9lr5h", 3, "quarter", { divisi: [dp(1)] }),
+    d("dvx-t29-dot", "eighth"),
+    n("dvx-t29-2", 3, "eighth", { divisi: [dp(1)] }),
+    n("nmqgfg9lr5j", 4, "quarter", { divisi: [dp(2)] }),
+    n("nmqgfg9lr5k", 5, "quarter", { divisi: [dp(3), dp(1)] }),
   ]),
   // bar 30 (index 29)
   measure([
-    r("nmqgfg9lr5l", "quarter"),
-    r("nmqgfg9lr5m", "quarter"),
-    r("nmqgfg9lr5n", "quarter"),
-    r("nmqgfg9lr5o", "quarter"),
+    n("nmqgfg9lr5l", 5, "quarter", { divisi: [dp(3)] }),
+    n("nmqgfg9lr5m", 4, "quarter"),
+    n("nmqgfg9lr5n", 3, "quarter", { divisi: [dp(1)] }),
+    n("nmqgfg9lr5o", 2, "quarter", { divisi: [dp(7, -1)] }),
   ]),
   // bar 31 (index 30)
   measure([
-    r("nmqgfg9lr5p", "quarter"),
+    d("nmqgfg9lr5p", "quarter"),
     r("nmqgfg9lr5q", "quarter"),
-    r("nmqgfg9lr5r", "quarter"),
-    r("nmqgfg9lr5s", "quarter"),
+    n("nmqgfg9lr5r", 1, "quarter"),
+    n("nmqgfg9lr5s", 7, "quarter", { octave: -1 }),
   ]),
   // bar 32 (index 31)
   measure([
-    r("nmqgfg9lr5t", "quarter"),
+    n("nmqgfg9lr5t", 1, "quarter"),
     r("nmqgfg9lr5u", "quarter"),
-    r("nmqgfg9lr5v", "quarter"),
-    r("nmqgfg9lr5w", "quarter"),
+    n("nmqgfg9lr5v", 3, "quarter", { divisi: [dp(1)] }),
+    n("nmqgfg9lr5w", 2, "quarter", { divisi: [dp(7, -1)] }),
   ]),
   // bar 33 (index 32)
   measure([
@@ -1291,12 +1304,12 @@ const bassMeasures: Measure[] = [
     r("nmqgfg9lr6n", "quarter"),
     r("nmqgfg9lr6o", "quarter"),
   ]),
-  // bar 32 (index 31)
+  // bar 32 (index 31) — beat 4 blocks Tenor's last split (see the Tenor comment at bar 29)
   measure([
     r("nmqgfg9lr6p", "quarter"),
     r("nmqgfg9lr6q", "quarter"),
     r("nmqgfg9lr6r", "quarter"),
-    r("nmqgfg9lr6s", "quarter"),
+    n("nmqgfg9lr6s", 5, "quarter", { octave: -1 }),
   ]),
   // bar 33 (index 32)
   measure([

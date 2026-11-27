@@ -217,8 +217,10 @@ Before confirming, the dialog SHALL show:
 
 - how many split pitches will move
 - how many unison notes will be copied, when Copy unison notes is checked
-- how many units will be skipped
-- the first five skipped bar numbers
+- how many split pitches will be skipped (they stay stacked on the source)
+- the first five bar numbers with a skipped split pitch
+
+A unison that doesn't fit SHALL NOT count as skipped. The source keeps that note anyway, so nothing is lost.
 
 The preview SHALL update when the target, scope or checkbox changes. The confirm button SHALL be disabled when nothing would move. Confirming SHALL apply the whole extraction as one undo step. It SHALL then show a toast with the moved and skipped counts.
 
@@ -231,6 +233,11 @@ The preview SHALL update when the target, scope or checkbox changes. The confirm
 
 - **WHEN** the dialog opens for `Soprano voice 1` in `sample/I Give You Praise (raw import result).fonata` with the target `Soprano voice 2`
 - **THEN** it shows 205 split pitches to move and 0 skipped
+
+#### Scenario: Busy target under a unison
+
+- **WHEN** an unsplit note in a split phrase sits over a target note (raw import bar 90: `Soprano voice 2` has its own `6 . 5#`)
+- **THEN** the unison is not copied, the target note is unchanged, and the skipped count doesn't include it
 
 #### Scenario: Nothing to move
 

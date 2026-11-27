@@ -30,25 +30,26 @@ What the code gives us today:
 
 ## Decisions
 
-### D1 — Plan, then apply (two pure functions)
+### D1 — One function: the preview is the apply (as built)
 
-`planDivisiExtraction(score, { sourcePartId, targetPartId, measureRange? })` returns:
+`planDivisiExtraction(score, { sourcePartId, target, measureRange?, copyUnisons })` runs the whole extraction and returns:
 
-- `units`: each with a source host id, a tick span per touched measure, the moved pitch, and `fits: boolean`
-- `movedCount`, `skippedCount`
-- `skippedBars`: up to 5 bar numbers
+- `score`: the new score, or the input object when nothing moved (no new part created either)
+- `splitCount`, `unisonCount`, `skippedCount`, `skippedBars` (first 5), `targetPartId`, `targetName`
 
-`applyDivisiExtraction(score, plan)` returns the new score. When nothing fits, it returns the same score object, by identity, following the existing divisi mutations.
+The dialog renders the counts, and Extract hands that same `score` to `setScore`. The dialog is modal and the score can't change underneath it, so preview and result are always identical.
 
-The store action recomputes the plan from the current score at apply time rather than trusting a stale one from the dialog.
+- **Changed from the draft:** the draft had two functions (plan + apply). Running the real extraction for the preview proved cheap (under 50 ms on 106 bars), and it removes any chance of the two drifting.
+- **No store action:** App calls the mutation and `setScore`, like `addPart` does. One `set()` = one undo step.
 
-- **Alternative:** one function that both decides and writes. Rejected: the preview would need a dry-run flag or a duplicate code path.
+### D2 — One tick grid for every part (as built)
 
-### D2 — Ticks in a common unit per measure
+All spans are absolute ticks on `FINE_TICKS_PER_QUARTER` = 8 × `CHORD_TICKS_PER_QUARTER`. A 32nd note at this grid is `CHORD_TICKS_PER_QUARTER` ticks, which every tuplet size divides. Spans compare exactly across parts and bars.
 
-For each touched measure, compare source and target in ticks at `lcm(sourceDivision, targetDivision)`. This makes spans exact when only one side has a tuplet.
+Bar starts come from expected bar lengths, so parts stay aligned even next to a wrong-length bar.
 
-After writing, the target measure's own division is whatever `computeDivision` gives for its new notes. Nothing stores ticks, so nothing goes stale.
+- **Changed from the draft:** the draft used `lcm(sourceDivision, targetDivision)` per bar. A global grid is simpler and handles units that cross barlines.
+- After writing, each bar's layout division is whatever `computeDivision` gives for its new notes. Nothing stores ticks.
 
 ### D3 — Free-slot check
 

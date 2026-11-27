@@ -13,6 +13,7 @@ import {
   ChevronUp,
   ChevronDown,
   ListMusic,
+  Split,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -37,6 +38,8 @@ interface VoicePanelProps {
   onVoiceReorder: (partId: string, toIndex: number) => void
   onToggleHideEmptyVerses: (partId: string) => void
   onToggleHideWhenEmpty: (partId: string) => void
+  // Opens the Extract divisi dialog for this part (spec §3.14).
+  onExtractDivisi: (partId: string) => void
   onVerseAdd: (partId: string) => void
   onVerseRemove: (partId: string, verseIndex: number) => void
   onVerseSelect: (partId: string, verseIndex: number) => void
@@ -88,6 +91,7 @@ export function VoicePanel({
   onVoiceReorder,
   onToggleHideEmptyVerses,
   onToggleHideWhenEmpty,
+  onExtractDivisi,
   onVerseAdd,
   onVerseRemove,
   onVerseSelect,
@@ -298,6 +302,11 @@ export function VoicePanel({
                   >
                     Hide part when empty in row
                   </DropdownMenuCheckboxItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => onExtractDivisi(part.id)}>
+                    <Split className="mr-2 h-4 w-4" />
+                    Extract divisi…
+                  </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onClick={() => onVoiceRemove(part.id)}

@@ -1,8 +1,8 @@
 # Fonata — Product Specification
 
-**Version:** 0.40  
+**Version:** 0.41  
 **Status:** Draft — under review  
-**Last updated:** 2026-11-21
+**Last updated:** 2026-11-27
 
 ---
 
@@ -189,6 +189,7 @@ Each voice (S, A, T, B, Dsc., or custom) occupies its own horizontal row. Barlin
 - Unsplit notes stay on the baseline, also in the same row.
 - The step is `fontSize × DIVISI_LINE_PITCH_SCALE`, plus the largest inner octave-dot extent in that part and row. One step for every stack of that part in that row.
 - The part band grows above and below only in rows that contain a split. Rows without one are pixel-identical to before.
+- Too many splits (two parts sharing one staff)? Move the lowest line to its own part with **Extract divisi** (§3.14).
 
 **Annotation bands (M5).** Each row reserves space for annotations above the staff in two kinds of band:
 
@@ -729,6 +730,45 @@ Global setting in Score Settings panel. Can also be overridden per-row by using 
 - **Measure validation:** if a measure does not sum to the correct duration for the time signature, it is flagged with an orange border spanning that voice's band in the measure (same vertical extent as the active-voice highlight). Incomplete measures are valid during editing but flagged.
 - Barlines are always vertically aligned across all voices.
 
+#### Extract divisi
+
+**To use it:** voice panel → **⋯** next to a part → **Extract divisi…** → pick a target → **Extract**.
+
+**What it's for:** a MuseScore file that puts two parts on one staff (S+A, T+B) imports as one part full of split notes. This moves the lower part out in one step.
+
+**What moves:**
+
+1. Each split note gives up its **last** voice line: line 2 of a 2-line note, line 3 of a 3-line note. The earlier lines stay.
+2. The moved pitch becomes the target note's own pitch (line 1).
+3. A **unit** = the note + its sustain dots. It may cross a barline, and moves whole or not at all.
+4. A unit inside a tuplet takes the whole tuplet group with it. The group's other members become rests in the target.
+
+**When it's skipped:** the target must be all rests (or rest-dots) over every tick of the unit, in every bar it touches. Otherwise:
+- the split stays on the source, untouched
+- it counts as **skipped**, and the preview lists the first 5 bars with a skip
+
+The target's rests are re-divided to fit. Leftover rest time is rewritten as plain rests split at beats, like typing does.
+
+**Copied to the target:**
+- pitch, duration, tuplet, sustain dots, articulations
+- the tie, only when the tied-to note also moves with the same pitch
+
+**Not copied:** slurs, lyrics, chords. The source keeps all of its own.
+
+**Dialog:**
+- **Move to.** "New part — S (lower)" first, then every other part.
+  - Default: the part right below, if it's silent under at least half the split notes. Otherwise New part.
+- **Bars.** Whole part (default), or Selected bars only (needs a range selection; covers every bar it touches).
+- **Copy unison notes** (on by default). An unsplit note in a rest-to-rest phrase that has a split note is copied too, since both parts sing it. The source keeps it.
+  - It's a guess: about 75% right on a real score. A unison that doesn't fit is dropped quietly, not counted as skipped.
+- **Preview:** pitches moved, unisons copied, skips, first 5 skipped bars. Extract is disabled when nothing moves.
+- **Result:** a toast with the counts. One undo reverts everything, including a new part.
+
+**New part:**
+- Inserted right after the source.
+- Name: source name + ` (lower)`. If that's taken, ` (lower 2)`, ` (lower 3)`… The source name is never parsed.
+- Copies the source's colour, visibility and both hide settings. Starts as rests, no lyrics.
+
 ### 3.15 Collapsed Multi-rest
 
 - The user **manually** selects a range of empty measure columns (every part rest-only across the range, per §2.7) and collapses them to a multi-rest block.
@@ -924,6 +964,13 @@ Run: File → Import MusicXML… → pick a `.mxl` / `.musicxml` / `.xml` file �
    - Each row shows a live dot range ("−2 … +1 dots"). It turns red and counts notes past ±4 dots.
 4. **Replace.** The new score has no file name and is marked "not in a file". `exportPrefs.musicxml` holds the chosen base octave, shifts and clefs (F clef → Bass, G with octave −1 → Treble 8vb, else Treble), so exporting again reuses them.
 5. **Report.** If anything was dropped, rounded, respelled or guessed, a modal lists each kind once with a count and up to 5 bar numbers (pickup = bar 0). Otherwise a toast says how many parts and bars came in.
+6. **Stacked-parts hint.** Shows after the report closes (or right away with no report). Import only: never after Open, Recent or New Score.
+   - **Trigger:** a part with ≥ 8 split notes that are also ≥ 20% of its notes. The part below plays no role.
+   - **Each candidate's target:** the part right below if it's silent under ≥ 50% of the split notes, else a new part (§3.14 naming).
+   - **Shows:** each "source → target", plus the path: voice panel ⋯ → Extract divisi….
+   - **Extract now:** opens Extract divisi pre-filled for each candidate in turn. Closing one dialog, confirmed or not, opens the next.
+   - **Not now:** closes, no change.
+   - Thresholds are named constants in `src/model/accessors/divisi-split.ts`.
 
 Rules (details: the §4.4 table and §4.4.1):
 
@@ -1891,4 +1938,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.40 —*
+*— End of Specification v0.41 —*

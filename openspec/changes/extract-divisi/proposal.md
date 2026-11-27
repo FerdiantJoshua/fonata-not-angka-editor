@@ -40,7 +40,7 @@ _None._
 
 ## Spec sections touched
 
-- `fonata-spec-v40.md` §2.6 (Multi-voice layout, divisi stacks) and §3.14 (Multi-voice editing): new Extract divisi subsection.
+- `fonata-spec-v41.md` §2.6 (Multi-voice layout, divisi stacks) and §3.14 (Multi-voice editing): new Extract divisi subsection.
 - §3.19 Import: the post-import hint, next to the conversion report.
 - §5 UI layout: the voice-panel menu entry.
 - §4.3 Data model: unchanged. `Note.divisi` stays as it is.

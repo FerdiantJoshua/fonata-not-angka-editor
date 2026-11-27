@@ -22,25 +22,35 @@ function nextPartName(existingNames: string[]): string {
 // copied — barline, key/meter change, and collapse state live once in Score.measureProperties
 // and apply to every part automatically, including this new one.
 export function addPart(score: Score): { score: Score; newPartId: string } {
-  const id = makeId()
   const name = nextPartName(score.parts.map((p) => p.name))
   const color = PART_COLOR_MAP[name] ?? PART_COLOR_FALLBACK
+  return insertPartAt(score, score.parts.length, { name, color })
+}
 
+// Settings a new part can take from a template (Extract divisi copies them from the source).
+export type PartTemplate = Pick<Part, "name" | "color"> &
+  Partial<Pick<Part, "visible" | "hideEmptyVerses" | "hideWhenEmpty">>
+
+// Inserts an all-rest part at `index` in part order (clamped to the ends).
+// addPart is this at the end, so the two never drift apart.
+export function insertPartAt(score: Score, index: number, template: PartTemplate): { score: Score; newPartId: string } {
+  const id = makeId()
   const measures = Array.from({ length: measureCount(score) }, (_, i) =>
     createMeasure(expectedMeasureLength(score, i))
   )
-
   const newPart: Part = {
     id,
-    name,
-    color,
-    visible: true,
+    name: template.name,
+    color: template.color,
+    visible: template.visible ?? true,
     measures,
     lyricLines: [],
-    hideEmptyVerses: false, hideWhenEmpty: false,
+    hideEmptyVerses: template.hideEmptyVerses ?? false,
+    hideWhenEmpty: template.hideWhenEmpty ?? false,
   }
-
-  return { score: { ...score, parts: [...score.parts, newPart] }, newPartId: id }
+  const at = clamp(index, 0, score.parts.length)
+  const parts = [...score.parts.slice(0, at), newPart, ...score.parts.slice(at)]
+  return { score: { ...score, parts }, newPartId: id }
 }
 
 // Removes a part along with its slurs and part-anchored annotations (system

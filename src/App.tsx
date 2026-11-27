@@ -11,6 +11,8 @@ import { KeyChangeDialog } from "@/components/editor/key-change-dialog"
 import { MusicXmlExportDialog } from "@/components/editor/musicxml-export-dialog"
 import { MusicXmlImportDialog } from "@/components/editor/musicxml-import-dialog"
 import { ConversionReportDialog } from "@/components/editor/conversion-report-dialog"
+import { ExtractDivisiDialog, type ExtractDivisiRequest } from "@/components/editor/extract-divisi-dialog"
+import { DivisiSplitHintDialog } from "@/components/editor/divisi-split-hint-dialog"
 import { TimeSignatureDialog } from "@/components/editor/time-signature-dialog"
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu"
 import {
@@ -23,7 +25,9 @@ import { useLayoutPlan } from "@/src/hooks/useLayoutPlan"
 import { buildPartShownLookup } from "@/src/renderer/layout"
 import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration, BarlineType } from "@/src/model"
 import { PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "@/src/model"
-import { makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode, displayBarNumber, voiceLineCount, voiceLinePitch, noteStartChordTick } from "@/src/model/accessors"
+import { makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode, displayBarNumber, voiceLineCount, voiceLinePitch, noteStartChordTick,
+  detectDivisiSplitCandidates, suggestDivisiTarget, type DivisiSplitCandidate } from "@/src/model/accessors"
+import { SKIPPED_BARS_SHOWN, type DivisiExtractionResult } from "@/src/model/mutations"
 import {
   toggleSlurOnSelection, setSlurDirection, removeSlurById, resolveNoteSequence, addVerse, removeVerse, moveVerse,
   upsertDynamic, createAnnotation, createHairpin, updateAnnotation, deleteAnnotation, setMeasureKeyChange,
@@ -269,6 +273,10 @@ export default function NotAngkaEditor() {
   // The scan waits in state until Import or Cancel, so Cancel changes nothing.
   const [pendingImport, setPendingImport] = useState<{ scan: ImportScan; fileName: string } | null>(null)
   const [importReport, setImportReport] = useState<{ summary: string; lines: string[] } | null>(null)
+  // Extract divisi (spec §3.14, §3.19). The hint waits until the conversion report is closed.
+  // The queue holds one request from the part menu, or every hint candidate after "Extract now".
+  const [pendingDivisiHint, setPendingDivisiHint] = useState<DivisiSplitCandidate[] | null>(null)
+  const [extractDivisiQueue, setExtractDivisiQueue] = useState<ExtractDivisiRequest[]>([])
 
   const handleImportFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -309,7 +317,50 @@ export default function NotAngkaEditor() {
     const summary = `Imported ${result.partCount} ${result.partCount === 1 ? "part" : "parts"}, ${result.measureCount} ${result.measureCount === 1 ? "bar" : "bars"}.`
     if (result.report.length > 0) setImportReport({ summary, lines: result.report.map((line) => line.text) })
     else toast({ title: "Import finished", description: summary })
+    const divisiCandidates = detectDivisiSplitCandidates(result.score)
+    setPendingDivisiHint(divisiCandidates.length > 0 ? divisiCandidates : null)
   }
+
+  const handleExtractDivisiRequest = (partId: string) => {
+    setExtractDivisiQueue([{ sourcePartId: partId, target: suggestDivisiTarget(score, partId) }])
+  }
+
+  const handleDivisiHintExtractNow = () => {
+    setExtractDivisiQueue(pendingDivisiHint ?? [])
+    setPendingDivisiHint(null)
+  }
+
+  const closeExtractDivisiDialog = () => setExtractDivisiQueue((queue) => queue.slice(1))
+
+  const handleExtractDivisiConfirm = (result: DivisiExtractionResult) => {
+    setScore(result.score)
+    const moved = [
+      `${result.splitCount} ${result.splitCount === 1 ? "pitch" : "pitches"} moved`,
+      result.unisonCount > 0 ? `${result.unisonCount} ${result.unisonCount === 1 ? "unison" : "unisons"} copied` : null,
+    ].filter(Boolean).join(", ")
+    const skippedBars = result.skippedBars.join(", ") + (result.skippedCount > SKIPPED_BARS_SHOWN ? ", …" : "")
+    const skipped = result.skippedCount > 0 ? ` ${result.skippedCount} skipped (bars ${skippedBars}).` : ""
+    toast({ title: `Extracted to ${result.targetName}`, description: `${moved}.${skipped}` })
+    closeExtractDivisiDialog()
+  }
+
+  // Bars touched by a range selection (2+ notes), for "Selected bars only".
+  const selectedBars = useMemo(() => {
+    const selection = editorState.selection
+    if (!selection || selection.length < 2) return null
+    const ids = new Set(selection)
+    let start = Infinity
+    let end = -Infinity
+    for (const part of score.parts) {
+      part.measures.forEach((measure, measureIndex) => {
+        if (measure.notes.some((note) => ids.has(note.id))) {
+          start = Math.min(start, measureIndex)
+          end = Math.max(end, measureIndex)
+        }
+      })
+    }
+    return Number.isFinite(start) ? { start, end } : null
+  }, [editorState.selection, score])
 
   const handleLoadInvalidFileAnyway = () => {
     if (!pendingInvalidFile) return
@@ -1298,6 +1349,7 @@ export default function NotAngkaEditor() {
           onVoiceReorder={handleVoiceReorder}
           onToggleHideEmptyVerses={handleToggleHideEmptyVerses}
           onToggleHideWhenEmpty={handleToggleHideWhenEmpty}
+          onExtractDivisi={handleExtractDivisiRequest}
           onVerseAdd={handleVerseAdd}
           onVerseRemove={handleVerseRemove}
           onVerseSelect={handleVerseSelect}
@@ -1477,6 +1529,19 @@ export default function NotAngkaEditor() {
         onOpenChange={(open) => { if (!open) setImportReport(null) }}
         summary={importReport?.summary ?? ""}
         lines={importReport?.lines ?? []}
+      />
+      <DivisiSplitHintDialog
+        score={score}
+        candidates={importReport === null && pendingImport === null ? pendingDivisiHint : null}
+        onExtractNow={handleDivisiHintExtractNow}
+        onNotNow={() => setPendingDivisiHint(null)}
+      />
+      <ExtractDivisiDialog
+        score={score}
+        request={extractDivisiQueue[0] ?? null}
+        selectedBars={selectedBars}
+        onClose={closeExtractDivisiDialog}
+        onConfirm={handleExtractDivisiConfirm}
       />
 
       <AlertDialog

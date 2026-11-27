@@ -40,7 +40,7 @@ Shapes seen in the file:
 
 - Voice panel ⋯ menu (`components/editor/voice-panel.tsx` ~L274–308): Rename, two hide toggles, Remove. Easy place for one more item that opens a dialog.
 - Import dialog (`components/editor/musicxml-import-dialog.tsx`): one row per candidate (part/staff/voice) with include, name, octave shift.
-- Spec: divisi is spec §2.6 / §4.3 in `fonata-spec-v40.md`; MusicXML mapping row at ~L1337.
+- Spec: divisi is spec §2.6 / §4.3 in `fonata-spec-v41.md`; MusicXML mapping row at ~L1337.
 
 ## Open Questions
 
