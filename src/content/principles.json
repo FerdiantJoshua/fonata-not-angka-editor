@@ -8,6 +8,8 @@
     "heading": "About Fonata",
     "lead": "Fonata is a not angka editor built for choirs. These are the principles behind it.",
     "cta": "Open the editor",
+    "darkModeLabel": "Dark mode",
+    "lightModeLabel": "Light mode",
     "sections": [
       {
         "heading": "Who Fonata is for",
@@ -18,14 +20,14 @@
       {
         "heading": "Another vibe-coded app?",
         "paragraphs": [
-          "No. I work as a software engineer at a tech company in Indonesia with 6 YoE, plus 10 YoE as a classical ecclesiastical choirs accompanist. Fonata is built close to a proper software development lifecycle (SDLC): designed first, then built and tested.",
-          "You can retype existing SATB scores, such as the ones sold on music-score platforms, from start to end, seamlessly. If the score is already in not balok as MusicXML, you can import it and skip the retyping. Fonata is not bug-free, and there may be UX hiccups, which is why I need testers and feedback. But I promise you won't find a bug in your first five interactions, as this app is AI-assisted, not vibe coded."
+          "No. I work as a software engineer at a tech company in Indonesia with 6 YoE, and I have spent 10 years as an accompanist for classical church choirs. Fonata is built close to a proper software development lifecycle (SDLC): designed first, then built and tested.",
+          "You can retype an existing SATB score, such as one sold on a music-score platform, from start to finish in Fonata. If the score is already in not balok as MusicXML, you can import it and skip the retyping. Fonata is not bug-free, and there may be UX hiccups, which is why I need testers and feedback. But I promise you won't find a bug in your first five interactions, because this app is AI-assisted, not vibe coded."
         ]
       },
       {
-        "heading": "Always free",
+        "heading": "Why it's free",
         "paragraphs": [
-          "Fonata is free, and while it is new it will stay free. Maintaining software is expensive, running servers is more expensive, and keeping everything reliable costs more still.",
+          "Fonata is free, and it will stay free while it is new. Maintaining software is expensive, running servers is more expensive, and keeping everything reliable costs more still.",
           "Fonata is a side project. I'd like to earn something from it one day, but only in proportion to the value it actually gives you.",
           "Taking money is signing a contract. You pay, and I owe you a service that works: software that is built well, maintained, and supported when something goes wrong. I won't sign that contract before Fonata has been tested properly, by many people, through a real development process.",
           "If Fonata ever charges, I want it to be fair. The basics stay free: no limit like \"five scores\", no locked printing, no locked import or export. Payment should follow real cost or real value, such as something that is expensive to provide. Cloud providers work this way: a free tier for the basics, and you pay once you go past a threshold. I prefer that over a paywall in front of basic actions.",
@@ -35,7 +37,7 @@
       {
         "heading": "What if Fonata dies?",
         "paragraphs": [
-          "That's a valid and logical concern, especially because Fonata is a side project and I'm not working on it full time. It is the reason your save file is yours and unencrypted.",
+          "That's a fair concern, especially because Fonata is a side project and I'm not working on it full time. It is the reason your save file is yours and unencrypted.",
           "Fonata saves to `.fonata`, a plain JSON file. You can open it in any text editor and read it. Nothing in it is hidden or encrypted, so nobody needs Fonata, or me, to read your scores. If Fonata stops, the file still holds everything you wrote.",
           "Fonata also imports and exports MusicXML (.mxl or .musicxml), the standard format of other notation software. Your scores can move to MuseScore, Sibelius or Finale, and a score written in not balok can come into Fonata as not angka. Closed, encrypted formats leave people unable to open their own old scores when a program dies. I don't believe in locking people into a format.",
           "There is also no account and no server of mine holding your scores, so there is nothing of yours to lose on my side."
@@ -44,8 +46,8 @@
       {
         "heading": "No accounts, no data collection",
         "paragraphs": [
-          "Fonata doesn't ask you to sign up and doesn't collect your data. Holding people's data is a responsibility I'm not ready to take on. Your score stays in your browser until you save it to your local machine.",
-          "Therefore, save a `.fonata` file regularly, because clearing your browser data erases the browser's copy."
+          "Fonata doesn't ask you to sign up and doesn't collect your data. Holding people's data is a responsibility I'm not ready to take on. Your score stays in your browser until you save it to your computer.",
+          "So save a `.fonata` file regularly: clearing your browser data erases the browser's copy."
         ]
       },
       {
@@ -67,60 +69,62 @@
     "path": "/id/tentang/",
     "switchLabel": "English",
     "title": "Tentang Fonata - Prinsip dan Visi",
-    "description": "Kenapa Fonata gratis, kenapa tidak ada akun dan online sync, dan not angka ini dibuat untuk siapa.",
+    "description": "Kenapa Fonata gratis, kenapa tidak ada akun dan online sync, dan editor not angka ini dibuat untuk siapa.",
     "heading": "Tentang Fonata",
-    "lead": "Fonata adalah editor not angka yang dibuat untuk paduan suara. Ini beberapa prinsip utama Fonata.",
+    "lead": "Fonata adalah editor not angka yang dibuat untuk paduan suara. Berikut prinsip-prinsip di baliknya.",
     "cta": "Buka editor",
+    "darkModeLabel": "Mode gelap",
+    "lightModeLabel": "Mode terang",
     "sections": [
       {
         "heading": "Fonata untuk siapa?",
         "paragraphs": [
-          "Untuk orang yang sudah paham musik dan menulis partitur, terutama pada *settingan* paduan suara: *conductor*, pianis, dan anggota padus. Fonata dirancang untuk orang-orang yang menjaga standar profesional dalam pembuatan partitur."
+          "Untuk yang sudah bisa membaca musik dan menulis partitur untuk paduan suara: *conductor*, pianis, dan anggota padus. Fonata dibuat untuk orang yang menjaga standar profesional di partiturnya."
         ]
       },
       {
-        "heading": "App *vibe coding* bukan nih?",
+        "heading": "*App vibe coding* bukan nih?",
         "paragraphs": [
-          "Bukan! dan terima kasih sudah skeptis. Sedikit *background*, saya seorang 6 YoE *software engineer* di perusahaan *tech* di Indonesia, dengan pengalaman sebagai *classical accompanist* padus gereja selama 10 tahun. Fonata dibuat sesuai dengan standard SDLC (*Software Development Life Cycle*) yang layak: dirancang, diimplementasi, dites, baru rilis.",
-          "Silakan ketik ulang berbagai partitur SATB (misalnya yang dijual di toko-toko partitur daring) dari awal sampai selesai, akan selesai dengan mulus. Kalau partiturnya sudah ada dalam not balok (format MusicXML), bisa langsung di-*import*. Fonata memang belum bebas *bug* dan mungkin masih ada UX yang belum nyaman, makanya saya butuh tester dan feedback. Tapi saya berani jamin lima interaksi pertama pasti bebas *bug*, karena ini aplikasi *AI-assisted*, bukan *vibe coded*."
+          "Bukan, dan terima kasih sudah skeptis. Sedikit *background*: saya *software engineer* dengan 6 tahun pengalaman di perusahaan *tech* di Indonesia, dan sudah 10 tahun jadi *classical accompanist* paduan suara gereja. Fonata dibuat mengikuti SDLC (*Software Development Life Cycle*) yang layak: dirancang, diimplementasi, dites, baru rilis.",
+          "Silakan coba ketik ulang partitur SATB (misalnya yang dijual di toko partitur daring) dari awal sampai akhir di Fonata. Kalau partiturnya sudah ada dalam not balok (format MusicXML), bisa langsung di-*import* tanpa ketik ulang. Fonata memang belum bebas *bug* dan mungkin masih ada UX yang belum nyaman, makanya saya butuh *tester* dan *feedback*. Tapi saya berani jamin lima interaksi pertama bebas *bug*, karena ini aplikasi *AI-assisted*, bukan *vibe coded*."
         ]
       },
       {
         "heading": "Kenapa gratis?",
         "paragraphs": [
-          "Selama Fonata masih baru, akan terus gratis. *Maintain software* itu mahal, menjalankan server lebih mahal, dan memastikan seluruh sistem stabil lebih mahal lagi.",
-          "Fonata ini side-project, sudah harapan semua *app developer* kalau bisa dimonetisasi. Tapi saya meyakini pengguna harus dapet nilai yang sepadan dengan harga yang dibayar.",
-          "Menerima bayaran itu setara tanda tangan kontrak: pengguna bayar, aplikasi wajib kasih servis yang fungsional. Aplikasi harus berkualitas tinggi, dirancang dengan benar, stabil, di-*maintain*, bahkan termasuk *technical support*. Saya tidak akan tanda tangan kontrak sampai Fonata sudah dites dengan benar oleh banyak orang, lewat proses *software development* yang benar juga.",
-          "Kalaupun suatu hari Fonata jadi berbayar, saya mau sistem yang adil. Hal-hal *basic* harus gratis: tidak ada batas seperti \"max lima partitur\", \"print/export/import yang di-lock\", dll. Biaya yang dibayar konsumen harus sesuai dengan biaya/nilai yang real, misalnya sesuatu yang memang mahal untuk disediakan. *Cloud provider* pun cara kerjanya seperti ini: ada *free-tier* untuk hal-hal *basic*, dan *payment-tier* baru ada setelah melewati batas tertentu. Saya jauh lebih suka praktik seperti ini, dibanding *paywall* agresif yang mencegah *basic actions*.",
-          "Fonata tidak ada online sync, tidak ada *server* di belakang layar. Ini supaya aplikasi tetep simpel, fungsional, dan puguh."
+          "Selama masih baru, Fonata tetap gratis. *Maintain software* itu mahal, menjalankan *server* lebih mahal, dan memastikan semuanya stabil lebih mahal lagi.",
+          "Fonata ini *side project*. Saya berharap suatu hari bisa dapat penghasilan dari sini, tapi hanya sebanding dengan nilai yang benar-benar didapat pengguna.",
+          "Menerima bayaran itu sama dengan tanda tangan kontrak. Pengguna bayar, dan saya wajib memberi layanan yang berfungsi. Aplikasinya harus dibuat dengan benar, stabil, di-*maintain*, dan ada *technical support* kalau terjadi masalah. Saya tidak akan tanda tangan kontrak itu sebelum Fonata dites dengan benar oleh banyak orang, lewat proses *software development* yang benar juga.",
+          "Kalaupun suatu hari Fonata berbayar, saya mau sistemnya adil. Hal-hal *basic* tetap gratis: tidak ada batas seperti \"maksimal lima partitur\", dan tidak ada *print*, *import*, atau *export* yang dikunci. Yang dibayar pengguna harus sesuai biaya atau nilai yang nyata, misalnya fitur yang memang mahal untuk disediakan. *Cloud provider* juga bekerja seperti ini: ada *free tier* untuk hal-hal *basic*, dan baru bayar setelah melewati batas tertentu. Saya jauh lebih suka cara ini daripada *paywall* yang menghalangi *basic actions*.",
+          "Fonata berjalan di *browser*, tanpa *online sync* dan tanpa *server* saya di belakangnya. Dengan begitu aplikasinya tetap simpel, fungsional, dan puguh."
         ]
       },
       {
-        "heading": "Kalo Fonata *discontinue* gimana?",
+        "heading": "Kalau Fonata *discontinue* gimana?",
         "paragraphs": [
-          "Ini kekhawatiran yang sangat valid dan wajar, apalagi Fonata yang berstatus side-project dan saya tidak *full time* ngerjain ini. Inilah alasan file *save*-an disimpan di *local machine*, dan tidak dienkripsi (*unencrypted*).",
-          "Hasil *save*-an formatnya `.fonata`, dan ini file JSON biasa. File ini 100% transparan dan *unencrpyted*, jadi bisa dibuka dengan teks editor apapun, bisa dibaca siapa saja. Jadi tidak ada yang butuh Fonata (atau saya) untuk bongkar isi *save*-an file tersebut. Kalaupun amit-amit Fonata *discontinue*, partiturnya sangat bisa diselamatkan.",
-          "Fonata juga sudah bisa import/export MusicXML (.mxl atau .musicxml), format standar *software* notasi lain. Jadi bisa oper-operan partitur dengan MuseScore, Sibelius, atau Finale, dan partitur not balok bisa langsung diubah jadi not angka di Fonata. Format yang tidak transparan dan dienkripsi mencegah orang untuk buka partitur lama ketika aplikasinya mati. Terus terang, saya anti dengan mekanisme *vendor-locking* seperti ini.",
-          "Fonata tidak ada akun dan tidak ada server yang menyimpan partitur siapapun, jadi sama sekali tidak ada data pengguna yang bisa hilang di sisi saya."
+          "Kekhawatiran ini wajar, apalagi Fonata masih *side project* dan saya tidak mengerjakannya *full time*. Karena itulah *file save* disimpan di *local machine* dan tidak dienkripsi.",
+          "*File save* Fonata berformat `.fonata`, yaitu *file* JSON biasa. *File* ini bisa dibuka dengan teks editor apa pun dan dibaca siapa saja. Tidak ada yang disembunyikan atau dienkripsi, jadi tidak perlu Fonata (atau saya) untuk membaca isinya. Kalaupun amit-amit Fonata berhenti, semua yang sudah ditulis tetap ada di *file* itu.",
+          "Fonata juga bisa *import*/*export* MusicXML (.mxl atau .musicxml), format standar *software* notasi lain. Jadi partitur bisa dipindah ke MuseScore, Sibelius, atau Finale, dan partitur not balok bisa langsung diubah jadi not angka di Fonata. Format tertutup yang dienkripsi membuat orang tidak bisa membuka partitur lamanya sendiri ketika aplikasinya mati. Saya tidak setuju dengan *vendor lock-in* seperti itu.",
+          "Fonata juga tidak punya akun dan tidak punya *server* yang menyimpan partitur siapa pun, jadi tidak ada data pengguna yang bisa hilang di sisi saya."
         ]
       },
       {
         "heading": "Tanpa akun, tanpa pengumpulan data",
         "paragraphs": [
-          "Fonata tidak minta register akun dan tidak mengumpulkan data pengguna sama sekali. Buat saya, menyimpan data orang adalah tanggung jawab yang belum mau saya ambil. Partitur tetap di browser sampai pengguna *save* ke *local machine*.",
-          "Jadi, *save* file `.fonata` secara berkala, karena kalau data browser terhapus, partiturnya juga hilang."
+          "Fonata tidak minta daftar akun dan tidak mengumpulkan data pengguna sama sekali. Buat saya, menyimpan data orang adalah tanggung jawab yang belum mau saya ambil. Partitur tetap ada di *browser* sampai pengguna *save* ke *local machine*.",
+          "Jadi, *save file* `.fonata` secara berkala, karena kalau data *browser* dihapus, salinan partitur di *browser* juga ikut hilang."
         ]
       },
       {
         "heading": "Tidak ada *public score library*",
         "paragraphs": [
-          "Untuk sekarang saya belum mau ada *public score library*. Saya tidak mau menampung partitur yang tidak bisa saya jamin kualitasnya, atau menjadi tempat beredarnya partitur bajakan. *File* yang ada *local machine* pengguna, merupakan tanggung jawab masing-masing pengguna."
+          "Untuk sekarang saya belum mau membuat *public score library*. Saya tidak mau menampung partitur yang kualitasnya tidak bisa saya jamin, atau jadi tempat beredarnya partitur bajakan. *File* di *local machine* masing-masing adalah tanggung jawab penggunanya sendiri."
         ]
       },
       {
         "heading": "*Source code*",
         "paragraphs": [
-          "Fonata berlisensi AGPL-3.0. Saat ini kodenya tidak dipublikasi, walaupun suatu hari mungkin akan jadi *open source*. Saya bisa jadi ok untuk *sharing by request*, tergantung situasi & kondisi."
+          "Fonata berlisensi AGPL-3.0. Saat ini kodenya belum dipublikasikan, walaupun suatu hari mungkin jadi *open source*. Saya juga mungkin mau membagikannya ke yang meminta, tergantung situasinya."
         ]
       }
     ]
