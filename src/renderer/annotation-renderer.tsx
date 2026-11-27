@@ -236,8 +236,8 @@ export function renderAnnotations(
     if (a.noteId) {
       const hit = noteMap.get(a.noteId)
       if (hit) return { x: hit.nl.slotX, row: hit.row }
-      // A tempo change at a collapsed block's start (the only place collapseMeasures allows one):
-      // its rest has no slot, so it anchors just inside the block's left barline.
+      // Tempo change on a collapsed block's first rest. That rest has no slot, so anchor just
+      // inside the block's left barline. collapseMeasures allows a tempo change nowhere else in a block.
       const blockHit = measureMap.get(a.measureIndex)
       if (a.type === "tempoChange" && blockHit?.ml.isCollapsedBlock) {
         return { x: blockHit.ml.x + MEASURE_LEFT_PAD, row: blockHit.row }

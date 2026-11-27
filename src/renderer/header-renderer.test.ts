@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
 import type { ReactElement } from "react"
 import { makeTestPart, makeTestScore } from "@/src/model/test-helpers"
+import { nameToKeySignature } from "@/src/model"
 import { computeLayout, flattenRows } from "./layout"
 import { renderHeader, renderKeyChangeLabels } from "./header-renderer"
 
@@ -42,6 +43,22 @@ describe("two-line key block (Pass 6)", () => {
     const { plan, keyMeter, tempo } = headerFor({ tempo: { bpm: 120, label: "Moderato" } })
     expect(tempo!.props.y).toBeGreaterThan(keyMeter!.props.y)
     expect(flattenRows(plan)[0].y).toBeGreaterThan(tempo!.props.y)
+  })
+})
+
+describe("score tonic mode in the header (Pass 6)", () => {
+  const G_MAJOR = nameToKeySignature("G")
+
+  it("Do = G and La = E share one key signature", () => {
+    expect(textOf(headerFor({ keySignature: G_MAJOR, tonicMode: "do" }).keyMeter)).toMatch(/^Do = G\s+4\/4$/)
+    expect(textOf(headerFor({ keySignature: G_MAJOR, tonicMode: "la" }).keyMeter)).toMatch(/^La = E\s+4\/4$/)
+  })
+
+  it("a later key change keeps its own mode when the score's mode changes", () => {
+    const score = makeTestScore([makeTestPart("s", "S", 2)], { tonicMode: "la" })
+    score.measureProperties[1] = { ...score.measureProperties[1], keyChange: { key: "D", tonicMode: "do" } }
+    const elements = renderKeyChangeLabels(computeLayout(score, 794), score).flat() as ReactElement[]
+    expect(textOf(elements.find((element) => element.key === "key-chg-m1"))).toBe("(Do = D)")
   })
 })
 

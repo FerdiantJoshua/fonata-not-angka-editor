@@ -266,6 +266,13 @@ When creating a new score, a setup panel collects:
 - It closes the setup panel and opens the same file picker as File → Import MusicXML… (§3.19).
 - It does not ask about unsaved changes again: New Score already asked before the panel opened.
 
+> **Changing the tonic mode later:** Score settings → Musical Properties has a **Tonic Mode** dropdown (Do (major), La (minor)) beside the Key dropdown. It writes `Score.tonicMode` as one undo step.
+> - The key signature stays. Only the label changes: `Do = G` ↔ `La = E`.
+> - The Key dropdown follows the mode: its label reads `Key (Do =)` or `Key (La =)`, and in La mode each option shows the relative minor tonic (the stored value is still the major key name).
+> - What follows the new value: the header key label, the key-change dialog's seed for a bar before any key change (`effectiveTonicMode`), and MusicXML export's `<mode>` for those bars.
+> - Inline key changes keep their own `tonicMode` (§4.3), so their labels do not change.
+> - A file carrying a reserved mode (`sol`, `mi`, …) shows that mode as an extra option, so the dropdown never shows blank.
+
 > **Title–credits gap (format 3.9):** `ScoreDisplaySettings.titleCreditGap` adds that many px between the title/subtitle and the credit lines. Default 0 (the old spacing). Score settings → Metadata has a "Title–Credits Gap" slider, 0–60px in 2px steps. No credits → no effect.
 
 > **Multi-line credits (v34):** lyricist, composer and arranger are multi-line text boxes in the panel. `Enter` starts a new line, and the header draws the lines as typed.

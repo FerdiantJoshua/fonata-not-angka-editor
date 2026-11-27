@@ -55,9 +55,9 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion"
-import { keySignatureToName, nameToKeySignature } from "@/src/model/key-mapping"
+import { keySignatureToName, nameToKeySignature, SELECTABLE_TONIC_MODES, tonicModeLabel, tonicNameInMode } from "@/src/model"
 import { REHEARSAL_TEXT_MAX_LENGTH } from "@/src/model/mutations"
-import type { Score, ScoreDisplaySettings, PageSize, Duration, Accidental, ArticulationMark, Annotation, Slur, MeasureProperty, BarlineType, Volta } from "@/src/model"
+import type { Score, ScoreDisplaySettings, TonicMode, PageSize, Duration, Accidental, ArticulationMark, Annotation, Slur, MeasureProperty, BarlineType, Volta } from "@/src/model"
 import { NAVIGATION_TEMPLATES, resolveLyricFontSize, ROW_SPACING_MAX, LYRIC_SYLLABLE_MARGIN_MAX, TITLE_CREDIT_GAP_MAX } from "@/src/model"
 import { displayBarNumber, effectiveTimeSignatures, lengthToPickupBeats, pickupBeatsToLength } from "@/src/model/accessors"
 import { shortcutLabel } from "@/src/lib/platform"
@@ -335,6 +335,11 @@ function ScoreSettingsForm({
   const displaySettings = score.displaySettings
   const margins = displaySettings.margins
   const currentKey = keySignatureToName(score.keySignature)
+  const tonicMode = score.tonicMode
+  // List a reserved mode (not Do/La) too when the file carries one, so the select never shows blank.
+  const tonicModeOptions = SELECTABLE_TONIC_MODES.includes(tonicMode)
+    ? SELECTABLE_TONIC_MODES
+    : [...SELECTABLE_TONIC_MODES, tonicMode]
   const currentTimeSignature = `${score.timeSignature.numerator}/${score.timeSignature.denominator}`
 
   return (
@@ -435,18 +440,38 @@ function ScoreSettingsForm({
         <AccordionContent className="px-3 pb-3">
           <div className="flex flex-col gap-3">
             <div className="flex gap-2">
+              {/* Mode changes only the label. The key signature stays: Do = G ↔ La = E. */}
               <div className="flex flex-1 flex-col gap-1">
-                <Label className="text-xs text-muted-foreground">Key (Do =)</Label>
+                <Label className="text-xs text-muted-foreground">Tonic Mode</Label>
+                <Select
+                  value={tonicMode}
+                  onValueChange={(v) => onChange({ tonicMode: v as TonicMode })}
+                >
+                  <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {tonicModeOptions.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {m === "do" ? "Do (major)" : m === "la" ? "La (minor)" : tonicModeLabel(m)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-1 flex-col gap-1">
+                <Label className="text-xs text-muted-foreground">Key ({tonicModeLabel(tonicMode)} =)</Label>
                 <Select
                   value={currentKey}
                   onValueChange={(v) => onChange({ keySignature: nameToKeySignature(v) })}
                 >
                   <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {keys.map((k) => <SelectItem key={k} value={k}>{k}</SelectItem>)}
+                    {/* Item value = the major tonic (what KeySignature maps from). Item label = the tonic in this mode. */}
+                    {keys.map((k) => <SelectItem key={k} value={k}>{tonicNameInMode(k, tonicMode)}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+            <div className="flex gap-2">
               <div className="flex flex-1 flex-col gap-1">
                 <Label className="text-xs text-muted-foreground">Time Sig.</Label>
                 <Select
@@ -462,6 +487,8 @@ function ScoreSettingsForm({
                   </SelectContent>
                 </Select>
               </div>
+              {/* Empty spacer: keeps Time Sig. at half width, like the fields above. */}
+              <div className="flex-1" />
             </div>
             <div className="flex gap-2">
               <div className="flex flex-1 flex-col gap-1">

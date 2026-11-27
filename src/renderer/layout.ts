@@ -943,7 +943,7 @@ function computeAnnotationBandMetrics(
 // serves both label kinds since they render side-by-side on one baseline.
 
 function groupHasChangeLabel(score: Score, group: RowGroup): boolean {
-  // A collapsed block's measureIndex is its first measure, whose key change labels the block.
+  // A collapsed block's measureIndex = its first measure. That measure's key/meter change labels the block.
   for (const pm of group.measures) {
     const mp = score.measureProperties[pm.measureIndex]
     if (mp?.keyChange || mp?.timeSignatureChange) return true

@@ -1,5 +1,5 @@
 import type { Score, KeySignature, TonicMode } from "@/src/model"
-import { SCORE_FONT, keySignatureToName, relativeMinorName, nameToKeySignature } from "@/src/model"
+import { SCORE_FONT, keySignatureToName, nameToKeySignature, tonicModeLabel, tonicNameInMode } from "@/src/model"
 import { resolveChangeLabelStyle } from "@/src/model/accessors"
 import type { LayoutPlan } from "./layout"
 import { KEY_CHANGE_FONT_SCALE, HEADER_TEMPO_LINE_FONT_SCALE, HEADER_TEMPO_LINE_GAP, creditColumns, creditLineStep, flattenRows } from "./layout"
@@ -75,16 +75,8 @@ export function renderPartLabels(plan: LayoutPlan, score: Score): React.ReactEle
 // ── formatKeyLabel ───────────────────────────────────────────────────────────
 
 export function formatKeyLabel(ks: KeySignature, tonicMode: TonicMode): string {
-  const majorName = keySignatureToName(ks)
-  if (tonicMode === "la") {
-    return `La = ${relativeMinorName(majorName)}`
-  }
-  if (tonicMode === "do") {
-    return `Do = ${majorName}`
-  }
-  // Other modes: fall back to "Do" display
-  const modeLabel = tonicMode.charAt(0).toUpperCase() + tonicMode.slice(1)
-  return `${modeLabel} = ${majorName}`
+  // Reserved modes (not Do/La) show their own syllable with the major tonic.
+  return `${tonicModeLabel(tonicMode)} = ${tonicNameInMode(keySignatureToName(ks), tonicMode)}`
 }
 
 // ── renderHeader (page 0 only — full title block) ────────────────────────────

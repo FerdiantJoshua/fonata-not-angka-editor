@@ -1,7 +1,7 @@
-import type { KeySignature } from "./types"
+import type { KeySignature, TonicMode } from "./types"
 
-// Bidirectional mapping: KeySignature ↔ major tonic display name.
-// 13 entries covering all common keys.
+// KeySignature ↔ major tonic name ("G", "Bb"), both directions.
+// 13 keys: C, 6 sharp keys (fifths), 6 flat keys (fourths).
 
 type KSKey = `${string}/${number}`
 
@@ -53,8 +53,8 @@ export function nameToKeySignature(name: string): KeySignature {
   return ks
 }
 
-// Relative minor tonic names (major tonic → natural minor tonic, same key signature).
-// Used for "La = <minor>" header format.
+// Major tonic → its relative minor tonic (same key signature): G → E.
+// Feeds the La-mode key label, `La = E`.
 const RELATIVE_MINOR: Record<string, string> = {
   C: "A", G: "E", D: "B", A: "F#", E: "C#", B: "G#", "F#": "D#",
   F: "D", Bb: "G", Eb: "C", Ab: "F", Db: "Bb", Gb: "Eb",
@@ -62,4 +62,20 @@ const RELATIVE_MINOR: Record<string, string> = {
 
 export function relativeMinorName(majorName: string): string {
   return RELATIVE_MINOR[majorName] ?? majorName
+}
+
+// Tonic modes the user can pick in v1 (spec §3.1).
+// Other TonicMode values are reserved: a file may still carry one, and the helpers below still format it.
+export const SELECTABLE_TONIC_MODES: readonly TonicMode[] = ["do", "la"]
+
+// The syllable before "=" in a key label: "do" → "Do", "la" → "La".
+export function tonicModeLabel(tonicMode: TonicMode): string {
+  return tonicMode.charAt(0).toUpperCase() + tonicMode.slice(1)
+}
+
+// The tonic letter after "=" in a key label, from the key's major tonic name:
+// - La mode: the relative minor (G → E, so `La = E`)
+// - every other mode, reserved ones included: the major tonic, unchanged
+export function tonicNameInMode(majorName: string, tonicMode: TonicMode): string {
+  return tonicMode === "la" ? relativeMinorName(majorName) : majorName
 }

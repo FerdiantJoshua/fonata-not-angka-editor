@@ -441,7 +441,7 @@ export function collapseMeasures(
   for (let i = startIndex; i <= endIndex; i++) {
     const property = score.measureProperties[i]
     if (!property) return { score, rejected: "invalid-range" }
-    // A key or meter change on the first measure is allowed: its label sits at the block's left edge.
+    // Key or meter change: allowed on the first measure only. Its label draws at the block's left edge.
     if (i > startIndex && (property.keyChange || property.timeSignatureChange)) {
       return { score, rejected: "structural-event-in-range" }
     }
@@ -476,8 +476,8 @@ export function collapseMeasures(
       blockingMark: { value: blocking.value, barNumber: displayBarNumber(score, blocking.measureIndex) },
     }
   }
-  // A tempo change is allowed only at the block's start (the first measure's first slot), where
-  // it is drawn at the block's left edge. Anywhere else in the range it would be hidden.
+  // Tempo change: allowed only on the first measure's first note, or anchored to that measure.
+  // It draws at the block's left edge. Anywhere else in the range, the block would hide it.
   const firstNoteIds = new Set(score.parts.map((part) => part.measures[startIndex]?.notes[0]?.id))
   const hiddenTempo = score.annotations.some((a) =>
     a.type === "tempoChange" &&

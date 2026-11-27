@@ -76,6 +76,9 @@ export {
   keySignatureToName,
   nameToKeySignature,
   relativeMinorName,
+  SELECTABLE_TONIC_MODES,
+  tonicModeLabel,
+  tonicNameInMode,
 } from "./key-mapping"
 
 export {

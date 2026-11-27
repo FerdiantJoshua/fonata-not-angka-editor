@@ -356,9 +356,9 @@ describe("collapseMeasures rejects repeat marks and volta overlap", () => {
   })
 })
 
-// ── collapseMeasures: key and tempo changes only at the group's start ───────
+// ── collapseMeasures: key, meter and tempo changes only at the group's start ─
 
-describe("collapseMeasures allows a key or tempo change only at the group's start", () => {
+describe("collapseMeasures allows a key, meter or tempo change only at the group's start", () => {
   const KEY_CHANGE = { key: "G", tonicMode: "do" as const }
 
   function withKeyChangeAt(measureIndex: number) {
