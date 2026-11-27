@@ -73,7 +73,8 @@ export const BAR_NUMBER_BOX_WIDTH = 28  // px — width of the bar number box at
 export const BAR_NUMBER_BOX_HEIGHT_EXTRA = 4   // px — bar number box height = fontSize + this
 
 // Score font — CSS variable so it can be swapped during development
-export const SCORE_FONT = "'EB Garamond', 'Libre Baskerville', 'Cambria', serif"
+// 'Noto Music' only carries the Musical Symbols glyphs (see index.html), so it fills in what EB Garamond lacks.
+export const SCORE_FONT = "'EB Garamond', 'Noto Music', 'Libre Baskerville', 'Cambria', serif"
 
 // Part defaults — shared by addPart (mutations) and the new-score dialog (App.tsx).
 // Canonical fifth default is "Dsc." (with the period), per spec §3.1.

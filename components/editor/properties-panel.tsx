@@ -62,6 +62,7 @@ import { NAVIGATION_TEMPLATES, resolveLyricFontSize, ROW_SPACING_MAX, LYRIC_SYLL
 import { displayBarNumber, effectiveTimeSignatures, lengthToPickupBeats, pickupBeatsToLength } from "@/src/model/accessors"
 import { shortcutLabel } from "@/src/lib/platform"
 import { PickupControl } from "./pickup-control"
+import { FermataIcon } from "./music-icons"
 
 type PanelMode = "none" | "score" | "note" | "slur" | "annotation" | "measure" | "volta"
 
@@ -1398,7 +1399,7 @@ function NotePropertiesForm({
             { value: "accent" as ArticulationMark, label: ">" },
             { value: "staccato" as ArticulationMark, label: "·" },
             { value: "tenuto" as ArticulationMark, label: "–" },
-            { value: "fermata" as ArticulationMark, label: "𝄐" },
+            { value: "fermata" as ArticulationMark, label: <FermataIcon /> },
           ].map(({ value, label }) => (
             <button
               key={value}

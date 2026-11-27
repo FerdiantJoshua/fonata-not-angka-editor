@@ -198,7 +198,7 @@ Audio playback, Mode B (2 voices/row), cloud sync, mobile/touch, MIDI import. Se
   - They overflow their row band upward by up to ~28px (~31px with the invisible hit corridor).
   - Safe today only because a page viewport is far larger than 28px. Unsafe under row-level viewports.
   - Below-facing arcs (ties, `below` slurs) ARE budgeted since v35: `belowArcH` + `belowArcAnchorOffset` in `layout.ts`, which also owns `ARC_HEIGHT_MAX` / `SLUR_ANCHOR_GAP`.
-- Segno/Coda render as literal Unicode glyphs (`𝄋`/`𝄌`), unverified against the deployed font stack; SVG-path fallback if they don't render.
+- Segno/Coda/fermata render as Unicode glyphs (`𝄋`/`𝄌`/`𝄐`) from a Noto Music subset (Google Fonts `text=` link in `index.html`) — macOS fonts lack the Musical Symbols block. A new score glyph from that block must be added to that link. Not yet checked on a real Mac. UI buttons use SVG icons instead (`components/editor/music-icons.tsx`).
 - The back-to-back repeat glyph (`repeatEnd` + `repeatStart` at a shared boundary, `:|‖|:`, v36) has no spare pad.
   - It spans ±9px (18px) against `MEASURE_LEFT_PAD`/`MEASURE_RIGHT_PAD`'s 18px of slack.
   - It relies on the half-slot space beside each numeral (~4px per side at default size).

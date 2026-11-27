@@ -60,6 +60,13 @@
       href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Source+Sans+3:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
+    <!-- Noto Music, cut down to the score's Musical Symbols glyphs only (fermata 𝄐, segno 𝄋, coda 𝄌):
+         macOS fonts don't cover U+1D100–1D1FF. text= keeps the download tiny and keeps every other
+         character on EB Garamond. Add a glyph here when the renderer starts drawing a new one. -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Music&text=%F0%9D%84%90%F0%9D%84%8B%F0%9D%84%8C&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
     <div id="root"></div>

@@ -13,6 +13,7 @@ import { TapDropdownMenu } from "@/components/editor/tap-dropdown-menu"
 import type { Duration, Accidental, ArticulationMark, AnnotationType, DynamicValue } from "@/src/model"
 import type { EditorMode } from "@/src/model/mutations"
 import { shortcutLabel } from "@/src/lib/platform"
+import { DurationIcon, FermataIcon } from "@/components/editor/music-icons"
 
 interface ModeDisplay {
   text: string
@@ -150,13 +151,13 @@ export function Toolbar({
   voltaState,
   onVoltaToggle,
 }: ToolbarProps) {
-  const durations: { value: Duration; label: string; tooltip: string; shortcut: string }[] = [
-    { value: "whole",        label: "𝅝",    tooltip: "Whole note (1)",       shortcut: "Shift+1" },
-    { value: "half",         label: "𝅗𝅥",   tooltip: "Half note (1/2)",      shortcut: "Shift+2" },
-    { value: "quarter",      label: "♩",    tooltip: "Quarter note (1/4)",   shortcut: "Shift+3" },
-    { value: "eighth",       label: "♪",    tooltip: "Eighth note (1/8)",    shortcut: "Shift+4" },
-    { value: "sixteenth",    label: "♬",    tooltip: "Sixteenth note (1/16)", shortcut: "Shift+5" },
-    { value: "thirtysecond", label: "𝅘𝅥𝅰",  tooltip: "32nd note (1/32)",     shortcut: "Shift+6" },
+  const durations: { value: Duration; tooltip: string; shortcut: string }[] = [
+    { value: "whole",        tooltip: "Whole note (1)",        shortcut: "Shift+1" },
+    { value: "half",         tooltip: "Half note (1/2)",       shortcut: "Shift+2" },
+    { value: "quarter",      tooltip: "Quarter note (1/4)",    shortcut: "Shift+3" },
+    { value: "eighth",       tooltip: "Eighth note (1/8)",     shortcut: "Shift+4" },
+    { value: "sixteenth",    tooltip: "Sixteenth note (1/16)", shortcut: "Shift+5" },
+    { value: "thirtysecond", tooltip: "32nd note (1/32)",      shortcut: "Shift+6" },
   ]
 
   // Select mode: reflects/edits the cursor note's own state, applied immediately.
@@ -177,7 +178,7 @@ export function Toolbar({
     <div className="editor-toolbar relative flex h-11 items-center gap-1 overflow-x-auto border-b border-border bg-[var(--toolbar-bg)] px-3">
       {/* Duration Section */}
       <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-secondary/50 p-0.5">
-        {durations.map(({ value, label, tooltip, shortcut }) => (
+        {durations.map(({ value, tooltip, shortcut }) => (
           <ToolbarButton
             key={value}
             disabled={durationDisabled}
@@ -186,7 +187,7 @@ export function Toolbar({
             tooltip={tooltip}
             shortcut={shortcut}
           >
-            {label}
+            <DurationIcon duration={value} />
           </ToolbarButton>
         ))}
         <ToolbarButton
@@ -341,7 +342,7 @@ export function Toolbar({
           tooltip="Fermata"
           shortcut="Shift+E"
         >
-          𝄐
+          <FermataIcon />
         </ToolbarButton>
       </div>
 
