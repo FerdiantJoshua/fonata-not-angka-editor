@@ -79,6 +79,12 @@
       <p>
         Fonata adalah aplikasi editor not angka (notasi angka) browser-based. Tanpa register, dan tanpa online sync. Sudah mendukung sebagian besar partitur SATB choir & piano, termasuk export ke PDF. Please enable JavaScript to use it.
       </p>
+      <!-- Plain links in the raw HTML so crawlers find the static about pages from the homepage
+           (the in-app link only exists inside the About dialog, which isn't in the DOM until opened). -->
+      <p>
+        <a href="/en/about/" hreflang="en">About Fonata</a> ·
+        <a href="/id/tentang/" hreflang="id">Tentang Fonata</a>
+      </p>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
