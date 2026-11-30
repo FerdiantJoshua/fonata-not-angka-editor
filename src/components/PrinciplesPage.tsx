@@ -7,6 +7,8 @@ import { handleLinkClick, type PrinciplesLanguage } from "@/src/routing"
  * The About page defaults to light, even though the editor shell is dark: long-form text is easier
  * to read on a light page. A header button switches to dark, remembered per browser.
  * Same palettes and storage key as PAGE_STYLES / THEME_STORAGE_KEY in vite-plugin-principles-pages.ts.
+ * Dark is low-glare on purpose: a lifted neutral gray background and dimmed off-white text, not
+ * near-black + near-white, which strains the eyes over long reading.
  */
 const PRINCIPLES_THEME_STORAGE_KEY = "not-angka-principles-theme-v1"
 
@@ -21,15 +23,17 @@ const PRINCIPLES_THEMES: Record<PrinciplesTheme, CSSProperties> = {
     "--principles-line": "#d6e6dc",
     "--principles-accent": "#1E8A5E",
     "--principles-code": "#e3eee7",
+    "--principles-on-accent": "#ffffff",
   } as CSSProperties,
   dark: {
     colorScheme: "dark",
-    "--principles-bg": "#0f1a15",
-    "--principles-ink": "#eceae6",
-    "--principles-muted": "#93a399",
-    "--principles-line": "#22332a",
-    "--principles-accent": "#3DBF86",
-    "--principles-code": "#1c2b23",
+    "--principles-bg": "#1f2023",
+    "--principles-ink": "#d4d4d4",
+    "--principles-muted": "#a3a3a3",
+    "--principles-line": "#35373b",
+    "--principles-accent": "#5BBF92",
+    "--principles-code": "#2b2d31",
+    "--principles-on-accent": "#14251c",
   } as CSSProperties,
 }
 
@@ -146,7 +150,7 @@ export function PrinciplesPage({ language }: { language: PrinciplesLanguage }) {
         <a
           href="/"
           onClick={(event) => handleLinkClick(event, "/")}
-          className="mt-3 inline-block rounded-lg bg-[var(--principles-accent)] px-4 py-2.5 font-semibold text-white"
+          className="mt-3 inline-block rounded-lg bg-[var(--principles-accent)] px-4 py-2.5 font-semibold text-[var(--principles-on-accent)]"
         >
           {page.cta}
         </a>
