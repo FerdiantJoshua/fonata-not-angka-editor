@@ -36,3 +36,6 @@ other_projects/
 # Branding generated files
 branding/*.pdf
 fonata-brand-kit/
+
+# Cloudflare's Wrangler
+.wrangler/
