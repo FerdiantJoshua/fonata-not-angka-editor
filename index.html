@@ -81,7 +81,17 @@
             localStorage.getItem("not-angka-score-v1") !== null
         } catch (error) {}
         var asksForEditor = window.location.hash === "#editor"
-        if (window.location.pathname !== "/" || isReturning || asksForEditor) root.classList.add("skip-landing")
+        if (window.location.pathname !== "/" || isReturning || asksForEditor) {
+          root.classList.add("skip-landing")
+          return
+        }
+        // Hero image is lazy so returning visitors skip it. First visits preload it at full priority.
+        var preload = document.createElement("link")
+        preload.rel = "preload"
+        preload.as = "image"
+        preload.href = "/score.webp"
+        preload.setAttribute("fetchpriority", "high")
+        document.head.appendChild(preload)
       })()
     </script>
     <style>
@@ -251,7 +261,7 @@
           <p class="landing-tagline">Sonata for instruments, <b>Fonata for voices.</b></p>
         </section>
         <figure class="landing-figure">
-          <img class="landing-sheet" src="/score.webp" width="1588" height="2246" fetchpriority="high" alt="A printed SATB score of Great Is Thy Faithfulness in not angka, made with Fonata">
+          <img class="landing-sheet" src="/score.webp" width="760" height="1064" loading="lazy" fetchpriority="high" alt="A printed SATB score of Great Is Thy Faithfulness in not angka, made with Fonata">
           <figcaption>Great Is Thy Faithfulness, SATB, made with Fonata</figcaption>
         </figure>
       </main>
@@ -259,7 +269,7 @@
       <section class="landing-showcase">
         <h2>A look inside the editor</h2>
         <p>Just like MuseScore, but for not angka.</p>
-        <img class="landing-window" src="/editor.webp" width="2880" height="1800" loading="lazy" alt="The Fonata editor with an SATB score open, a note selected, and the note properties panel showing its duration">
+        <img class="landing-window" src="/editor.webp" width="1614" height="918" loading="lazy" alt="The Fonata editor with an SATB score open, a note selected, and the note properties panel showing its duration">
       </section>
 
       <section class="landing-details">

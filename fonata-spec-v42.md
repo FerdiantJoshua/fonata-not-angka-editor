@@ -1866,6 +1866,7 @@ First visit to `/` shows a landing page. Once the editor has been open, `/` goes
 - **Static HTML** in `index.html`, readable without JavaScript. Replaces the old `<noscript>` text.
 - **Open buttons** (hero, after the sections, **Buka editor**): hide the landing, mount the editor, no reload. The editor's code is already downloading.
 - **Flag:** set when the editor mounts, whatever the route in. The editor also drops `#editor` from the URL.
+- **Hero image:** `loading="lazy"`, so returning visitors never download it. First visits get a high-priority preload from the gate script.
 - **Fallbacks:** storage blocked = landing on every visit. JavaScript off = landing plus a "needs JavaScript" line. Theme follows the system.
 
 **Content, in order** (features that exist today, wording from the about pages):
