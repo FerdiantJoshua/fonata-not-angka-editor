@@ -53,6 +53,7 @@ import { useUnsavedChangesGuard } from "@/src/hooks/useUnsavedChangesGuard"
 import { usePrintDocumentTitle } from "@/src/hooks/usePrintDocumentTitle"
 import { useScrollCursorIntoView } from "@/src/hooks/useScrollCursorIntoView"
 import { useFirstVisitHelpHint } from "@/src/hooks/useFirstVisitHelpHint"
+import { useLandingSeenFlag } from "@/src/hooks/useLandingSeenFlag"
 import { Toaster } from "@/components/ui/toaster"
 import { SoftKeyboardButton } from "@/components/editor/soft-keyboard-button"
 import { toast } from "@/hooks/use-toast"
@@ -79,6 +80,7 @@ export default function NotAngkaEditor() {
   useUnsavedChangesGuard(uiState.isDirty)
   usePrintDocumentTitle(score.title)
   useFirstVisitHelpHint()
+  useLandingSeenFlag()
   // Re-check after anything that moves a cursor mark (the lyric draft widens the caret's slot).
   useScrollCursorIntoView([
     editorState.cursorPosition, editorState.mode, editorState.cursorVoiceLine, editorState.activeLyricLine,

@@ -30,8 +30,8 @@ interface PrinciplesPageContent {
 const THEME_STORAGE_KEY = "not-angka-principles-theme-v1"
 
 const PAGE_STYLES = `
-  :root { color-scheme: light; --bg:#f1f7f3; --ink:#1c1d21; --muted:#56645c; --line:#d6e6dc; --accent:#1E8A5E; --code:#e3eee7; }
-  :root[data-theme="dark"] { color-scheme: dark; --bg:#0f1a15; --ink:#eceae6; --muted:#93a399; --line:#22332a; --accent:#3DBF86; --code:#1c2b23; }
+  :root { color-scheme: light; --bg:#f1f7f3; --ink:#1c1d21; --muted:#56645c; --line:#d6e6dc; --accent:#1E8A5E; --code:#e3eee7; --on-accent:#fff; }
+  :root[data-theme="dark"] { color-scheme: dark; --bg:#1f2023; --ink:#d4d4d4; --muted:#a3a3a3; --line:#35373b; --accent:#5BBF92; --code:#2b2d31; --on-accent:#14251c; }
   .header-actions { display: flex; align-items: center; gap: 16px; }
   .theme-toggle { display: inline-flex; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 6px; cursor: pointer; }
   .theme-toggle:hover { border-color: var(--accent); }
@@ -52,7 +52,7 @@ const PAGE_STYLES = `
   h2 { font-size: 1.25rem; margin: 36px 0 6px; }
   p { margin: 0 0 14px; }
   code { background: var(--code); padding: 2px 4px; border-radius: 4px; font-size: 0.9em; }
-  .cta { display: inline-block; margin-top: 12px; padding: 10px 18px; border-radius: 8px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
+  .cta { display: inline-block; margin-top: 12px; padding: 10px 18px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; }
   footer { padding-top: 20px; padding-bottom: 28px; border-top: 1px solid var(--line); font-size: 0.85rem; color: var(--muted); }
 `
 
@@ -137,7 +137,7 @@ ${alternates}
   <h1>${renderInline(page.heading)}</h1>
   <p class="lead">${renderInline(page.lead)}</p>
 ${sections}
-  <a class="cta" href="/">${escapeHtml(page.cta)}</a>
+  <a class="cta" href="/#editor">${escapeHtml(page.cta)}</a>
 </main>
 <footer>© 2026 Fonata · fonata.justquarter.com</footer>
 <script>

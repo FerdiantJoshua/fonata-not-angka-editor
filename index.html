@@ -67,25 +67,258 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Music&text=%F0%9D%84%90%F0%9D%84%8B%F0%9D%84%8C&display=swap"
       rel="stylesheet"
     />
+
+    <!-- Landing gate (spec §5.4). Runs before first paint, so no flash.
+         Skip when: path isn't /, editor opened before, score autosaved, or URL is /#editor. -->
+    <script>
+      (function () {
+        var root = document.documentElement
+        root.classList.add("js")
+        var isReturning = false
+        try {
+          isReturning =
+            localStorage.getItem("not-angka-landing-seen-v1") !== null ||
+            localStorage.getItem("not-angka-score-v1") !== null
+        } catch (error) {}
+        var asksForEditor = window.location.hash === "#editor"
+        if (window.location.pathname !== "/" || isReturning || asksForEditor) root.classList.add("skip-landing")
+      })()
+    </script>
+    <style>
+      /* Palette + fonts from the about pages. Scoped to #landing to stay clear of Tailwind. */
+      #landing {
+        --landing-bg: #f1f7f3;
+        --landing-ink: #1c1d21;
+        --landing-muted: #56645c;
+        --landing-line: #d6e6dc;
+        --landing-accent: #1e8a5e;
+        --landing-on-accent: #fff;
+        --landing-band: #e3eee7;
+        --landing-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 12px 40px rgba(0, 0, 0, 0.12);
+        min-height: 100vh;
+        background: var(--landing-bg);
+        color: var(--landing-ink);
+        font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+        line-height: 1.6;
+      }
+      @media (prefers-color-scheme: dark) {
+        #landing {
+          --landing-bg: #1f2023;
+          --landing-ink: #d4d4d4;
+          --landing-muted: #a3a3a3;
+          --landing-line: #35373b;
+          --landing-accent: #5bbf92;
+          --landing-on-accent: #14251c;
+          --landing-band: #2b2d31;
+          --landing-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+        }
+      }
+      .skip-landing #landing,
+      html:not(.js) #landing .js-only,
+      html:not(.skip-landing) #root { display: none; }
+      #landing *, #landing *::before, #landing *::after { box-sizing: border-box; }
+      /* :where() = zero specificity, so class rules win. Weights and bullets restate what Tailwind preflight resets. */
+      :where(#landing) :where(h1, h2, p, ul, figure) { margin: 0; }
+      :where(#landing) a { color: var(--landing-accent); }
+      :where(#landing) h2 { font-size: 1.35rem; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; margin-bottom: 10px; }
+      :where(#landing) p + p { margin-top: 12px; }
+      #landing :focus-visible { outline: 2px solid var(--landing-accent); outline-offset: 3px; }
+
+      .landing-hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        align-items: center;
+        gap: 64px;
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 72px 24px 56px;
+      }
+      .landing-wordmark {
+        display: block;
+        font-size: clamp(3.5rem, 9vw, 5.5rem);
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        line-height: 1;
+      }
+      .landing-f { color: var(--landing-accent); }
+      .landing-subtitle {
+        display: block;
+        margin-top: 16px;
+        font-size: clamp(1.2rem, 2.6vw, 1.5rem);
+        font-weight: 600;
+        line-height: 1.3;
+      }
+      .landing-pitch { margin-top: 12px; max-width: 28rem; font-size: 1.05rem; color: var(--landing-muted); }
+      /* The page's one strong element: the only action. */
+      .landing-open {
+        display: inline-block;
+        margin-top: 28px;
+        padding: 12px 24px;
+        min-height: 44px;
+        border: none;
+        border-radius: 8px;
+        background: var(--landing-accent);
+        color: var(--landing-on-accent);
+        font: inherit;
+        font-weight: 600;
+        font-size: 1.05rem;
+        cursor: pointer;
+      }
+      .landing-open:hover { filter: brightness(1.08); }
+      .landing-note { margin-top: 10px; font-size: 0.9rem; color: var(--landing-muted); }
+      .landing-tagline { margin-top: 32px; font-style: italic; color: var(--landing-muted); }
+      .landing-tagline b { color: var(--landing-ink); font-style: normal; }
+      .landing-figure { justify-self: center; }
+      /* Shadow + tilt: a printed sheet, what Fonata produces. */
+      .landing-sheet {
+        display: block;
+        width: 100%;
+        max-width: 420px;
+        height: auto;
+        border-radius: 3px;
+        background: #fff;
+        box-shadow: var(--landing-shadow);
+        transform: rotate(1.5deg);
+      }
+      .landing-figure figcaption { margin-top: 18px; text-align: center; font-size: 0.85rem; color: var(--landing-muted); }
+
+      .landing-showcase { max-width: 1200px; margin: 0 auto; padding: 32px 24px 80px; text-align: center; }
+      .landing-showcase h2 { font-size: clamp(1.5rem, 3vw, 2rem); }
+      .landing-showcase p { margin: 0 auto 32px; color: var(--landing-muted); }
+      .landing-window {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-radius: 10px;
+        border: 1px solid var(--landing-line);
+        box-shadow: var(--landing-shadow);
+      }
+
+      .landing-details {
+        display: grid;
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        gap: 48px 64px;
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 24px 24px 80px;
+      }
+      .landing-details p { color: var(--landing-muted); }
+      .landing-features ul { list-style: disc; padding-left: 1.2em; color: var(--landing-muted); }
+      .landing-features li + li { margin-top: 4px; }
+      .landing-features ul { margin: 10px 0 12px; }
+      .landing-details code { font-size: 0.92em; }
+      .landing-details .landing-open { grid-column: 1 / -1; justify-self: start; margin-top: 0; }
+
+      .landing-id { background: var(--landing-band); padding: 56px max(24px, calc((100% - 42rem) / 2)); }
+      .landing-id p { color: var(--landing-muted); }
+      .landing-id .landing-open { margin-top: 24px; }
+
+      .landing-footer {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px 12px;
+        padding: 24px 16px;
+        border-top: 1px solid var(--landing-line);
+        font-size: 0.9rem;
+        color: var(--landing-muted);
+      }
+
+      @media (max-width: 760px) {
+        .landing-hero { grid-template-columns: minmax(0, 1fr); gap: 48px; padding: 48px 16px 40px; text-align: center; }
+        .landing-pitch { margin-left: auto; margin-right: auto; }
+        .landing-sheet { transform: none; }
+        .landing-showcase { padding: 16px 16px 56px; }
+        .landing-window { border-radius: 6px; }
+        .landing-details { grid-template-columns: minmax(0, 1fr); gap: 40px; padding: 16px 16px 56px; }
+        .landing-id { padding: 48px 16px; }
+      }
+    </style>
   </head>
   <body>
+    <!-- Landing page (spec §5.4). Plain HTML so crawlers read it without JavaScript. -->
+    <div id="landing">
+      <main class="landing-hero">
+        <section>
+          <h1>
+            <span class="landing-wordmark"><span class="landing-f">F</span>onata</span>
+            <span class="landing-subtitle">Not angka scores to a professional standard. Fully & always Free.</span>
+          </h1>
+          <p class="landing-pitch">For conductors, pianists and choir members who already read music. Type a score from scratch, or bring it in from not balok.</p>
+          <button type="button" class="landing-open js-only" data-open-editor>Open the editor</button>
+          <p class="landing-note js-only">Free, no account. Your scores stay in your browser until you save them.</p>
+          <noscript><p class="landing-note">The editor needs JavaScript. Turn it on in your browser to start.</p></noscript>
+          <p class="landing-tagline">Sonata for instruments, <b>Fonata for voices.</b></p>
+        </section>
+        <figure class="landing-figure">
+          <img class="landing-sheet" src="/score.webp" width="1588" height="2246" fetchpriority="high" alt="A printed SATB score of Great Is Thy Faithfulness in not angka, made with Fonata">
+          <figcaption>Great Is Thy Faithfulness, SATB, made with Fonata</figcaption>
+        </figure>
+      </main>
+
+      <section class="landing-showcase">
+        <h2>A look inside the editor</h2>
+        <p>Just like MuseScore, but for not angka.</p>
+        <img class="landing-window" src="/editor.webp" width="2880" height="1800" loading="lazy" alt="The Fonata editor with an SATB score open, a note selected, and the note properties panel showing its duration">
+      </section>
+
+      <section class="landing-details">
+        <div>
+          <h2>Already have it in not balok?</h2>
+          <p>If the score is in MusicXML (.mxl or .musicxml), import it and skip the retyping. Fonata turns it into not angka. You choose the key, the octave and which parts to keep.</p>
+          <p><u>Only have a PDF?</u> Open it in <u>MuseScore</u> first and export MusicXML from there.</p>
+        </div>
+        <div>
+          <h2>Free, and the basics stay free</h2>
+          <p>Fonata is free while it's new. If it ever charges, the basics stay free: no limit on how many scores, and no locked printing, import or export.</p>
+        </div>
+        <div class="landing-features">
+          <h2>Built by a choir accompanist who writes software</h2>
+          <p>I've spent 10 years as an accompanist for classical church choirs, and I work as a software engineer. Fonata handles what a choir score needs:</p>
+          <ul>
+            <li>SATB parts, each with its own lyrics and verses</li>
+            <li>Chord symbols</li>
+            <li>Repeats, 1st and 2nd endings, segno and coda</li>
+            <li>Divisi</li>
+            <li>Dynamics and rehearsal marks</li>
+          </ul>
+          <p><a href="/en/about/" hreflang="en">Why I built it this way</a></p>
+        </div>
+        <div>
+          <h2>Your scores are yours</h2>
+          <p>No account, and no server of mine holds your scores. You save them as plain <code>.fonata</code> files, readable without Fonata, and can export MusicXML for MuseScore, Sibelius or other music notation softwares.</p>
+        </div>
+        <button type="button" class="landing-open js-only" data-open-editor>Open the editor</button>
+      </section>
+
+      <section class="landing-id" lang="id">
+        <h2>Editor not angka untuk paduan suara</h2>
+        <p>Editor not angka untuk <i>conductor</i>, pianis, dan anggota paduan suara yang membutuhkan not angka dengan <i>standard professional</i>. Bisa ketik dari 0, atau bisa <i>import</i> dari not balok (MusicXML).</p>
+        <p>Gratis 100%, tidak ada <i>register</i>, semuanya dikerjakan di <i>local browser</i>.</p>
+        <p><a href="/id/tentang/">Baca kenapa Fonata gratis</a></p>
+        <button type="button" class="landing-open js-only" data-open-editor>Buka editor</button>
+      </section>
+
+      <footer class="landing-footer">
+        <a href="/en/about/" hreflang="en">About Fonata</a>
+        <span aria-hidden="true">·</span>
+        <a href="/id/tentang/" hreflang="id" lang="id">Tentang Fonata</a>
+        <span aria-hidden="true">·</span>
+        <span>© 2026 Fonata</span>
+      </footer>
+    </div>
+
     <div id="root"></div>
-    <noscript>
-      <h1>Fonata - Not Angka Editor</h1>
-      <p>
-        Fonata is an always-free not angka (numbered musical notation) editor. We adopt keyboard-first with MuseScore-style editing. We don't collect your data: no account nor online sync. Please enable JavaScript to use it.
-      </p>
-      <h2>Fonata - Editor Not Angka</h2>
-      <p>
-        Fonata adalah aplikasi editor not angka (notasi angka) browser-based. Tanpa register, dan tanpa online sync. Sudah mendukung sebagian besar partitur SATB choir & piano, termasuk export ke PDF. Please enable JavaScript to use it.
-      </p>
-      <!-- Plain links in the raw HTML so crawlers find the static about pages from the homepage
-           (the in-app link only exists inside the About dialog, which isn't in the DOM until opened). -->
-      <p>
-        <a href="/en/about/" hreflang="en">About Fonata</a> ·
-        <a href="/id/tentang/" hreflang="id">Tentang Fonata</a>
-      </p>
-    </noscript>
+    <script>
+      // Hide the landing page and tell main.tsx to mount the editor (it also checks the class on load).
+      document.querySelectorAll("[data-open-editor]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          document.documentElement.classList.add("skip-landing")
+          window.scrollTo(0, 0)
+          window.dispatchEvent(new Event("fonata:open-editor"))
+        })
+      })
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

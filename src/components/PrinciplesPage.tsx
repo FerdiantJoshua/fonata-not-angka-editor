@@ -148,7 +148,7 @@ export function PrinciplesPage({ language }: { language: PrinciplesLanguage }) {
           </section>
         ))}
         <a
-          href="/"
+          href="/#editor"
           onClick={(event) => handleLinkClick(event, "/")}
           className="mt-3 inline-block rounded-lg bg-[var(--principles-accent)] px-4 py-2.5 font-semibold text-[var(--principles-on-accent)]"
         >

@@ -26,6 +26,7 @@ M1 was additive: a new `src/` tree sits alongside the old `app/` + root `compone
 
 ```
 src/main.tsx / App.tsx / index.css      entry point, editor shell, Tailwind + score CSS vars
+                                         (index.html also holds the landing page, spec §5.4. main.tsx mounts the editor after it)
 
 src/model/                              data layer
   types.ts, constants.ts, key-mapping.ts, validation.ts   canonical types/constants
@@ -150,7 +151,7 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `fonata-spec-v41.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `fonata-spec-v42.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 

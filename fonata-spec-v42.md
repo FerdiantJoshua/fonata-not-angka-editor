@@ -1,8 +1,8 @@
 # Fonata — Product Specification
 
-**Version:** 0.41  
+**Version:** 0.42  
 **Status:** Draft — under review  
-**Last updated:** 2026-11-27
+**Last updated:** 2026-12-03
 
 ---
 
@@ -1849,6 +1849,36 @@ Pressing `?` opens a modal overlay ("Keyboard Shortcuts") with all shortcuts org
 - **Writing notes** also lists the voice-line rows: `Alt+↓` / `Alt+↑` and the on-line pitch behaviour (v35 divisi).
 - The two bar-length-changing bindings (`Ctrl+Alt+Shift+Delete` / `Insert`, §3.8) live in their own **Emergency** section, not under Editing. It is always last, warning-tinted, and **collapsed by default**.
 
+### 5.4 Landing Page on First Visit (v42)
+
+First visit to `/` shows a landing page. Once the editor has been open, `/` goes straight to the editor. Same URL (Photopea's pattern).
+
+**Why:** Google renders `/` as a first-time visitor. It used to see only the editor and the sample hymn, and dropped `/` from its index.
+
+**Shown when all hold:**
+1. Path is `/`.
+2. No `not-angka-landing-seen-v1` in localStorage.
+3. No autosaved score (`not-angka-score-v1`), so pre-v42 users skip it.
+4. URL isn't `/#editor` (the about pages' editor link).
+
+**Behaviour:**
+- **Gate:** inline `<head>` script, before first paint. No flash.
+- **Static HTML** in `index.html`, readable without JavaScript. Replaces the old `<noscript>` text.
+- **Open buttons** (hero, after the sections, **Buka editor**): hide the landing, mount the editor, no reload. The editor's code is already downloading.
+- **Flag:** set when the editor mounts, whatever the route in. The editor also drops `#editor` from the URL.
+- **Fallbacks:** storage blocked = landing on every visit. JavaScript off = landing plus a "needs JavaScript" line. Theme follows the system.
+
+**Content, in order** (features that exist today, wording from the about pages):
+1. Hero: wordmark, "Not angka scores to a professional standard. Free.", who it's for, tagline, printed score image.
+2. Editor screenshot.
+3. Four short sections: import from not balok (§3.19), free and the basics stay free, built by a choir accompanist (with feature list), your scores are yours (§3.18).
+4. Indonesian section in the author's wording, linking to Tentang.
+5. Footer: About / Tentang.
+
+**Left out:**
+- WYSIWYG and keyboard-first as selling points. The screenshot shows them.
+- A way to reopen the landing page once dismissed.
+
 ---
 
 ## 6. Out of Scope
@@ -1949,4 +1979,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.41 —*
+*— End of Specification v0.42 —*
