@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import type { Plugin } from "vite"
+import { CONTACT_EMAIL_PARTS } from "./src/lib/contact-email"
 
 /**
  * Emits one static HTML file per language of the Principles page at build time, from
@@ -139,9 +140,18 @@ ${alternates}
 ${sections}
   <a class="cta" href="/#editor">${escapeHtml(page.cta)}</a>
 </main>
-<footer>© 2026 Fonata · fonata.justquarter.com</footer>
+<footer>© 2026 Fonata · fonata.justquarter.com<span data-contact-email hidden> · <a></a></span></footer>
 <script>
 (function () {
+  // Contact address is joined here, never written whole in the HTML (anti-spam).
+  var address = ${JSON.stringify(CONTACT_EMAIL_PARTS)}.join("@")
+  var contactSlot = document.querySelector("[data-contact-email]")
+  var contactLink = contactSlot.querySelector("a")
+  contactLink.href = "mailto:" + address
+  contactLink.textContent = address
+  contactSlot.hidden = false
+})()
+;(function () {
   var root = document.documentElement
   var button = document.getElementById("theme-toggle")
   var darkLabel = ${JSON.stringify(page.darkModeLabel)}

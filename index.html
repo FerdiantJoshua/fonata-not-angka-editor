@@ -233,6 +233,8 @@
         font-size: 0.9rem;
         color: var(--landing-muted);
       }
+      /* Children join the footer's flex gap. :not([hidden]) keeps it hidden until the script fills it. */
+      .landing-contact:not([hidden]) { display: contents; }
 
       @media (max-width: 760px) {
         .landing-hero { grid-template-columns: minmax(0, 1fr); gap: 48px; padding: 48px 16px 40px; text-align: center; }
@@ -314,6 +316,8 @@
         <span aria-hidden="true">·</span>
         <a href="/id/tentang/" hreflang="id" lang="id">Tentang Fonata</a>
         <span aria-hidden="true">·</span>
+        <!-- Contact address: filled in by the script below, stays hidden without JavaScript (anti-spam). -->
+        <span class="landing-contact" data-contact-email hidden><a></a><span aria-hidden="true">·</span></span>
         <span>© 2026 Fonata</span>
       </footer>
     </div>
@@ -328,6 +332,17 @@
           window.dispatchEvent(new Event("fonata:open-editor"))
         })
       })
+      // Contact address is joined here, never written whole in the HTML (anti-spam).
+      // Same parts as src/lib/contact-email.ts.
+      ;(function () {
+        var address = ["fonata-support", "justquarter.com"].join("@")
+        document.querySelectorAll("[data-contact-email]").forEach(function (slot) {
+          var link = slot.querySelector("a")
+          link.href = "mailto:" + address
+          link.textContent = address
+          slot.hidden = false
+        })
+      })()
     </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>

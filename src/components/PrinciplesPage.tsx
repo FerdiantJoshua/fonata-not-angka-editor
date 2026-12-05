@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, type CSSProperties } from "react"
 import { Moon, Sun } from "lucide-react"
 import principles from "@/src/content/principles.json"
 import { handleLinkClick, type PrinciplesLanguage } from "@/src/routing"
+import { contactEmailAddress } from "@/src/lib/contact-email"
 
 /**
  * The About page defaults to light, even though the editor shell is dark: long-form text is easier
@@ -156,7 +157,10 @@ export function PrinciplesPage({ language }: { language: PrinciplesLanguage }) {
         </a>
       </main>
       <footer className="mx-auto max-w-2xl border-t border-[var(--principles-line)] px-5 py-5 text-sm text-[var(--principles-muted)]">
-        © 2026 Fonata · fonata.justquarter.com
+        © 2026 Fonata · fonata.justquarter.com ·{" "}
+        <a href={`mailto:${contactEmailAddress()}`} className="text-[var(--principles-accent)] hover:underline">
+          {contactEmailAddress()}
+        </a>
       </footer>
     </div>
   )
