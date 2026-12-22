@@ -42,7 +42,7 @@ A click resolving to the `header` region SHALL set `panelMode: "score"` (and cle
 - **THEN** the right panel shows score settings
 
 ### Requirement: Right-click context menu on the canvas
-Right-clicking the canvas SHALL run the same hit test and open a context menu offering: insert measure after, delete measure, duplicate measure, collapse to multi-rest / expand, and force / remove line break. Items SHALL call the existing M7 mutations (including `resolveCollapseAction` with its toast-reject feedback) against the clicked region, and SHALL be disabled when the region does not support them. Region identity SHALL be stored as `(partId, measureIndex)` identifiers and re-validated through accessors before mutating. When the user activates "Collapse to multi-rest" and an active selection spans one or more measures in the clicked part with the right-clicked measure inside that range, the collapse SHALL target the selection's full measure range (same range resolution as the `Ctrl+Shift+M` / toolbar path); otherwise it SHALL target the single right-clicked measure.
+Right-clicking the canvas SHALL run the same hit test and open a context menu offering: insert measure after, delete measure, duplicate measure, collapse to multi-rest / expand, force / remove line break after the bar, and force / remove page break after the bar. On a note, rest or dot it SHALL also offer the mid-bar items: force / remove line break after this note and force / remove page break after this note. The mid-bar items SHALL be hidden on the last note of the bar, where the after-bar items do the same job. On a note followed by a mid-bar break, a "Barline at this break" submenu SHALL offer None, Normal, Double, Final, Heavy and Double heavy, with the current one marked. Items SHALL call the existing M7 mutations (including `resolveCollapseAction` with its toast-reject feedback) against the clicked region, and SHALL be disabled when the region does not support them. Region identity SHALL be stored as `(partId, measureIndex)` identifiers, plus the note's id when the click landed on one, and re-validated through accessors before mutating. When the user activates "Collapse to multi-rest" and an active selection spans one or more measures in the clicked part with the right-clicked measure inside that range, the collapse SHALL target the selection's full measure range (same range resolution as the `Ctrl+Shift+M` / toolbar path); otherwise it SHALL target the single right-clicked measure.
 
 #### Scenario: Duplicate via context menu
 - **WHEN** the user right-clicks a measure and chooses "Duplicate measure"
@@ -63,6 +63,22 @@ Right-clicking the canvas SHALL run the same hit test and open a context menu of
 #### Scenario: Stale region after score change
 - **WHEN** the score changes between menu open and item activation such that the stored measure index no longer exists
 - **THEN** the handler no-ops and shows a toast instead of mutating
+
+#### Scenario: Add a mid-bar line break
+- **WHEN** the user right-clicks the third quarter of a 4/4 bar and chooses "Force line break after this note"
+- **THEN** the fourth beat starts a new row
+
+#### Scenario: Remove it from the same note
+- **WHEN** the user right-clicks that note again
+- **THEN** the menu shows "Remove line break after this note" and the "Barline at this break" submenu
+
+#### Scenario: Last note of the bar
+- **WHEN** the user right-clicks the last note of a bar
+- **THEN** the mid-bar items are not shown and the after-bar items are
+
+#### Scenario: Break not allowed there
+- **WHEN** the user chooses "Force line break after this note" where a break is not allowed
+- **THEN** nothing changes and a toast gives the reason in plain words and what to do about it
 
 ### Requirement: Lyric syllable click enters lyrics mode
 Clicking a rendered lyric syllable SHALL enter lyrics mode at that syllable's slot and verse — the mouse twin of `Ctrl+Alt+L` followed by navigation.

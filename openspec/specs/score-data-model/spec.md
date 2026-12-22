@@ -652,7 +652,7 @@ Introducing `Score.pageBreaks` SHALL be an additive change under the `.notangka`
 
 ### Requirement: Format version constant and MINOR-bump semantics
 
-The application SHALL define a single current format version constant, and it SHALL be the only place the current `.notangka` format version is stated. Its value SHALL be `"3.8"`.
+The application SHALL define a single current format version constant, and it SHALL be the only place the current `.notangka` format version is stated. Its value SHALL be `"3.11"`.
 
 The `"MAJOR.MINOR"` convention (spec §3.18) SHALL have these enforceable consequences:
 
@@ -694,6 +694,11 @@ The `"MAJOR.MINOR"` convention (spec §3.18) SHALL have these enforceable conseq
 
 - **WHEN** `Score.chords`, `displaySettings.showChords` and the `"rehearsal"` annotation type are introduced
 - **THEN** the version moves from `"3.7"` to `"3.8"` and no migration step is registered
+
+#### Scenario: Mid-bar breaks are a MINOR bump
+
+- **WHEN** the list of mid-bar breaks is introduced
+- **THEN** the version moves from `"3.10"` to `"3.11"` and no migration step is registered
 
 ### Requirement: Measure properties are a score-wide single source
 
