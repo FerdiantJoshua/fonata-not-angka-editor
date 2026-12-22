@@ -45,3 +45,9 @@
 - [x] 6.1 Update `CLAUDE.md` (file map, data model invariants, spec file name), `openspec/config.yaml` (spec file name) and `decision-history.md` (why the bar stays whole, why eighths). Verify that a search for `fonata-spec-v42` finds only history and archived changes.
 - [x] 6.2 Rebuild Mazmur 90 with real mid-bar breaks in the browser. Check: 16 bars, the same rows as the workaround version, a double barline between Refrein and Bait, a correct print preview.
 - [x] 6.3 Run `pnpm test`, `pnpm lint` and `pnpm build`. All pass. (Test and build pass. Lint cannot run: ESLint is not installed in this repo.)
+
+## 7. After the first review
+
+- [x] 7.1 Split rests in the way, and offer "Split and break" for held notes (D7). Rewrite every rejection message. Verified in `mid-bar-breaks.test.ts` and in the browser: button, undo, cursor stays on its note.
+- [x] 7.2 Add both kinds of break to `DEMO_SCORE` and regenerate `sample/Demo Score.fonata` and `sample/musicxml/Demo Score.musicxml`. Verified in `layout-mid-bar-break.test.ts`, and by comparing the old and new sample files.
+- [x] 7.3 Check breaks on purpose in both `round-trip.test.ts` files: every barline and kind through `.fonata`, and one whole bar with a middle barline through MusicXML.

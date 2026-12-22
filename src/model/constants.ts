@@ -36,6 +36,12 @@ export const DEFAULT_DISPLAY_SETTINGS: ScoreDisplaySettings = {
   lyricSyllableMargin: 1,
   showChords: true,
   titleCreditGap: 0,
+  stretchRows: false,
+  alignBarlines: false,
+  fillPageHeight: false,
+  showVerseNumbers: false,
+  hidePartLabels: false,
+  keyTempoOneLine: false,
 }
 
 // Upper bound for the Row Spacing slider (px) — keeps rows on a page, not a page apart.
@@ -119,14 +125,20 @@ export function collapseRejectMessage(reason: string, blockingMark?: { value: st
 
 // Toast text for a refused mid-bar break.
 const MID_BAR_BREAK_REJECT_MESSAGE: Record<string, string> = {
-  "not-on-eighth": "A break needs a quarter or eighth boundary.",
-  "at-bar-edge": "A break must fall inside the bar.",
-  "inside-tuplet": "A break can't sit inside a tuplet.",
-  "already-has-break": "This bar already has a break. Remove it first.",
-  collapsed: "A multi-rest can't be split.",
+  "not-on-eighth": "This note ends partway through an eighth. Pick a note that ends on a full eighth or quarter.",
+  "at-bar-edge": "This is the end of the bar. Use “Force line break after this bar” instead.",
+  "already-has-break": "A bar can have only one break, and this bar already has one. Click its ¦ marker to remove it first.",
+  collapsed: "This is a multi-bar rest. Expand it first, then add the break.",
 }
-export function midBarBreakRejectMessage(reason: string, partName?: string): string {
-  if (reason === "note-crosses") return `A note in ${partName} runs across that point.`
+export function midBarBreakRejectMessage(reason: string, partNames: string[] = []): string {
+  const names = partNames.length > 1 ? `${partNames.slice(0, -1).join(", ")} and ${partNames[partNames.length - 1]}` : partNames[0]
+  const parts = `${partNames.length > 1 ? "Parts" : "Part"} ${names}`
+  if (reason === "note-crosses") {
+    return partNames.length > 1
+      ? `${parts} are still holding a note here, and a break can't cut a note in half. Fonata can split each one into a note and a dot. It sounds the same.`
+      : `${parts} is still holding a note here, and a break can't cut a note in half. Fonata can split it into a note and a dot. It sounds the same.`
+  }
+  if (reason === "inside-tuplet") return `This falls inside a triplet or other tuplet in ${names}. Break after the tuplet's last note instead.`
   return MID_BAR_BREAK_REJECT_MESSAGE[reason] ?? "A break can't go there."
 }
 

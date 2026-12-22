@@ -20,6 +20,7 @@ function scoreWith(bars: Note[][], timeSignature: TimeSig = { numerator: 4, deno
   return makeScore(parts, { timeSignature })
 }
 const quarters = () => rests("quarter", "quarter", "quarter", "quarter")
+const held = (): Note[] => quarters().map((note) => ({ ...note, type: "note", degree: 5 }))
 const reason = (score: Score, offset: number) => {
   const check = resolveMidBarBreak(score, 1, offset)
   return check.ok ? "ok" : check.reason
@@ -47,10 +48,12 @@ describe("resolveMidBarBreak", () => {
     expect(reason(score, eighthOffsetAfterNote(score, "p0", 1, second)!)).toBe("inside-tuplet")
     expect(reason(score, 2)).toBe("ok")
   })
-  it("names the part whose note crosses the break, hidden parts included", () => {
-    const score = scoreWith([rests("quarter", "eighth", "eighth", "quarter", "quarter"), quarters()])
+  it("names the parts whose note or rest crosses the break, hidden parts included", () => {
+    const eighths = () => rests("quarter", "eighth", "eighth", "quarter", "quarter")
+    const score = scoreWith([eighths(), quarters()])
     score.parts[1].visible = false
-    expect(resolveMidBarBreak(score, 1, 3)).toEqual({ ok: false, reason: "note-crosses", partName: "B" })
+    expect(resolveMidBarBreak(score, 1, 3)).toEqual({ ok: false, reason: "rest-crosses", partNames: ["B"] })
+    expect(resolveMidBarBreak(scoreWith([eighths(), held()]), 1, 3)).toEqual({ ok: false, reason: "note-crosses", partNames: ["B"] })
   })
   it("works on a pickup bar", () => {
     const score = scoreWith([quarters()])
@@ -71,6 +74,29 @@ describe("mid-bar break mutations", () => {
     score = addMidBarBreak(score, 1, 6, "page").score
     expect(score.midBarBreaks).toEqual([{ measureIndex: 1, eighthOffset: 6, kind: "page", barline: "double" }])
     expect(removeMidBarBreak(score, 1).score.midBarBreaks).toEqual([])
+  })
+  it("splits rests that are in the way", () => {
+    const { score, rejected } = addMidBarBreak(scoreWith([rests("eighth", "eighth", "quarter", "quarter", "quarter"), quarters()]), 1, 1, "line")
+    expect(rejected).toBeUndefined()
+    expect(score.parts[1].measures[1].notes.map((note) => `${note.type} ${note.duration}`).slice(0, 3)).toEqual(["rest eighth", "rest eighth", "rest quarter"])
+    expect(activeMidBarBreaks(score)).toHaveLength(1)
+  })
+  it("refuses to cut a held note, unless told to split it into a note and a dot", () => {
+    const start = scoreWith([rests("eighth", "eighth", "quarter", "quarter", "quarter"), held()])
+    start.parts[1].measures[1].notes[0].tied = true
+    const refused = addMidBarBreak(start, 1, 1, "line")
+    expect(refused).toEqual({ score: start, rejected: "note-crosses", partNames: ["B"] })
+    const { score } = addMidBarBreak(start, 1, 1, "line", { splitHeldNotes: true })
+    const [note, dot, next] = score.parts[1].measures[1].notes
+    expect(note).toEqual({ ...start.parts[1].measures[1].notes[0], duration: "eighth" })
+    expect([dot.type, dot.duration, next.duration]).toEqual(["dot", "eighth", "quarter"])
+    expect(activeMidBarBreaks(score)).toHaveLength(1)
+  })
+  it("never cuts a tuplet, even when told to split notes", () => {
+    const score = scoreWith([quarters(), [...triplet(), ...rests("quarter", "quarter", "quarter")]])
+    const result = addMidBarBreak(score, 1, 1, "line", { splitHeldNotes: true })
+    expect(result.rejected).toBe("inside-tuplet")
+    expect(result.partNames).toEqual(["B"])
   })
   it("rejects a second break in the bar", () => {
     const score = addMidBarBreak(scoreWith([quarters()]), 1, 6, "line").score

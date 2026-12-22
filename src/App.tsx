@@ -9,8 +9,6 @@ import { QuickGuideDialog } from "@/components/editor/quick-guide-dialog"
 import { NewScoreDialog } from "@/components/editor/new-score-dialog"
 import { KeyChangeDialog } from "@/components/editor/key-change-dialog"
 import { MusicXmlExportDialog } from "@/components/editor/musicxml-export-dialog"
-import { PrintDialog } from "@/components/editor/print-dialog"
-import { readPdfPrefs, samePdfPrefs, withPdfPrefs, type PdfPrefs } from "@/src/io/pdf-prefs"
 import { MusicXmlImportDialog } from "@/components/editor/musicxml-import-dialog"
 import { ConversionReportDialog } from "@/components/editor/conversion-report-dialog"
 import { ExtractDivisiDialog, type ExtractDivisiRequest } from "@/components/editor/extract-divisi-dialog"
@@ -59,6 +57,7 @@ import { useScrollCursorIntoView } from "@/src/hooks/useScrollCursorIntoView"
 import { useFirstVisitHelpHint } from "@/src/hooks/useFirstVisitHelpHint"
 import { useLandingSeenFlag } from "@/src/hooks/useLandingSeenFlag"
 import { Toaster } from "@/components/ui/toaster"
+import { ToastAction } from "@/components/ui/toast"
 import { SoftKeyboardButton } from "@/components/editor/soft-keyboard-button"
 import { toast } from "@/hooks/use-toast"
 import { collapseRejectMessage, midBarBreakRejectMessage } from "@/src/model"
@@ -78,6 +77,7 @@ type ReplaceAction =
   | { kind: "importMusicXml" }
   | { kind: "recent"; entry: RecentScoreEntry }
 
+const MID_BAR_BREAK_TOAST_MS = 15000   // long enough to read the reason and press the button
 const MID_BAR_BARLINE_OPTIONS: [MidBarBreakBarline, string][] = [
   ["none", "None"], ["normal", "Normal"], ["double", "Double"], ["final", "Final"], ["heavy", "Heavy"], ["double-heavy", "Double heavy"],
 ]
@@ -97,9 +97,7 @@ export default function NotAngkaEditor() {
 
   // Pass 1 runs here (not in ScoreCanvas) so the canvas and keyboard navigation read the
   // same plan — row membership for Part.hideWhenEmpty only exists after row packing.
-  // Memoized on the stored value: a new object each render would recompute the print layout.
-  const pdfPrefs = useMemo(() => readPdfPrefs(exportPrefs), [exportPrefs])
-  const { plan, isPrinting, printLayout } = useLayoutPlan(score, uiState.viewMode, pdfPrefs)
+  const { plan, isPrinting } = useLayoutPlan(score, uiState.viewMode)
   const isPartShownAt = useMemo(() => buildPartShownLookup(plan), [plan])
 
   // Right-click context menu region (M7.5): stashed as (partId, measureIndex) identifiers,
@@ -142,13 +140,6 @@ export default function NotAngkaEditor() {
 
   // MusicXML export (spec §3.19). The dialog holds the choices; this runs the serializer.
   const [musicXmlDialogOpen, setMusicXmlDialogOpen] = useState(false)
-  const [printDialogOpen, setPrintDialogOpen] = useState(false)
-
-  // Print from the dialog: save the settings. The dialog calls window.print() once it is gone.
-  const handlePrint = (prefs: PdfPrefs) => {
-    if (!samePdfPrefs(pdfPrefs, prefs)) setExportPrefs(withPdfPrefs(exportPrefs, prefs))
-    setPrintDialogOpen(false)
-  }
   const handleExportMusicXml = (prefs: MusicXmlPrefs, includedPartIds: string[]) => {
     let xml: string
     let archive: Uint8Array | null
@@ -904,6 +895,21 @@ export default function NotAngkaEditor() {
     return { measureIndex, offset, existing: existing?.eighthOffset === offset ? existing : undefined }
   })()
 
+  // Splitting notes to fit a break moves later notes along. Keep the cursor on the note it was on.
+  // Reads the store, not this render: the toast button can fire much later.
+  const applyMidBarBreak = (next: Score) => {
+    const { score: current, editorState: currentEditor } = useEditorStore.getState()
+    const follow = (cursor: CursorPosition | null) => {
+      const noteId = cursor && noteAtCursor(current, cursor)?.id
+      const noteIndex = cursor && noteId
+        ? partById(next, cursor.partId)?.measures[cursor.measureIndex]?.notes.findIndex((note) => note.id === noteId) ?? -1
+        : -1
+      return cursor && noteIndex >= 0 ? { ...cursor, noteIndex } : cursor
+    }
+    setScore(next)
+    setEditorState({ cursorPosition: follow(currentEditor.cursorPosition), selectionAnchor: follow(currentEditor.selectionAnchor) })
+  }
+
   const handleContextMidBarBreak = (kind: MidBarBreak["kind"]) => {
     if (!midBarTarget) return
     const { measureIndex, offset, existing } = midBarTarget
@@ -913,10 +919,28 @@ export default function NotAngkaEditor() {
     }
     const result = addMidBarBreak(score, measureIndex, offset, kind)
     if (result.rejected) {
-      toast({ title: "Can't break here", description: midBarBreakRejectMessage(result.rejected, result.partName), variant: "destructive" })
+      const canSplit = result.rejected === "note-crosses"
+      toast({
+        title: canSplit ? "A held note is in the way" : "Can't break here",
+        description: midBarBreakRejectMessage(result.rejected, result.partNames),
+        variant: canSplit ? "default" : "destructive",
+        duration: MID_BAR_BREAK_TOAST_MS,
+        action: canSplit ? (
+          <ToastAction
+            altText="Split the held notes and add the break"
+            onClick={() => {
+              const latest = useEditorStore.getState().score   // the score may have changed while the toast was up
+              const retry = addMidBarBreak(latest, measureIndex, offset, kind, { splitHeldNotes: true })
+              if (!retry.rejected) applyMidBarBreak(retry.score)
+            }}
+          >
+            Split and break
+          </ToastAction>
+        ) : undefined,
+      })
       return
     }
-    setScore(result.score)
+    applyMidBarBreak(result.score)
   }
 
   // Second entry point to the same panel a barline click opens.
@@ -1340,7 +1364,7 @@ export default function NotAngkaEditor() {
         onNewFile={handleNewFileRequest}
         onOpenFile={handleOpenFileRequest}
         onSaveFile={handleSaveFile}
-        onExportPdf={() => setPrintDialogOpen(true)}
+        onExportPdf={() => window.print()}
         onExportMusicXml={() => setMusicXmlDialogOpen(true)}
         onImportMusicXml={handleImportMusicXmlRequest}
         onUndo={() => undo()}   /* zundo's undo/redo take an optional steps count — the click MouseEvent must not leak into it */
@@ -1413,7 +1437,6 @@ export default function NotAngkaEditor() {
               score={score}
               plan={plan}
               isPrinting={isPrinting}
-              printLayout={printLayout}
               displaySettings={score.displaySettings}
               zoom={uiState.zoom}
               viewMode={uiState.viewMode}
@@ -1550,12 +1573,6 @@ export default function NotAngkaEditor() {
         onOpenChange={(open) => setUiState({ newScoreDialogOpen: open })}
         onCreateScore={handleCreateScore}
         onImportMusicXml={() => { setUiState({ newScoreDialogOpen: false }); runReplaceAction({ kind: "importMusicXml" }) }}
-      />
-      <PrintDialog
-        open={printDialogOpen}
-        onOpenChange={setPrintDialogOpen}
-        savedPrefs={pdfPrefs}
-        onPrint={handlePrint}
       />
       <MusicXmlExportDialog
         open={musicXmlDialogOpen}

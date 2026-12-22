@@ -83,7 +83,8 @@ const taskTables: TaskTable[] = [
     title: "File",
     rows: [
       { task: "Save", steps: [["Ctrl", "S"]] },
-      { task: "Print or PDF", steps: [], mouse: "Export PDF (top right); Custom layout there restyles the printout" },
+      { task: "Polish before printing", steps: [], mouse: "Settings (top right) → Print Finishing" },
+      { task: "Print or PDF", steps: [], mouse: "Export PDF (top right)" },
       { task: "From not balok", steps: [], mouse: "File → Import MusicXML…" },
       { task: "To not balok", steps: [], mouse: "File → Export MusicXML" },
       { task: "Undo", steps: [["Ctrl", "Z"]] },

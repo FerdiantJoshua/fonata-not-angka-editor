@@ -13,12 +13,25 @@ const planHash = (plan: LayoutPlan) => createHash("sha256")
 
 // A score without mid-bar breaks must lay out as it did before they existed.
 // A deliberate layout change elsewhere updates these with `vitest -u`.
-describe("baseline: DEMO_SCORE has no mid-bar breaks", () => {
+const demoWithoutBreaks = { ...DEMO_SCORE, midBarBreaks: [] }
+describe("baseline: DEMO_SCORE with its mid-bar breaks taken out", () => {
   it("page view", () => {
-    expect(planHash(computeLayout(DEMO_SCORE, 794))).toMatchInlineSnapshot(`"3b68b270ddec0b24"`)
+    expect(planHash(computeLayout(demoWithoutBreaks, 794))).toMatchInlineSnapshot(`"3b68b270ddec0b24"`)
   })
   it("pageless view", () => {
-    expect(planHash(computeLayout(DEMO_SCORE, 794, undefined, "pageless"))).toMatchInlineSnapshot(`"02f46aad48ee0350"`)
+    expect(planHash(computeLayout(demoWithoutBreaks, 794, undefined, "pageless"))).toMatchInlineSnapshot(`"02f46aad48ee0350"`)
+  })
+})
+
+// DEMO_SCORE carries one break of each kind: a line break in bar 33, a page break in bar 36.
+describe("DEMO_SCORE's mid-bar breaks", () => {
+  it("both take effect", () => {
+    const rows = flattenRows(computeLayout(DEMO_SCORE, 794))
+    const tailRow = (measureIndex: number) => rows.findIndex((row) => row.measures[0].measureIndex === measureIndex && row.measures[0].piece?.role === "tail")
+    expect(tailRow(32)).toBeGreaterThan(0)
+    expect(rows[tailRow(32)].pageIndex).toBe(rows[tailRow(32) - 1].pageIndex)
+    expect(tailRow(35)).toBeGreaterThan(0)
+    expect(rows[tailRow(35)].pageIndex).toBe(rows[tailRow(35) - 1].pageIndex + 1)
   })
 })
 

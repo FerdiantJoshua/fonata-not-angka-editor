@@ -17,7 +17,7 @@ const EXTEND_DOT_DIAMETER = 1.2        // px — stroke width; with round caps a
 const EXTEND_DOT_GAP = 4.5             // px — dot centre to dot centre
 const EXTEND_EDGE_GAP = 3              // px — breathing room between a melisma line and the text/note it meets
 const CARET_WIDTH = 1
-const VERSE_NUMBER_GAP = 4                 // px between a printed verse number and the row's left edge
+const VERSE_NUMBER_GAP = 4                 // px between a verse number and the row's left edge
 
 // ── Cached canvas text measurement ──────────────────────────────────────────────
 const _measureCache = new Map<string, number>()
@@ -47,7 +47,7 @@ interface SlotEntry {
   row: RowLayout
 }
 
-// Print layout only: `1.` `2.` … left of a row, on each verse's baseline, for a part that shows
+// Verse numbers (Print finishing): `1.` `2.` … left of a row, on each verse's baseline, for a part that shows
 // text in two or more verses there.
 export function renderVerseNumbers(plan: LayoutPlan, score: Score): React.ReactElement[][] {
   const elements: React.ReactElement[][] = plan.pages.map(() => [])

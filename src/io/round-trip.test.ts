@@ -1,6 +1,6 @@
 // DEMO_SCORE + samples cover most model features already (tuplets, dots, ties,
-// lyrics, annotations, key/time changes, line breaks). One synthetic fixture below
-// covers what they don't: a collapsed multi-rest.
+// lyrics, annotations, key/time changes, line, page and mid-bar breaks). The synthetic
+// fixtures below cover what they don't.
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -9,7 +9,7 @@ import { DEMO_SCORE } from "../model/demo-score"
 import { CURRENT_VERSION } from "../model/constants"
 import { createMeasure } from "../model/accessors/factory"
 import { makeTestPart, makeTestScore } from "../model/test-helpers"
-import type { Score } from "../model"
+import type { MidBarBreakBarline, Score } from "../model"
 
 const SAMPLE_DIR = resolve(__dirname, "../../sample")
 
@@ -24,7 +24,9 @@ function expectSuccessfulRoundTrip(score: Score) {
 }
 
 describe("round-trip: serialize -> parse deep equality", () => {
-  it("DEMO_SCORE (tuplets, dots, ties, lyrics, annotations, key/time changes, line breaks)", () => {
+  it("DEMO_SCORE (tuplets, dots, ties, lyrics, annotations, key/time changes, line, page and mid-bar breaks)", () => {
+    // Fails if someone empties the list, so this test keeps covering mid-bar breaks.
+    expect(DEMO_SCORE.midBarBreaks.map((midBarBreak) => midBarBreak.kind)).toEqual(["line", "page"])
     expectSuccessfulRoundTrip(DEMO_SCORE)
   })
 
@@ -97,6 +99,29 @@ describe("round-trip: serialize -> parse deep equality", () => {
       ],
     })
     expectSuccessfulRoundTrip(score)
+  })
+})
+
+describe("round trip — mid-bar breaks and print finishing (3.11)", () => {
+  it("every barline choice survives save → open, for both kinds", () => {
+    const barlines: MidBarBreakBarline[] = ["none", "normal", "double", "final", "heavy", "double-heavy"]
+    for (const kind of ["line", "page"] as const) {
+      expectSuccessfulRoundTrip(makeTestScore([makeTestPart("s", "S", barlines.length)], {
+        midBarBreaks: barlines.map((barline, measureIndex) => ({ measureIndex, eighthOffset: 4, kind, barline })),
+      }))
+    }
+  })
+
+  it("print finishing settings survive when switched on", () => {
+    const base = makeTestScore([makeTestPart("s", "S", 1)])
+    expectSuccessfulRoundTrip({
+      ...base,
+      displaySettings: {
+        ...base.displaySettings,
+        stretchRows: true, alignBarlines: true, fillPageHeight: true,
+        showVerseNumbers: true, hidePartLabels: true, keyTempoOneLine: true,
+      },
+    })
   })
 })
 

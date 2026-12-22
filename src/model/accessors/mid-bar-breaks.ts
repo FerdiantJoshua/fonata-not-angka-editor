@@ -7,11 +7,11 @@ import { noteTicks } from "./ticks"
 export const EIGHTH_TICKS = DEFAULT_DIVISION / 2   // at DEFAULT_DIVISION
 const TICK_EPSILON = 0.001                         // tuplet tick sums carry float error
 
-export type MidBarBreakReason = "collapsed" | "at-bar-edge" | "inside-tuplet" | "not-on-eighth" | "note-crosses"
+export type MidBarBreakReason = "collapsed" | "at-bar-edge" | "inside-tuplet" | "not-on-eighth" | "note-crosses" | "rest-crosses"
 
 export type MidBarBreakCheck =
   | { ok: true }
-  | { ok: false; reason: MidBarBreakReason; partName?: string }
+  | { ok: false; reason: MidBarBreakReason; partNames?: string[] }   // partNames: the parts in the way
 
 // One voice's notes with their start and end ticks, in bar order.
 function timedVoices(notes: Note[]): { note: Note; start: number; end: number }[][] {
@@ -38,17 +38,24 @@ export function resolveMidBarBreak(score: Score, measureIndex: number, eighthOff
 
   const spansTick = (start: number, end: number) => start < tick - TICK_EPSILON && end > tick + TICK_EPSILON
 
-  for (const { timed } of voices) {
+  const partNamesWhere = (blocks: (timed: ReturnType<typeof timedVoices>[number]) => boolean) =>
+    [...new Set(voices.filter(({ timed }) => blocks(timed)).map(({ partName }) => partName))]
+
+  const tupletParts = partNamesWhere((timed) => {
     let groupStart = 0
-    for (const { note, start, end } of timed) {
+    return timed.some(({ note, start, end }) => {
       if (note.tuplet?.position === "start") groupStart = start
-      if (note.tuplet?.position === "end" && spansTick(groupStart, end)) return { ok: false, reason: "inside-tuplet" }
-    }
-  }
+      return note.tuplet?.position === "end" && spansTick(groupStart, end)
+    })
+  })
+  if (tupletParts.length > 0) return { ok: false, reason: "inside-tuplet", partNames: tupletParts }
   if (Math.abs(eighthOffset - Math.round(eighthOffset)) > TICK_EPSILON) return { ok: false, reason: "not-on-eighth" }
-  for (const { partName, timed } of voices) {
-    if (timed.some(({ start, end }) => spansTick(start, end))) return { ok: false, reason: "note-crosses", partName }
-  }
+
+  // Both can be cut to make room (addMidBarBreak): a rest freely, a held note only if the user agrees.
+  const holdingParts = partNamesWhere((timed) => timed.some(({ note, start, end }) => note.type !== "rest" && spansTick(start, end)))
+  if (holdingParts.length > 0) return { ok: false, reason: "note-crosses", partNames: holdingParts }
+  const restingParts = partNamesWhere((timed) => timed.some(({ start, end }) => spansTick(start, end)))
+  if (restingParts.length > 0) return { ok: false, reason: "rest-crosses", partNames: restingParts }
   return { ok: true }
 }
 

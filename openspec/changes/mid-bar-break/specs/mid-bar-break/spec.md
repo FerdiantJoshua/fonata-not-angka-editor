@@ -42,7 +42,7 @@ On load, each entry SHALL point to an existing bar, have a whole eighth-note pos
 
 ### Requirement: Where a mid-bar break is allowed
 
-A break SHALL be allowed only when all of these hold: it falls strictly inside the bar, it falls on an eighth-note boundary, it is not inside a tuplet, and no note, rest or dot in any part or voice starts before it and ends after it. Hidden parts SHALL count. A collapsed multi-rest SHALL NOT take a break.
+A break SHALL be allowed only when all of these hold: it falls strictly inside the bar, it falls on an eighth-note boundary, it is not inside a tuplet in any part, and no note, rest or dot in any part or voice starts before it and ends after it. Hidden parts SHALL count. A collapsed multi-rest SHALL NOT take a break.
 
 #### Scenario: Quarter boundary in 4/4
 
@@ -57,22 +57,37 @@ A break SHALL be allowed only when all of these hold: it falls strictly inside t
 #### Scenario: Sixteenth boundary
 
 - **WHEN** the user tries to add a break after the first sixteenth of a beat
-- **THEN** nothing changes and a toast says a break needs a quarter or eighth boundary
-
-#### Scenario: Another part crosses the break
-
-- **WHEN** the user tries to break after beat 1 and a half of the Soprano while the Bass has a quarter on beat 2
-- **THEN** nothing changes and a toast names the Bass as the part in the way
+- **THEN** nothing changes and a toast says to pick a note that ends on a full eighth or quarter
 
 #### Scenario: Inside a triplet
 
 - **WHEN** the user tries to add a break after the second note of a triplet
-- **THEN** nothing changes and a toast says a break can't sit inside a tuplet
+- **THEN** nothing changes and a toast names the part with the tuplet and says to break after its last note
 
 #### Scenario: Second break in the bar
 
 - **WHEN** a bar already has a mid-bar break and the user tries to add one after a different note
-- **THEN** nothing changes and a toast says the bar already has a break
+- **THEN** nothing changes and a toast says a bar can have only one break and how to remove the current one
+
+### Requirement: Rests and held notes in the way of a break
+
+When only rests run across the chosen position, adding the break SHALL split them there. When a note or dot runs across it, the break SHALL NOT be added at first: a toast SHALL name every such part, say why, and offer "Split and break". Choosing it SHALL turn each such note into a shorter note plus sustain dots, and add the break. Lyrics, slurs, ties and articulations SHALL stay on the note. Splitting and adding the break SHALL be one undo step. Notes in a tuplet SHALL NOT be split.
+
+#### Scenario: An empty part has a quarter rest there
+
+- **WHEN** the user adds a break after the first eighth of a bar and the Bass has a quarter rest on beat 1
+- **THEN** the break is added and the Bass has two eighth rests on beat 1
+
+#### Scenario: Another part holds a note
+
+- **WHEN** the user adds a break after the first eighth of the Soprano while the Tenor has a quarter on beat 1
+- **THEN** nothing changes yet, and a toast says the Tenor is still holding a note and offers "Split and break"
+
+#### Scenario: The user accepts the split
+
+- **WHEN** the user then presses "Split and break"
+- **THEN** the Tenor's quarter becomes an eighth note plus an eighth dot, and the break is added
+- **AND** one `Ctrl+Z` undoes both
 
 ### Requirement: Adding, changing and removing a mid-bar break
 

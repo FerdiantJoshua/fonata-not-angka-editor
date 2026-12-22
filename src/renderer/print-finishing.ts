@@ -1,26 +1,28 @@
-// The custom print layout: a step after computeLayout, run only while printing (spec §3.20).
+// Print finishing (spec §3.20): a step after computeLayout, for the canvas and for print alike.
 //
-// - It moves and widens what computeLayout already placed. It never repacks, so every row and
-//   page holds the same bars as on the canvas.
+// - It moves and widens what computeLayout already placed. It never repacks, so turning a
+//   setting on or off never moves a bar to another row or page.
 // - Pure: the input plan is not changed.
 import type { Score } from "@/src/model"
 import { BAR_NUMBER_BOX_WIDTH } from "@/src/model"
 import { activeMidBarBreaks } from "@/src/model/accessors"
-import type { PdfPrefs } from "@/src/io/pdf-prefs"
 import { footerOverhang } from "./header-renderer"
-import { flattenRows, headerTempoLineHeight, type LayoutPlan, type MeasureLayout, type NoteLayout, type RowLayout } from "./layout"
+import { flattenRows, headerTempoLineHeight, type LayoutPlan, type MeasureLayout, type NoteLayout, type RowLayout, type ViewMode } from "./layout"
 
 // Most space Fill page height may add between two rows. Tuned by eye on Mazmur 90 and the demo score.
 export const PRINT_MAX_ROW_GAP_PX = 32
 
 const WIDTH_EPSILON = 0.01
 
-export function applyPrintLayout(plan: LayoutPlan, score: Score, prefs: PdfPrefs): LayoutPlan {
-  if (!prefs.customLayout) return plan
-  const rows = layoutColumns(freeLabelColumn(plan, score, prefs), plan, score, prefs)
-  const headerShift = prefs.keyTempoOneLine ? headerTempoLineHeight(score.displaySettings.fontSize) : 0
+export function applyPrintFinishing(plan: LayoutPlan, score: Score, viewMode: ViewMode): LayoutPlan {
+  const settings = score.displaySettings
+  // Pageless view has no page bottom to fill to.
+  const fillPageHeight = settings.fillPageHeight && viewMode === "page"
+  if (!settings.stretchRows && !settings.alignBarlines && !settings.keyTempoOneLine && !fillPageHeight) return plan
+  const rows = layoutColumns(freeLabelColumn(plan, score), plan, score)
+  const headerShift = settings.keyTempoOneLine ? headerTempoLineHeight(score.displaySettings.fontSize) : 0
   const shifted = headerShift > 0 ? rows.map((row) => (row.pageIndex === 0 ? shiftRowY(row, -headerShift) : row)) : rows
-  const filled = prefs.fillPageHeight ? fillPages(shifted, plan, footerOverhang(score.displaySettings.fontSize)) : shifted
+  const filled = fillPageHeight ? fillPages(shifted, plan, footerOverhang(score.displaySettings.fontSize)) : shifted
   return {
     ...plan,
     headerHeight: plan.headerHeight - headerShift,
@@ -32,9 +34,10 @@ export function applyPrintLayout(plan: LayoutPlan, score: Score, prefs: PdfPrefs
 
 // With no part labels and no verse numbers, the label column is empty: give it to the rows.
 // Only when rows stretch, so that turning Stretch off leaves the left edge where it was.
-function freeLabelColumn(plan: LayoutPlan, score: Score, prefs: PdfPrefs): RowLayout[] {
+function freeLabelColumn(plan: LayoutPlan, score: Score): RowLayout[] {
   const rows = flattenRows(plan)
-  if (!prefs.stretchRows || !prefs.hidePartLabels || prefs.verseNumbers) return rows
+  const { stretchRows, hidePartLabels, showVerseNumbers } = score.displaySettings
+  if (!stretchRows || !hidePartLabels || showVerseNumbers) return rows
   const contentX = plan.marginsPx.left + (score.displaySettings.showBarNumbers ? BAR_NUMBER_BOX_WIDTH : 0)
   return rows.map((row) => {
     const shift = contentX - row.contentX
@@ -46,9 +49,10 @@ function freeLabelColumn(plan: LayoutPlan, score: Score, prefs: PdfPrefs): RowLa
 
 // Lines up barlines inside each group of rows, then stretches rows to the right margin.
 // A "column" is one measure layout: a bar, a piece of a split bar, or a collapsed block.
-function layoutColumns(rows: RowLayout[], plan: LayoutPlan, score: Score, prefs: PdfPrefs): RowLayout[] {
+function layoutColumns(rows: RowLayout[], plan: LayoutPlan, score: Score): RowLayout[] {
+  const { stretchRows, alignBarlines } = score.displaySettings
   const rightEdge = plan.canvasWidth - plan.marginsPx.right
-  const groups = prefs.alignBarlines ? groupRows(rows, score) : rows.map((row) => [row])
+  const groups = alignBarlines ? groupRows(rows, score) : rows.map((row) => [row])
   const lastRow = rows[rows.length - 1]
 
   return groups.flatMap((group) => {
@@ -59,7 +63,7 @@ function layoutColumns(rows: RowLayout[], plan: LayoutPlan, score: Score, prefs:
 
     return group.map((row) => {
       const widths = aligned ? shared : row.measures.map((measure) => measure.width)
-      const stretch = prefs.stretchRows && (aligned || row !== lastRow)
+      const stretch = stretchRows && (aligned || row !== lastRow)
       const extra = stretch ? Math.max(0, available - sum(widths)) : 0
       const total = sum(widths)
       return resizeRow(row, widths.map((width) => width + (total > 0 ? extra * (width / total) : 0)))

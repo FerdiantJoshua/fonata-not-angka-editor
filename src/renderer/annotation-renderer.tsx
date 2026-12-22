@@ -203,7 +203,6 @@ export function renderAnnotations(
   plan: LayoutPlan,
   score: Score,
   editorState: Pick<EditorState, "mode" | "cursorPosition" | "selectedAnnotationId" | "annotationBand">,
-  keepTextInsideMargin = false,   // print layout: a text mark never passes the right margin
 ): React.ReactElement[][] {
   const elements: React.ReactElement[][] = plan.pages.map(() => [])
   const ds = score.displaySettings
@@ -389,10 +388,10 @@ export function renderAnnotations(
     const cueSegments = a.type === "modulationCue" ? parseCue(a.value) : null
     const drawCueSegments = cueSegments !== null && hasMarkedNumeral(cueSegments)
     const w = drawCueSegments ? cueWidth(cueSegments, annotationFontSize, bold, italic) : measureText(text, annotationFontSize, bold, italic)
-    // Too wide for the space left: end at the margin instead. "end" anchoring lands it exactly,
+    // Stretched rows push notes toward the margin, so text can pass it. Too wide for the space left: end at the margin instead. "end" anchoring lands it exactly,
     // whatever the measured width.
     const rightMargin = plan.canvasWidth - plan.marginsPx.right
-    const pulledIn = keepTextInsideMargin && a.type === "text" && anchor.x + w > rightMargin
+    const pulledIn = ds.stretchRows && a.type === "text" && anchor.x + w > rightMargin
     const endAnchored = isRightAligned || pulledIn
     const textX = pulledIn ? rightMargin : anchor.x
     const textAnchor = endAnchored ? "end" : "start"

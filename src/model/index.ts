@@ -28,6 +28,7 @@ export type {
   LyricLine,
   Syllable,
   ScoreDisplaySettings,
+  PrintFinishingField,
   PageSize,
   UserViewState,
   AnnotationSeed,

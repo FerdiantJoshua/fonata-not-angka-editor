@@ -64,7 +64,7 @@ src/model/                              data layer
                      notes (normalizeSelectionForClipboard, buildClipboardPayload, pasteAtCursor, cutSelection),
                      lyrics (copySyllables, pasteSyllables), annotations (copyAnnotations, pasteAnnotations,
                      annotationIdsInRun), chords (copyChords, pasteChords)
-    mid-bar-breaks.ts  add/remove a mid-bar break, set its barline
+    mid-bar-breaks.ts  add/remove a mid-bar break, set its barline; splitMeasureAt (cuts rests and held notes at a tick)
     measure-ops.ts   insert/delete/duplicate measure, toggleLineBreak, collapse/expandMeasures
     tuplets.ts       toggleTupletOnSelection (apply/un-tuplet), locateTupletGroupRange
     new-score.ts     createNewScore — pure New Score builder, extracted from App.tsx for testability
@@ -96,10 +96,8 @@ src/io/                                 bytes ↔ Score pipeline, shared by file
     types.ts         shapes shared by the above
   migrations.ts      resolveMigrationChain/applyMigrationChain (matched by MAJOR version) + the 1.4 → 2.0 migration (lifts Measure's five score-wide fields into Score.measureProperties) + the 2.0 → 3.0 migration (coerces retired repeatOpen/repeatClose barlineEnd values, defaults voltas)
 
-src/io/pdf-prefs.ts                    exportPrefs.pdf: read/with/same, per-field fallback
-
 src/renderer/                           12-pass pure SVG renderer, see CLAUDE.md §Rendering below
-  print-layout.ts       applyPrintLayout — Custom layout, after Pass 1, printing only. shiftRowY must list every y field of RowLayout/NoteLayout
+  print-finishing.ts    applyPrintFinishing — the Print Finishing settings, after Pass 1, canvas and print alike. shiftRowY must list every y field of RowLayout/NoteLayout
   cue-syntax.ts         parseCue(value) — modulationCue mark syntax (5/ 5\ 5. .5), pure; used by layout (low-dot band) and Pass 11
   layout.ts             Pass 1 — computeLayout, TickSlot/NoteLayout/LayoutPlan, computeInvalidMeasures
   note-renderer.tsx      Pass 2 — numerals, octave dots, accidentals, dots
@@ -142,7 +140,6 @@ components/editor/toolbar.tsx, top-bar.tsx, voice-panel.tsx, properties-panel.ts
                    keyboard-shortcuts-modal.tsx, new-score-dialog.tsx,
                    key-change-dialog.tsx, time-signature-dialog.tsx,
                    quick-guide-dialog.tsx (new, task-first help; reuses Kbd/KeyCombos from keyboard-shortcuts-modal),
-                   print-dialog.tsx (Print / Export PDF: Custom layout switch + 6 toggles; prints after it unmounts),
                    musicxml-export-dialog.tsx (File → Export MusicXML: base octave, per-part include/shift/clef)
 components/ui/                          ~50 shadcn files, used by the above
 hooks/use-mobile.ts, use-toast.ts       used by components/ui/sidebar.tsx, toaster.tsx
@@ -157,14 +154,14 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `fonata-spec-v44.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `fonata-spec-v45.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 
 1. **Spec is source of truth.** No feature without a spec entry — add an open question first if it's missing, discuss, then build.
 2. **Code beats archived specs on naming/shape gaps.** If implementation and an archived capability spec disagree on a field name/shape, code wins. Flag the gap here rather than propagating the stale name into new delta specs.
 3. **ScoreCanvas is a pure SVG renderer.** Props in, SVG out — no internal score state.
-4. **WYSIWYG.** Canvas renders identically in print mode. One exception, opt-in: **Custom layout** in the print dialog (spec §3.20) — same bars per row and page, drawn differently.
+4. **WYSIWYG.** Canvas renders identically in print mode, no exceptions. A setting that changes the printout must show on the canvas too (a print-only dialog was tried in v44 and removed).
 5. **Model import rule:** only import from `@/src/model`, `@/src/model/accessors`, `@/src/model/mutations`, `@/src/model/clipboard`. Never reach into individual files below those barrels (e.g. `@/src/model/types` directly). Exception: `useEditorStore.ts` imports `@/src/model/demo-score` directly (grandfathered).
 6. **Full variable names.** `noteLayout` not `nl`, `fontSize` not `fs`. Exceptions: `r` (radius), `i`/`j`/`k` (loop indices).
 
@@ -195,7 +192,7 @@ Other docs: `fonata-spec-v44.md` (source of truth), `decision-history.md` (why),
 - `Score.arranger` is drawn as typed: no automatic `Arr. ` prefix, same font size as the composer (v3.8, no migration).
 - `Score.composerLabel` is gone (v3.10): composer is drawn as typed too. Older files get the label prepended to `composer` with a space on load (`foldLegacyComposerLabel` in `io/migrations.ts`).
 - `exportPrefs.musicxml` = `{ baseOctave: 1–7, format: "mxl" | "musicxml" (default "mxl"), parts: { [partId]: { octaveShift: −2…2, clef: "treble" | "treble-8vb" | "bass" } } }`. Lives in the envelope's untyped `exportPrefs`, so no format bump. Read only through `readMusicXmlPrefs` (bad field → default). Autosaved under `not-angka-export-prefs-v1`, cleared by New Score, replaced by Open / File → Recent restore. Include is per export, never saved.
-- `exportPrefs.pdf` = `{ customLayout (default false), stretchRows, alignBarlines, verseNumbers, hidePartLabels, keyTempoOneLine, fillPageHeight (all default true) }`. No format bump. Read only through `readPdfPrefs`. The layout it turns on exists only while printing.
+- Print Finishing (format v3.11): `ScoreDisplaySettings.stretchRows / alignBarlines / fillPageHeight / showVerseNumbers / hidePartLabels / keyTempoOneLine`, all default false. They never move a bar to another row or page. `fillPageHeight` does nothing in pageless view.
 - `Score.voltas: Volta[]` — 1st/2nd-ending brackets as score-level spans (`{ id, startIndex, endIndex, text }`), same pattern as `slurs`/`annotations`, never per-measure flags. Ranges never overlap.
 
 ## Out of Scope for v1

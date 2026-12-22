@@ -665,14 +665,18 @@ Added `tenuto` to `ArticulationMark` (`Shift+T`, toolbar button between staccato
 
 ---
 
-## custom-print-layout (2026-12-22)
+## custom-print-layout → Print Finishing (2026-12-22)
 
-Change: `openspec/changes/custom-print-layout`. Spec v0.44. No file format change.
+Change: `openspec/changes/custom-print-layout`. Spec v0.45. File format 3.11.
 
-- **A separate step after layout.** Options inside `computeLayout` would change row packing, so print would break rows differently from the canvas. A post-pass cannot.
-- **A main switch, off.** Verse numbers default on, but old scores must print as before.
-- **Print starts after the dialog unmounts.** An open Radix dialog locks body scrolling, which can cut the output to one page.
-- **The dialog stops key events.** The score's window shortcuts swallowed Space and Enter inside it. Other dialogs have the same gap.
+- **First version: a dialog before printing, print only (v0.44).** Removed the same day. The user could not see a setting's effect while choosing it, and it broke "the canvas looks like the print".
+- **Now: score settings, shown on the canvas.** Measured before deciding: the extra layout step takes at most 3.4 ms. A whole edit went from 13 to 19 ms on the demo score, and from 59 to 66 ms on a 22-page, 7-part score.
+- **The real cost is movement, not speed.** Stretch rows makes notes in the edited row shift (3–14 px on average). So the section is last, closed by default, and says to leave it until the notes are done.
+- **No main switch.** It existed only because the toggles defaulted to on. Each one now defaults to off.
+
+How it is built:
+
+- **A separate step after layout.** Options inside `computeLayout` would change row packing, so a switch could move bars to another row. A post-pass cannot.
 - **Fill page height stays above the footer.** The first printout ran the last row into the watermark, which reaches about 10px into the content area.
 - **Max gap 32px**, tuned on Mazmur 90 and the demo score.
 
@@ -687,6 +691,10 @@ Change: `openspec/changes/mid-bar-break`. Spec v0.43. File format 3.11.
 - **Ignored, not deleted.** A later edit can make a break illegal. Deleting it would lose intent silently, and undo would not be the only way back.
 - **Measure widths are split, not recomputed.** Both pieces reuse the slot positions of the whole bar.
 - **One per bar.** No real score needed two.
+
+Added after the first review:
+
+- **Rests are split, held notes only on request.** The first version refused both with "A note in S runs across that point". The user could not tell what to do, and an empty part's quarter rest blocked every eighth break. Cutting a rest changes nothing musically. Cutting a note changes how it is written, so the toast asks first.
 
 ---
 

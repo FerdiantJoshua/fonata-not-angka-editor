@@ -15,13 +15,11 @@ import { renderAnnotations } from "@/src/renderer/annotation-renderer"
 import { renderChords } from "@/src/renderer/chord-renderer"
 import { hitTest, parseDataHit, resolveAnnotationDropTarget, DATA_HIT_ATTR, type HitRegion } from "@/src/renderer/hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
-import type { PdfPrefs } from "@/src/io/pdf-prefs"
 
 export interface ScoreCanvasProps {
   score: Score
   plan: LayoutPlan   // computed by useLayoutPlan in App — the canvas never runs Pass 1 itself
   isPrinting: boolean   // printing forces page view and 1:1 zoom
-  printLayout?: PdfPrefs | null   // set only while printing with Custom layout on
   displaySettings: ScoreDisplaySettings
   zoom: number
   viewMode: ViewMode
@@ -57,7 +55,6 @@ export function ScoreCanvas({
   score,
   plan,
   isPrinting,
-  printLayout,
   zoom,
   viewMode,
   editorState,
@@ -103,8 +100,8 @@ export function ScoreCanvas({
   )
 
   const headerElements = useMemo(
-    () => renderHeader(score, plan, printLayout?.keyTempoOneLine),
-    [score, plan, printLayout],
+    () => renderHeader(score, plan),
+    [score, plan],
   )
 
   const footerElementsByPage = useMemo(
@@ -123,13 +120,13 @@ export function ScoreCanvas({
   )
 
   const partLabelElements = useMemo(
-    () => (printLayout?.hidePartLabels ? [] : renderPartLabels(plan, score)),
-    [plan, score, printLayout],
+    () => (score.displaySettings.hidePartLabels ? [] : renderPartLabels(plan, score)),
+    [plan, score],
   )
 
   const verseNumberElements = useMemo(
-    () => (printLayout?.verseNumbers ? renderVerseNumbers(plan, score) : []),
-    [plan, score, printLayout],
+    () => (score.displaySettings.showVerseNumbers ? renderVerseNumbers(plan, score) : []),
+    [plan, score],
   )
 
   const cursorElements = useMemo(
@@ -153,8 +150,8 @@ export function ScoreCanvas({
   )
 
   const annotationElements = useMemo(
-    () => renderAnnotations(plan, score, editorState, !!printLayout),
-    [plan, score, printLayout, editorState.mode, editorState.cursorPosition, editorState.selectedAnnotationId, editorState.annotationBand],
+    () => renderAnnotations(plan, score, editorState),
+    [plan, score, editorState.mode, editorState.cursorPosition, editorState.selectedAnnotationId, editorState.annotationBand],
   )
 
   const chordElements = useMemo(

@@ -48,7 +48,7 @@ function DebouncedSlider({ value, onCommit, min, max, step, className }: {
   )
 }
 import { Switch } from "@/components/ui/switch"
-import { ChevronRight, Music2, FileText, Settings2, SlidersHorizontal, Type, MousePointer2 } from "lucide-react"
+import { ChevronRight, Music2, FileText, LayoutTemplate, Printer, Ruler, SlidersHorizontal, Type, MousePointer2 } from "lucide-react"
 import {
   Accordion,
   AccordionContent,
@@ -57,7 +57,7 @@ import {
 } from "@/components/ui/accordion"
 import { keySignatureToName, nameToKeySignature, SELECTABLE_TONIC_MODES, tonicModeLabel, tonicNameInMode } from "@/src/model"
 import { REHEARSAL_TEXT_MAX_LENGTH } from "@/src/model/mutations"
-import type { Score, ScoreDisplaySettings, TonicMode, PageSize, Duration, Accidental, ArticulationMark, Annotation, Slur, MeasureProperty, BarlineType, Volta } from "@/src/model"
+import type { Score, ScoreDisplaySettings, PrintFinishingField, TonicMode, PageSize, Duration, Accidental, ArticulationMark, Annotation, Slur, MeasureProperty, BarlineType, Volta } from "@/src/model"
 import { NAVIGATION_TEMPLATES, resolveLyricFontSize, ROW_SPACING_MAX, LYRIC_SYLLABLE_MARGIN_MAX, TITLE_CREDIT_GAP_MAX } from "@/src/model"
 import { displayBarNumber, effectiveTimeSignatures, lengthToPickupBeats, pickupBeatsToLength } from "@/src/model/accessors"
 import { shortcutLabel } from "@/src/lib/platform"
@@ -191,6 +191,8 @@ export function PropertiesPanel({
   isCollapsed,
   onToggleCollapse,
 }: PropertiesPanelProps) {
+  // Kept here, not in the form: the form unmounts each time a note is selected.
+  const [openSections, setOpenSections] = useState(["info", "music"])
   if (isCollapsed) {
     return (
       <div className="flex w-10 flex-col items-center border-l border-border bg-sidebar py-3">
@@ -244,6 +246,8 @@ export function PropertiesPanel({
           <ScoreSettingsForm
             score={score}
             zoom={zoom}
+            openSections={openSections}
+            onOpenSectionsChange={setOpenSections}
             onChange={onScoreChange}
             onDisplayChange={onDisplaySettingsChange}
             onZoomChange={onZoomChange}
@@ -319,21 +323,42 @@ export function PropertiesPanel({
   )
 }
 
+const PRINT_FINISHING_GROUPS: { title: string; settings: { field: PrintFinishingField; label: string; hint?: string }[] }[] = [
+  { title: "Rows", settings: [
+    { field: "stretchRows", label: "Stretch rows to the page width", hint: "Notes shift sideways as you type" },
+    { field: "alignBarlines", label: "Line up barlines", hint: "For rows with the same number of bars" },
+    { field: "fillPageHeight", label: "Fill page height", hint: "Spreads the rows. Page view only" },
+  ] },
+  { title: "Labels & header", settings: [
+    { field: "showVerseNumbers", label: "Verse numbers", hint: "On rows with two or more verses" },
+    { field: "hidePartLabels", label: "Hide part labels" },
+    { field: "keyTempoOneLine", label: "Key and tempo on one line" },
+  ] },
+]
+const PRINT_FINISHING_FIELDS = PRINT_FINISHING_GROUPS.flatMap((group) => group.settings.map((setting) => setting.field))
+const allFinishing = (on: boolean): Partial<ScoreDisplaySettings> =>
+  Object.fromEntries(PRINT_FINISHING_FIELDS.map((field) => [field, on]))
+
 function ScoreSettingsForm({
   score,
   zoom,
+  openSections,
+  onOpenSectionsChange,
   onChange,
   onDisplayChange,
   onZoomChange,
 }: {
   score: Score
   zoom: number
+  openSections: string[]
+  onOpenSectionsChange: (sections: string[]) => void
   onChange: (patch: Partial<Score>) => void
   onDisplayChange: (patch: Partial<ScoreDisplaySettings>) => void
   onZoomChange: (zoom: number) => void
 }) {
   const displaySettings = score.displaySettings
   const margins = displaySettings.margins
+  const finishingOn = PRINT_FINISHING_FIELDS.filter((field) => displaySettings[field]).length
   const currentKey = keySignatureToName(score.keySignature)
   const tonicMode = score.tonicMode
   // List a reserved mode (not Do/La) too when the file carries one, so the select never shows blank.
@@ -343,13 +368,29 @@ function ScoreSettingsForm({
   const currentTimeSignature = `${score.timeSignature.numerator}/${score.timeSignature.denominator}`
 
   return (
-    <Accordion type="multiple" defaultValue={["metadata", "musical", "display"]} className="w-full">
-      {/* Metadata Section */}
-      <AccordionItem value="metadata" className="border-b-0">
+    <>
+          {/* Zoom changes only the view. It isn't saved with the score or printed. */}
+          <div className="flex flex-col gap-2 border-b border-sidebar-border px-3 py-3">
+            <div className="flex items-center justify-between">
+              <Label className="text-xs text-muted-foreground">Zoom</Label>
+              <span className="text-xs text-muted-foreground">{Math.round(zoom * 100)}%</span>
+            </div>
+            <Slider
+              value={[zoom]}
+              onValueChange={([v]) => onZoomChange(v)}
+              min={0.5}
+              max={2}
+              step={0.1}
+              className="w-full"
+            />
+          </div>
+    <Accordion type="multiple" value={openSections} onValueChange={onOpenSectionsChange} className="w-full">
+      {/* Title, credits, footer */}
+      <AccordionItem value="info" className="border-b-0">
         <AccordionTrigger className="px-3 py-2 text-xs hover:no-underline">
           <span className="flex items-center gap-2">
             <FileText className="h-3.5 w-3.5" />
-            Metadata
+            Score Info
           </span>
         </AccordionTrigger>
         <AccordionContent className="px-3 pb-3">
@@ -407,14 +448,6 @@ function ScoreSettingsForm({
                 className={CREDIT_TEXTAREA_CLASS}
               />
             </div>
-            {/* Title–Credits Gap — extra space between title/subtitle and the credit lines */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs text-muted-foreground">Title–Credits Gap</Label>
-                <span className="text-xs text-muted-foreground">{displaySettings.titleCreditGap}px</span>
-              </div>
-              <DebouncedSlider value={displaySettings.titleCreditGap} onCommit={(v) => onDisplayChange({ titleCreditGap: v })} min={0} max={TITLE_CREDIT_GAP_MAX} step={2} className="w-full" />
-            </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="footer" className="text-xs text-muted-foreground">Footer Text</Label>
               <Input
@@ -429,12 +462,12 @@ function ScoreSettingsForm({
         </AccordionContent>
       </AccordionItem>
 
-      {/* Musical Properties Section */}
-      <AccordionItem value="musical" className="border-b-0">
+      {/* Key, meter, tempo */}
+      <AccordionItem value="music" className="border-b-0">
         <AccordionTrigger className="px-3 py-2 text-xs hover:no-underline">
           <span className="flex items-center gap-2">
             <Music2 className="h-3.5 w-3.5" />
-            Musical Properties
+            Music
           </span>
         </AccordionTrigger>
         <AccordionContent className="px-3 pb-3">
@@ -514,48 +547,20 @@ function ScoreSettingsForm({
                 />
               </div>
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="measuresPerRow" className="text-xs text-muted-foreground">Measures per row</Label>
-              <Input
-                id="measuresPerRow"
-                type="number"
-                value={score.measuresPerRow}
-                onChange={(e) => onChange({ measuresPerRow: parseInt(e.target.value) || 4 })}
-                className="h-8"
-                min={2}
-                max={8}
-              />
-            </div>
           </div>
         </AccordionContent>
       </AccordionItem>
 
-      {/* Display Settings Section */}
-      <AccordionItem value="display" className="border-b-0">
+      {/* How big and how far apart things are */}
+      <AccordionItem value="spacing" className="border-b-0">
         <AccordionTrigger className="px-3 py-2 text-xs hover:no-underline">
           <span className="flex items-center gap-2">
-            <Settings2 className="h-3.5 w-3.5" />
-            Display Settings
+            <Ruler className="h-3.5 w-3.5" />
+            Size & Spacing
           </span>
         </AccordionTrigger>
         <AccordionContent className="px-3 pb-3">
           <div className="flex flex-col gap-4">
-            {/* Zoom */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs text-muted-foreground">Zoom</Label>
-                <span className="text-xs text-muted-foreground">{Math.round(zoom * 100)}%</span>
-              </div>
-              <Slider
-                value={[zoom]}
-                onValueChange={([v]) => onZoomChange(v)}
-                min={0.5}
-                max={2}
-                step={0.1}
-                className="w-full"
-              />
-            </div>
-
             {/* Font Size */}
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
@@ -624,7 +629,40 @@ function ScoreSettingsForm({
               <DebouncedSlider value={displaySettings.voiceRowHeight} onCommit={(v) => onDisplayChange({ voiceRowHeight: v })} min={24} max={60} step={2} className="w-full" />
             </div>
 
-            <Separator />
+            {/* Title–Credits Gap — extra space between title/subtitle and the credit lines */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs text-muted-foreground">Title–Credits Gap</Label>
+                <span className="text-xs text-muted-foreground">{displaySettings.titleCreditGap}px</span>
+              </div>
+              <DebouncedSlider value={displaySettings.titleCreditGap} onCommit={(v) => onDisplayChange({ titleCreditGap: v })} min={0} max={TITLE_CREDIT_GAP_MAX} step={2} className="w-full" />
+            </div>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
+
+      {/* The page, how many bars go on a row, and what is shown */}
+      <AccordionItem value="page" className="border-b-0">
+        <AccordionTrigger className="px-3 py-2 text-xs hover:no-underline">
+          <span className="flex items-center gap-2">
+            <LayoutTemplate className="h-3.5 w-3.5" />
+            Page & Rows
+          </span>
+        </AccordionTrigger>
+        <AccordionContent className="px-3 pb-3">
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="measuresPerRow" className="text-xs text-muted-foreground">Measures per row</Label>
+              <Input
+                id="measuresPerRow"
+                type="number"
+                value={score.measuresPerRow}
+                onChange={(e) => onChange({ measuresPerRow: parseInt(e.target.value) || 4 })}
+                className="h-8"
+                min={2}
+                max={8}
+              />
+            </div>
 
             {/* Page Size */}
             <div className="flex flex-col gap-1">
@@ -639,38 +677,6 @@ function ScoreSettingsForm({
                 </SelectContent>
               </Select>
             </div>
-
-            {/* Show Bar Numbers */}
-            <div className="flex items-center justify-between">
-              <Label htmlFor="showBarNumbers" className="text-xs text-muted-foreground">Show Bar Numbers</Label>
-              <Switch
-                id="showBarNumbers"
-                checked={displaySettings.showBarNumbers}
-                onCheckedChange={(checked) => onDisplayChange({ showBarNumbers: checked })}
-              />
-            </div>
-
-            {/* Show Chords */}
-            <div className="flex items-center justify-between">
-              <Label htmlFor="showChords" className="text-xs text-muted-foreground">Show Chords</Label>
-              <Switch
-                id="showChords"
-                checked={displaySettings.showChords}
-                onCheckedChange={(checked) => onDisplayChange({ showChords: checked })}
-              />
-            </div>
-
-            {/* Always show every part on the first system */}
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="showAllPartsOnFirstSystem" className="text-xs text-muted-foreground">Always show every part on the first system</Label>
-              <Switch
-                id="showAllPartsOnFirstSystem"
-                checked={displaySettings.showAllPartsOnFirstSystem}
-                onCheckedChange={(checked) => onDisplayChange({ showAllPartsOnFirstSystem: checked })}
-              />
-            </div>
-
-            <Separator />
 
             {/* Margins */}
             <div className="grid grid-cols-2 gap-2">
@@ -732,10 +738,85 @@ function ScoreSettingsForm({
                 max={60}
               />
             </div>
+
+            <Separator />
+
+            {/* Show Bar Numbers */}
+            <div className="flex items-center justify-between">
+              <Label htmlFor="showBarNumbers" className="text-xs text-muted-foreground">Show Bar Numbers</Label>
+              <Switch
+                id="showBarNumbers"
+                checked={displaySettings.showBarNumbers}
+                onCheckedChange={(checked) => onDisplayChange({ showBarNumbers: checked })}
+              />
+            </div>
+
+            {/* Show Chords */}
+            <div className="flex items-center justify-between">
+              <Label htmlFor="showChords" className="text-xs text-muted-foreground">Show Chords</Label>
+              <Switch
+                id="showChords"
+                checked={displaySettings.showChords}
+                onCheckedChange={(checked) => onDisplayChange({ showChords: checked })}
+              />
+            </div>
+
+            {/* Always show every part on the first system */}
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="showAllPartsOnFirstSystem" className="text-xs text-muted-foreground">Always show every part on the first system</Label>
+              <Switch
+                id="showAllPartsOnFirstSystem"
+                checked={displaySettings.showAllPartsOnFirstSystem}
+                onCheckedChange={(checked) => onDisplayChange({ showAllPartsOnFirstSystem: checked })}
+              />
+            </div>
           </div>
         </AccordionContent>
       </AccordionItem>
+
+      {/* Late-stage polish. Collapsed by default, so it stays out of the way while writing. */}
+      <AccordionItem value="finishing" className="border-b-0">
+        <AccordionTrigger className="px-3 py-2 text-xs hover:no-underline">
+          <span className="flex items-center gap-2">
+            <Printer className="h-3.5 w-3.5" />
+            Print Finishing
+            {finishingOn > 0 && (
+              <span className="rounded-full bg-primary/15 px-1.5 text-[10px] font-medium text-primary">{finishingOn} on</span>
+            )}
+          </span>
+        </AccordionTrigger>
+        <AccordionContent className="px-3 pb-3">
+          <div className="flex flex-col gap-4">
+            <p className="text-xs text-muted-foreground">
+              Final touches, best left until the notes are done. What you see here is what prints.
+            </p>
+            {PRINT_FINISHING_GROUPS.map((group) => (
+              <div key={group.title} className="flex flex-col gap-2.5">
+                <span className="text-xs font-medium">{group.title}</span>
+                {group.settings.map(({ field, label, hint }) => (
+                  <div key={field} className="flex items-start justify-between gap-2">
+                    <div className="flex flex-col gap-0.5">
+                      <Label htmlFor={field} className="text-xs text-muted-foreground">{label}</Label>
+                      {hint && <span className="text-[11px] leading-tight text-muted-foreground/80">{hint}</span>}
+                    </div>
+                    <Switch
+                      id={field}
+                      checked={displaySettings[field]}
+                      onCheckedChange={(checked) => onDisplayChange({ [field]: checked })}
+                    />
+                  </div>
+                ))}
+              </div>
+            ))}
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => onDisplayChange(allFinishing(finishingOn < PRINT_FINISHING_FIELDS.length))}>
+              {finishingOn < PRINT_FINISHING_FIELDS.length ? "Turn all on" : "Turn all off"}
+            </Button>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
+
     </Accordion>
+    </>
   )
 }
 

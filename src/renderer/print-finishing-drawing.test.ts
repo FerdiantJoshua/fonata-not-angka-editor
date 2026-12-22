@@ -2,11 +2,13 @@ import { describe, it, expect } from "vitest"
 import type { ReactElement } from "react"
 import { makeTestPart as makePart, makeTestScore as makeScore } from "@/src/model/test-helpers"
 import { makeRest } from "@/src/model/accessors"
-import type { Note, Part, Score } from "@/src/model/types"
+import type { Note, Part, Score, ScoreDisplaySettings } from "@/src/model/types"
 import { computeLayout, flattenRows } from "./layout"
 import { renderHeader } from "./header-renderer"
 import { renderVerseNumbers } from "./lyric-renderer"
 import { renderAnnotations } from "./annotation-renderer"
+
+const withSettings = (score: Score, settings: Partial<ScoreDisplaySettings>): Score => ({ ...score, displaySettings: { ...score.displaySettings, ...settings } })
 
 type Props = Record<string, unknown>
 const props = (element: ReactElement) => element.props as Props
@@ -26,10 +28,10 @@ function sung(id: string, verses: number): Part {
 }
 const numbers = (score: Score) => renderVerseNumbers(computeLayout(score, 794), score).flat()
 
-describe("print layout: header", () => {
+describe("print finishing: header", () => {
   const score = { ...makeScore([makePart("s", "S", 1)]), tempo: { bpm: 72, label: "Intro" } }
   const lines = (oneLine: boolean, input: Score = score) =>
-    renderHeader(input, computeLayout(input, 794), oneLine).filter((e) => ["hdr-key-meter", "hdr-tempo"].includes(String(e.key)))
+    renderHeader(withSettings(input, { keyTempoOneLine: oneLine }), computeLayout(input, 794)).filter((e) => ["hdr-key-meter", "hdr-tempo"].includes(String(e.key)))
 
   it("keeps two lines by default", () => {
     expect(lines(false).map((e) => content(e))).toEqual(["Do = C4/4", "♩ = 72Intro"])
@@ -40,7 +42,7 @@ describe("print layout: header", () => {
   })
 })
 
-describe("print layout: verse numbers", () => {
+describe("print finishing: verse numbers", () => {
   it("prints none for one verse", () => {
     expect(numbers(makeScore([sung("s", 1)]))).toEqual([])
   })
@@ -65,7 +67,7 @@ describe("print layout: verse numbers", () => {
   })
 })
 
-describe("print layout: text stays inside the right margin", () => {
+describe("print finishing: text stays inside the right margin", () => {
   const idle = { mode: "select", cursorPosition: null, selectedAnnotationId: null, annotationBand: "part" } as const
   const part = sung("s", 1)
   const mark = (value: string, noteIndex: number): Score => ({
@@ -74,7 +76,7 @@ describe("print layout: text stays inside the right margin", () => {
   })
   const textOf = (score: Score, keep: boolean) => {
     const plan = computeLayout(score, 794)
-    const element = renderAnnotations(plan, score, idle, keep).flat().find((e) => e.key === "ann-a")!
+    const element = renderAnnotations(plan, withSettings(score, { stretchRows: keep }), idle).flat().find((e) => e.key === "ann-a")!
     return { plan, element }
   }
   const long = "a very long direction ".repeat(6)
@@ -84,7 +86,7 @@ describe("print layout: text stays inside the right margin", () => {
     expect(props(element).textAnchor).toBe("end")
     expect(props(element).x).toBe(plan.canvasWidth - plan.marginsPx.right)
   })
-  it("is left alone when it fits, or when the layout is off", () => {
+  it("is left alone when it fits, or when rows aren't stretched", () => {
     expect(props(textOf(mark("unis.", 0), true).element).textAnchor).toBe("start")
     const off = textOf(mark(long, 3), false)
     expect(props(off.element).textAnchor).toBe("start")

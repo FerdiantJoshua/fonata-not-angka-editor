@@ -38,7 +38,10 @@ export interface MidBarBreak {
 
 ### D2. One rule function
 
-`resolveMidBarBreak(score, measureIndex, eighthOffset)` in `src/model/accessors/mid-bar-breaks.ts` returns ok or a reason: `not-on-eighth`, `at-bar-edge`, `inside-tuplet`, `note-crosses` (with the part), `collapsed`.
+`resolveMidBarBreak(score, measureIndex, eighthOffset)` in `src/model/accessors/mid-bar-breaks.ts` returns ok or a reason:
+
+- `collapsed`, `at-bar-edge`, `not-on-eighth`
+- `inside-tuplet`, `note-crosses`, `rest-crosses`: these also name the parts in the way
 
 - The mutation, Pass 1, the exporter and the toast all use it, so they can't disagree.
 - It checks every part and voice, hidden parts included. Otherwise showing a part could switch a break off.
@@ -80,13 +83,21 @@ export interface MidBarBreak {
 
 `insertPartAt` fills bars with rests. A quarter rest over an off-beat break would switch the break off for everyone. So it splits rests at existing breaks.
 
+### D7. Things in the way
+
+`splitMeasureAt(measure, tick)` cuts whatever runs across the tick. D6 uses it too.
+
+- Rests: `addMidBarBreak` always cuts them. No musical effect.
+- Notes and dots: only with `splitHeldNotes`, which the toast button passes. The note keeps its id, so everything attached to it stays.
+- The toast stays for 15 seconds. The default 5 is too short to read it and press the button.
+
 ## Risks / Trade-offs
 
 - **[Pass 1 change breaks ordinary scores]** → Snapshot the plan of `DEMO_SCORE` before the change and compare after. It must be identical.
 - **[A missed one-bar-one-row assumption]** → One test per row of the D4 table, plus a browser check with Mazmur 90.
 - **[A Normal barline makes the bar look finished]** → Default is None. The bracketed number shows the bar continues.
 - **[MusicXML loses the row break]** → Accepted. A system break inside a `<measure>` is not something other apps can be relied on to honour.
-- **[`DEMO_SCORE` is meant to show every feature]** → Not added there: it must match two sample files the user saves by hand. Tests use their own small fixture.
+- **[`DEMO_SCORE` is meant to show every feature]** → It has a line break with a double barline in bar 33 and a page break in bar 36. The two sample files that mirror it were regenerated. The baseline layout test runs on a copy without breaks.
 
 ## Migration Plan
 

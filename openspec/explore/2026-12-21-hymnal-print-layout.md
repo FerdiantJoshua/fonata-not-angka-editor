@@ -226,6 +226,7 @@ None. The user accepted the four proposed defaults on 2026-12-22:
 | 16 | How the break position is stored | Whole eighths from the bar's start, not ticks | The "quarter or eighth only" rule can't be broken |
 | 17 | Where the print layout runs | A separate step after `computeLayout` | Rows and pages can't differ from the canvas |
 | 18 | Name | "Custom layout" (`customLayout`), not "Hymnal layout" | User. The toggles are generic print settings. The hymnal look is only what the defaults produce |
+| 19 | Print architecture, revised | C: settings on the canvas. Replaces decisions 8 and 18 | User. The dialog hid each setting's effect and broke "canvas = print" |
 
 ## Risks & Unknowns
 

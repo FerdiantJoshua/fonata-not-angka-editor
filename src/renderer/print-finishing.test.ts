@@ -3,15 +3,16 @@ import { makeTestPart as makePart, makeTestScore as makeScore } from "@/src/mode
 import { makeRest, createMeasureProperty } from "@/src/model/accessors"
 import { addMidBarBreak, setMidBarBreakBarline } from "@/src/model/mutations"
 import { BAR_NUMBER_BOX_WIDTH, DEMO_SCORE } from "@/src/model"
-import { DEFAULT_PDF_PREFS, type PdfPrefs } from "@/src/io/pdf-prefs"
-import type { Note, Part, Score } from "@/src/model/types"
+import type { Note, Part, PrintFinishingField, Score } from "@/src/model/types"
 import { assertTickAlignment, computeLayout, flattenRows, headerTempoLineHeight, type LayoutPlan, type RowLayout } from "./layout"
 import { footerOverhang } from "./header-renderer"
-import { applyPrintLayout, shiftRowY, PRINT_MAX_ROW_GAP_PX } from "./print-layout"
+import { applyPrintFinishing, shiftRowY, PRINT_MAX_ROW_GAP_PX } from "./print-finishing"
 
 const PAGE_WIDTH = 794
-const off: PdfPrefs = { customLayout: true, stretchRows: false, alignBarlines: false, verseNumbers: false, hidePartLabels: false, keyTempoOneLine: false, fillPageHeight: false }
-const only = (changes: Partial<PdfPrefs>): PdfPrefs => ({ ...off, ...changes })
+type Settings = Partial<Record<PrintFinishingField, boolean>>
+// Lays out `input`, then applies the given print finishing settings to the finished plan.
+const finish = (plan: LayoutPlan, input: Score, settings: Settings, viewMode: "page" | "pageless" = "page") =>
+  applyPrintFinishing(plan, { ...input, displaySettings: { ...input.displaySettings, ...settings } }, viewMode)
 
 const note = (degree: number): Note => ({ ...makeRest("quarter"), type: "note", degree: degree as Note["degree"] })
 const eighth = (): Note => ({ ...makeRest("eighth"), type: "note", degree: 1 })
@@ -30,15 +31,15 @@ const layout = (input: Score) => computeLayout(input, PAGE_WIDTH)
 const rightEdge = (plan: LayoutPlan) => plan.canvasWidth - plan.marginsPx.right
 const rowEnd = (row: RowLayout) => { const last = row.measures[row.measures.length - 1]; return last.x + last.width }
 const barsPerRow = (plan: LayoutPlan) => plan.pages.map((page) => page.rows.map((row) => row.measures.map((m) => m.measureIndex)))
-const rowsOf = (input: Score, prefs: PdfPrefs) => flattenRows(applyPrintLayout(layout(input), input, prefs))
+const rowsOf = (input: Score, settings: Settings) => flattenRows(finish(layout(input), input, settings))
 const barlineXs = (row: RowLayout) => row.measures.map((m) => m.x + m.width)
 
-describe("print layout: stretch", () => {
+describe("print finishing: stretch", () => {
   it("ends every row but the last at the right margin, without touching the input or the packing", () => {
     const input = { ...makeScore([part("s", 7), part("a", 7), part("t", 7), part("b", 7)]), measuresPerRow: 2 }
     const plan = layout(input)
     const before = JSON.stringify(plan.pages)
-    const printed = applyPrintLayout(plan, input, only({ stretchRows: true }))
+    const printed = finish(plan, input, { stretchRows: true })
     const rows = flattenRows(printed)
     for (const row of rows.slice(0, -1)) expect(rowEnd(row)).toBeCloseTo(rightEdge(plan))
     expect(rowEnd(rows[rows.length - 1])).toBeCloseTo(rowEnd(flattenRows(plan)[rows.length - 1]))
@@ -46,15 +47,15 @@ describe("print layout: stretch", () => {
     expect(JSON.stringify(plan.pages)).toBe(before)
     expect(() => assertTickAlignment(printed)).not.toThrow()
   })
-  it("does nothing with the main switch off", () => {
+  it("does nothing with every setting off", () => {
     const input = score(4, 2)
     const plan = layout(input)
-    expect(applyPrintLayout(plan, input, DEFAULT_PDF_PREFS)).toBe(plan)
+    expect(finish(plan, input, {})).toBe(plan)
   })
 })
 
-describe("print layout: line up barlines", () => {
-  const align = only({ alignBarlines: true })
+describe("print finishing: line up barlines", () => {
+  const align = { alignBarlines: true }
 
   it("gives column N one width across a group, including the last row", () => {
     const rows = rowsOf(score(8, 2, (i) => i === 2), align)
@@ -72,10 +73,10 @@ describe("print layout: line up barlines", () => {
     const input = { ...score(4, 2, (i) => i === 0 || i === 3), lineBreaks: [] }
     input.displaySettings = { ...input.displaySettings, margins: { top: 10, bottom: 10, left: 55, right: 55 } }
     const plan = layout(input)
-    const printed = flattenRows(applyPrintLayout(plan, input, align))
+    const printed = flattenRows(finish(plan, input, align))
     expect(printed).toHaveLength(2)
     expect(printed.map(barlineXs)).toEqual(flattenRows(plan).map(barlineXs))
-    const stretched = rowsOf(input, only({ alignBarlines: true, stretchRows: true }))
+    const stretched = rowsOf(input, { alignBarlines: true, stretchRows: true })
     expect(rowEnd(stretched[0])).toBeCloseTo(rightEdge(plan))
     expect(stretched.map((row) => row.measures.map((m) => m.measureIndex))).toEqual([[0, 1], [2, 3]])
   })
@@ -105,15 +106,15 @@ describe("print layout: line up barlines", () => {
   })
 })
 
-describe("print layout: label column", () => {
-  const freed = only({ stretchRows: true, hidePartLabels: true })
+describe("print finishing: label column", () => {
+  const freed = { stretchRows: true, hidePartLabels: true }
 
   it("moves the rows left when labels and verse numbers are both off", () => {
     for (const showBarNumbers of [true, false]) {
       const input = score(4, 2)
       input.displaySettings = { ...input.displaySettings, showBarNumbers }
       const plan = layout(input)
-      const printed = applyPrintLayout(plan, input, freed)
+      const printed = finish(plan, input, freed)
       const contentX = plan.marginsPx.left + (showBarNumbers ? BAR_NUMBER_BOX_WIDTH : 0)
       expect(flattenRows(printed)[0].contentX).toBe(contentX)
       expect(flattenRows(printed)[0].measures[0].x).toBe(contentX)
@@ -124,8 +125,8 @@ describe("print layout: label column", () => {
   it("keeps the left edge with Stretch off or Verse numbers on", () => {
     const input = score(4, 2)
     const contentX = flattenRows(layout(input))[0].contentX
-    expect(rowsOf(input, only({ hidePartLabels: true }))[0].contentX).toBe(contentX)
-    expect(rowsOf(input, { ...freed, verseNumbers: true })[0].contentX).toBe(contentX)
+    expect(rowsOf(input, { hidePartLabels: true })[0].contentX).toBe(contentX)
+    expect(rowsOf(input, { ...freed, showVerseNumbers: true })[0].contentX).toBe(contentX)
   })
 })
 
@@ -145,7 +146,7 @@ function yValues(row: RowLayout): Record<string, number> {
   return out
 }
 
-describe("print layout: vertical", () => {
+describe("print finishing: vertical", () => {
   it("shiftRowY moves every y field and nothing else", () => {
     for (const row of flattenRows(computeLayout(DEMO_SCORE, PAGE_WIDTH))) {
       const moved = shiftRowY(row, 10)
@@ -160,20 +161,20 @@ describe("print layout: vertical", () => {
   it("moves page 1 up by the freed tempo line", () => {
     const input = score(40, 1)
     const plan = layout(input)
-    const printed = applyPrintLayout(plan, input, only({ keyTempoOneLine: true }))
+    const printed = finish(plan, input, { keyTempoOneLine: true })
     const freedLine = headerTempoLineHeight(input.displaySettings.fontSize)
     expect(printed.pages[0].rows[0].y).toBeCloseTo(plan.pages[0].rows[0].y - freedLine)
     expect(printed.pages[1].rows[0].y).toBe(plan.pages[1].rows[0].y)
   })
 
-  const fill = only({ fillPageHeight: true })
+  const fill = { fillPageHeight: true }
   const gaps = (rows: RowLayout[], original: RowLayout[]) => rows.slice(1).map((row, i) => (row.y - rows[i].y) - (original[i + 1].y - original[i].y))
   const bottom = (plan: LayoutPlan, pageIndex: number) => plan.pages[pageIndex].y + plan.pages[pageIndex].height - plan.marginsPx.bottom
 
   it("ends a nearly full page at the content bottom with equal gaps, and caps the last page", () => {
     const input = score(40, 1)
     const plan = layout(input)
-    const printed = applyPrintLayout(plan, input, fill)
+    const printed = finish(plan, input, fill)
     const rows = printed.pages[0].rows
     const last = rows[rows.length - 1]
     const added = gaps(rows, plan.pages[0].rows)
@@ -187,6 +188,11 @@ describe("print layout: vertical", () => {
     expect(gaps(printed.pages[lastPage].rows, plan.pages[lastPage].rows)[0] ?? 0)
       .toBeLessThanOrEqual(gaps(printed.pages[before].rows, plan.pages[before].rows)[0] + 0.001)
     expect(barsPerRow(printed)).toEqual(barsPerRow(plan))
+  })
+  it("does nothing in pageless view", () => {
+    const input = score(3, 1)
+    const plan = computeLayout(input, PAGE_WIDTH, undefined, "pageless")
+    expect(finish(plan, input, fill, "pageless")).toBe(plan)
   })
   it("caps the gap on a page with few rows and leaves a one-row page alone", () => {
     const three = score(3, 1)

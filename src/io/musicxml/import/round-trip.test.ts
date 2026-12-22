@@ -3,6 +3,7 @@
 // - ids
 // - modulation cues (come back as text)
 // - ties between equal pitches (come back as sustain dots)
+// - mid-bar breaks (the bar stays whole; only the barline is written, and import skips it)
 import { describe, it, expect } from "vitest"
 import { readFileSync, readdirSync } from "node:fs"
 import { resolve } from "node:path"
@@ -134,6 +135,17 @@ describe("round trip: export → import", () => {
     expect(strFromU8(unzipSync(archive)["score.musicxml"])).toBe(xml)   // same bytes as the uncompressed export
     const imported = importWithSettings(archive, DEMO_SCORE, {})
     expect(differences(DEMO_SCORE, imported)).toEqual([])
+  })
+
+  it("a mid-bar break leaves the bar whole and is not imported back", () => {
+    const included = DEMO_SCORE.parts.filter((part) => part.visible)
+    const xml = serializeMusicXml(DEMO_SCORE, readMusicXmlPrefs({}), { includedPartIds: included.map((part) => part.id) })
+    // Bar 33's double barline, once per part. Bar 36's break has no barline, so it writes nothing.
+    expect(DEMO_SCORE.midBarBreaks.map((midBarBreak) => midBarBreak.barline)).toEqual(["double", "none"])
+    expect(xml.match(/<barline location="middle">/g)).toHaveLength(included.length)
+    const imported = importWithSettings(xml, DEMO_SCORE, {})
+    expect(imported.midBarBreaks).toEqual([])
+    expect(imported.measureProperties).toHaveLength(DEMO_SCORE.measureProperties.length)
   })
 
   const samples = readdirSync(SAMPLE_DIR).filter((name) => /\.(fonata|notangka)$/.test(name))

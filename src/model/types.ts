@@ -213,7 +213,18 @@ export interface ScoreDisplaySettings {
   lyricSyllableMargin: number          // min clearance in px on each side of a lyric syllable, so neighbours never read as one word, default 1.5 — introduced in format v3.5
   titleCreditGap: number               // extra px between title/subtitle and credit lines, default 0 — format v3.9
   showChords: boolean                  // default true; false = chords not drawn, no chord band reserved, Score.chords kept — introduced in format v3.8
+  // Print finishing (format v3.11). All default false. The canvas shows them, so print still matches it.
+  stretchRows: boolean                 // rows end at the right margin
+  alignBarlines: boolean               // neighbouring rows with the same column count share column widths
+  fillPageHeight: boolean              // spread rows down the page; page view only
+  showVerseNumbers: boolean            // "1." left of a row that has text in 2+ verses
+  hidePartLabels: boolean              // part names not drawn on the score
+  keyTempoOneLine: boolean             // key, meter and tempo share one header line
 }
+
+// The settings in the Print finishing section.
+export type PrintFinishingField =
+  "stretchRows" | "alignBarlines" | "fillPageHeight" | "showVerseNumbers" | "hidePartLabels" | "keyTempoOneLine"
 
 // Is this part drawn in this measure's row? Built from the layout plan; omitted = all shown.
 // Defined here so the model never imports the renderer.

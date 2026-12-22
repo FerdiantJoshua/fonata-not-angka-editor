@@ -1,6 +1,6 @@
 # Fonata — Product Specification
 
-**Version:** 0.44  
+**Version:** 0.45  
 **Status:** Draft — under review  
 **Last updated:** 2026-12-22
 
@@ -59,7 +59,7 @@ The target output quality is based on scores produced with Parnumation + Microso
 
 1. **Not angka first.** The mental model is always numbers (1–7), never staff positions. Staff notation is never shown to the user.
 2. **Keyboard-first.** Every note-entry action has a keyboard shortcut. Mouse is optional, never required for note entry.
-3. **What you see is what you print.** The canvas is a live preview of the PDF output. The one exception is the opt-in **Custom layout** chosen at print time (§3.20): same bars per row and page, drawn differently.
+3. **What you see is what you print.** The canvas is a live preview of the PDF output.
 4. **Automatic layout.** The app handles line breaks, measure spacing, voice alignment, and overline grouping. The user never places anything manually except where they explicitly want to override.
 5. **Interoperable.** MusicXML is the interchange format. All data round-trips cleanly to/from MusicXML — no proprietary extensions needed for core music data.
 6. **No account required.** Works offline. Auto-saves to localStorage. Files saved to disk.
@@ -267,14 +267,14 @@ When creating a new score, a setup panel collects:
 - It closes the setup panel and opens the same file picker as File → Import MusicXML… (§3.19).
 - It does not ask about unsaved changes again: New Score already asked before the panel opened.
 
-> **Changing the tonic mode later:** Score settings → Musical Properties has a **Tonic Mode** dropdown (Do (major), La (minor)) beside the Key dropdown. It writes `Score.tonicMode` as one undo step.
+> **Changing the tonic mode later:** Score settings → Music has a **Tonic Mode** dropdown (Do (major), La (minor)) beside the Key dropdown. It writes `Score.tonicMode` as one undo step.
 > - The key signature stays. Only the label changes: `Do = G` ↔ `La = E`.
 > - The Key dropdown follows the mode: its label reads `Key (Do =)` or `Key (La =)`, and in La mode each option shows the relative minor tonic (the stored value is still the major key name).
 > - What follows the new value: the header key label, the key-change dialog's seed for a bar before any key change (`effectiveTonicMode`), and MusicXML export's `<mode>` for those bars.
 > - Inline key changes keep their own `tonicMode` (§4.3), so their labels do not change.
 > - A file carrying a reserved mode (`sol`, `mi`, …) shows that mode as an extra option, so the dropdown never shows blank.
 
-> **Title–credits gap (format 3.9):** `ScoreDisplaySettings.titleCreditGap` adds that many px between the title/subtitle and the credit lines. Default 0 (the old spacing). Score settings → Metadata has a "Title–Credits Gap" slider, 0–60px in 2px steps. No credits → no effect.
+> **Title–credits gap (format 3.9):** `ScoreDisplaySettings.titleCreditGap` adds that many px between the title/subtitle and the credit lines. Default 0 (the old spacing). Score settings → Size & Spacing has a "Title–Credits Gap" slider, 0–60px in 2px steps. No credits → no effect.
 
 > **Multi-line credits (v34):** lyricist, composer and arranger are multi-line text boxes in the panel. `Enter` starts a new line, and the header draws the lines as typed.
 > - Stored as one string with `\n` between lines. No type change, no format bump.
@@ -732,14 +732,17 @@ A break **inside** a bar. The bar stays one bar in the data: bar numbers, valida
 - **Rejected**, with a toast "Can't break here" and the reason:
   - the bar is in a collapsed multi-rest
   - the position is at the bar's start or end
-  - the position is inside a tuplet
+  - the position is inside a tuplet in any part (hidden parts too)
   - the position is not on a quarter or eighth boundary
-  - a note in any part (hidden parts too) runs across the position
+- **Something runs across the position** (any part, hidden parts too):
+  - A **rest** is split into two rests, silently. It sounds the same.
+  - A **held note** is not cut without asking. A toast names the part, says why, and offers **Split and break**. That turns the note into a shorter note plus a sustain dot (`5` → `5 .`), which sounds the same. Lyrics, slurs and ties stay on the note.
+  - Splitting and adding the break are one undo step. Removing the break later leaves the split in place.
 - **Barline at the break:** none (default), normal, double, final, heavy or double heavy. Chosen in the right-click submenu **Barline at this break**. It is drawn at the end of the first row.
 - **Rows:** the second part always starts a row. It does not count toward the measures per row when it leads that row.
 - **Marker:** `¦↵` (line) or `¦⤓` (page) at the break, screen only. Clicking it removes the break.
 - **Ignored, not deleted:** if later edits make the position illegal, the bar draws whole and an orange marker sits at its right edge. Undoing the edit brings the break back.
-- **Measure edits:** breaks move with their bar on insert and delete, and are copied on duplicate. Collapsing a range that holds a break is rejected.
+- **Measure edits:** breaks move with their bar on insert and delete. A duplicated bar gets no break. Collapsing a range that holds a break is rejected.
 - **New part:** its rests are cut at existing breaks, so it never blocks one.
 
 #### Measures per row
@@ -879,7 +882,7 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 >   format: "notangka";        // identifies the file as belonging to this application
 >   version: string;           // .notangka format version at time of save, "MAJOR.MINOR"
 >   score: Score;              // the complete score
->   exportPrefs: Record<string, unknown>;  // reserved for output-target preferences not part of the score itself (`exportPrefs.musicxml`, the MusicXML export settings, §3.19; `exportPrefs.pdf`, the print settings, §3.20); written on every save, defaulted to {} when absent on read
+>   exportPrefs: Record<string, unknown>;  // reserved for output-target preferences not part of the score itself (`exportPrefs.musicxml`, the MusicXML export settings, §3.19); written on every save, defaulted to {} when absent on read
 >   savedAt: string;           // ISO 8601 timestamp of when the file was written
 > }
 > ```
@@ -919,7 +922,7 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"3.11"`: adds `Score.midBarBreaks` (line or page breaks inside a bar, §3.20); additive, no migration, older files read `[]`. Before that, `"3.10"`: removes `Score.composerLabel`; on load an older file's label is prepended to `composer` with a space (`foldLegacyComposerLabel`, no chain step since same MAJOR). Earlier: 3.9 added `ScoreDisplaySettings.titleCreditGap` (additive, older files read `0`).
+- Initial version: `"1.0"`. Current version: `"3.11"`: adds `Score.midBarBreaks` (line or page breaks inside a bar, §3.13) and six Print Finishing switches in `ScoreDisplaySettings` (§3.20); additive, no migration, older files read `[]` and `false`. Before that, `"3.10"`: removes `Score.composerLabel`; on load an older file's label is prepended to `composer` with a space (`foldLegacyComposerLabel`, no chain step since same MAJOR). Earlier: 3.9 added `ScoreDisplaySettings.titleCreditGap` (additive, older files read `0`).
 - `"3.8"` added, all optional, with no migration:
   - `Score.chords` (the chord line). Older files read `[]`.
   - `ScoreDisplaySettings.showChords`. Older files read `true`.
@@ -1028,7 +1031,7 @@ Rules (details: the §4.4 table and §4.4.1):
 - File → Export → PDF renders the score to a print-ready PDF.
 - **PDF filename:** while printing, `document.title` is replaced by the trimmed score title (fallback `Fonata`) so the browser suggests `<title>.pdf`; it is restored on `afterprint` (`usePrintDocumentTitle`). Not verified in Safari.
 - **v1:** Browser Print API with a print-specific CSS stylesheet. The score SVG renders identically in print mode — same layout engine, same visual output, differing only in what surrounding interface chrome is shown. Interface chrome (top bar, toolbar, side panels), editing affordances (cursor, selection highlight, active-part indicator) and any open dialog/popover/toast are suppressed in print; hidden parts stay hidden.
-- **Print dialog (v44).** **Print / Export PDF** (File menu and the top bar's Export PDF) opens a dialog. **Print** opens the browser's print flow; **Cancel** changes nothing. The browser's own shortcut (`Ctrl+P`) skips the dialog and uses the saved settings. See **Custom layout** below.
+- **No print dialog of our own (v45).** **Print / Export PDF** (File menu), the top bar's Export PDF and the browser's `Ctrl+P` all go straight to the browser's print flow. What prints is what the canvas shows. *This removes the v44 dialog, whose settings changed only the printout, so the user could not see their effect while choosing.*
 - **Architecture note:** The rendering layer is kept **decoupled from the print mechanism** from the start — the SVG renderer produces a self-contained SVG document that can be passed to any output pipeline. This makes it straightforward to add a PDF library (jsPDF, PDFKit) or a server-side Puppeteer pipeline in v2 without restructuring the renderer.
 - Page settings (v1): page size (A4/Letter/A3), margins, font size, measures per row override, bar numbers on/off.
 - **All page settings persist in the score** (`Score.displaySettings`, §4.3) — not in `UserViewState` — so a saved `.notangka` file reproduces the same printed output on any machine.
@@ -1037,7 +1040,7 @@ Rules (details: the §4.4 table and §4.4.1):
   *This supersedes the v27 design, which placed the five controls in a dedicated print-settings dialog reached from the PDF export action. That dialog was never built. After pagination landed, page size determines where every page break falls **while editing**, so these settings govern what the document is on screen, not merely how it prints; housing them behind the print action would misrepresent them, and would create a second surface writing score fields that the properties panel already writes.*
 
   Because these settings no longer have a dedicated entry point of their own, Score Settings must be reachable deliberately and not only by clicking the score header (§5). The top bar's settings control opens the score settings panel.
-- **Invoking print.** Both entry points open the same print dialog. Page settings are not in it: they are already applied to the visible score.
+- **Invoking print.** All entry points print immediately. No settings step: every setting is already applied to the visible score.
 - **The editor's control ends at the print dialog (accepted v1 limitation).** Scale factor, paper selection, and browser-injected headers and footers belong to the user's print dialog, not to the application. At a scale other than 100%, or on a paper/`pageSize` mismatch, a page box exceeds its sheet and fragments — visibly and uniformly from the first page, not silently and progressively on later ones (see *Structural, not geometric* below). Removing this dependence would require generating the PDF directly instead of delegating to the print pipeline, which is out of scope for v1 and is the v2 upgrade path the architecture note above preserves.
 - **The application shell must release its screen layout for print.** On screen the editor is a viewport-filling shell: the outer container is one viewport tall and the row holding the canvas clips its overflow so that only the canvas scrolls. In print this is fatal — a viewport-height document is one page tall, and every page after the first is discarded before the print pipeline sees it. Under print styles, therefore, no ancestor of the canvas may retain a fixed or viewport-relative height, clip overflow, or size the canvas by flex distribution; flex ancestors become block containers, since flex containers fragment unreliably across page boundaries. The printable document's height must equal the total height of all pages.
 - `showBarNumbers` is a layout-engine input, not a CSS toggle: turning it off reclaims the bar-number gutter width for measure content rather than leaving an empty gap, identically on screen and in print (§4.5).
@@ -1052,24 +1055,26 @@ Rules (details: the §4.4 table and §4.4.1):
 
 **Page furniture.** Each page carries: the full title block (title, subtitle, composer, lyricist, arranger, key/meter/tempo line) on the first page only; a running head (a shorter heading identifying the score) on every page after the first; the footer text at the bottom of every page; and a page number on every page.
 
-#### Custom layout (v44)
+#### Print Finishing (v45, format 3.11)
 
-A second layout used **only while printing**. The canvas never shows it. Off by default, so an old score prints as before.
+Six switches that polish a finished score for paper. The canvas shows them as soon as they are switched on, and print matches the canvas. All are off by default, so an old score looks as before.
 
-- **Same rows and pages as the canvas.** It moves and widens what is already placed. No bar changes row, no row changes page.
-- **Settings:** a main switch **Custom layout**, then six toggles, all on by default and disabled while the switch is off. Saved with the score in `exportPrefs.pdf` (§3.18). A missing or bad value takes its default. No format version change.
+- **Where:** Score settings → **Print Finishing**, the last section, collapsed by default (§5.1).
+- **Stored** in `ScoreDisplaySettings` (§4.3), one undo step each, saved with the score.
+- **Same rows and pages.** They move and widen what is already placed. No bar changes row, no row changes page.
 
 | Toggle | What it does |
 |---|---|
 | Stretch rows to the page width | Widens a row to the right margin, sharing the extra between note slots in proportion. The score's last row keeps its width, unless it is in a lined-up group. A row is never narrowed. |
 | Line up barlines | Neighbouring rows with the same number of columns share column widths. A column is a bar, a piece of a bar (mid-bar break) or a collapsed block. A group too wide for the page is not lined up. |
-| Verse numbers | A part showing text in two or more verses in a row gets `1.` `2.` … left of the row, bold, at lyric size. |
+| Verse numbers | (`showVerseNumbers`) A part showing text in two or more verses in a row gets `1.` `2.` … left of the row, bold, at lyric size. |
 | Hide part labels | No part labels. With Verse numbers off and Stretch on, the rows take the label space. |
 | Key and tempo on one line | `Do = D  4/4  ♩ = 72  <tempo text>`. The rows on page 1 move up by the freed line. |
-| Fill page height | Shares each page's leftover height between its rows, up to 32px per gap, staying clear of the footer. The last page never gets a larger gap than the page before. A one-row page is unchanged. |
+| Fill page height | Shares each page's leftover height between its rows, up to 32px per gap, staying clear of the footer. The last page never gets a larger gap than the page before. A one-row page is unchanged. No effect in pageless view, which has no page bottom. |
 
 - **A group of lined-up rows ends** after a row closed by anything but a normal barline or none (a mid-bar break's barline counts), after a repeat end, and before a repeat start, key change or meter change.
-- **With Custom layout on,** a text annotation that would pass the right margin ends at the margin instead.
+- **With Stretch rows on,** a text annotation that would pass the right margin ends at the margin instead.
+- **Known cost:** with Stretch rows on, notes in a row shift sideways as you type in it, because the row always fills the width. That is why the section says to leave it until the notes are done.
 - **Not handled:** verse numbers typed into a syllable print twice. Turn Verse numbers off for such a score.
 
 **Page and pageless view modes.** The editor offers two on-screen presentations:
@@ -1186,6 +1191,13 @@ interface ScoreDisplaySettings {
   lyricFontSize: number | null; // lyric text size in px; null = follow fontSize × 0.82 (default: null). Format 3.3. Resolved by resolveLyricFontSize().
   lyricSyllableMargin: number;  // min clearance in px on each side of a lyric syllable in slot widths (default: 1.5). Format 3.5.
   titleCreditGap: number;       // extra px between title/subtitle and the credit lines (default: 0). Format 3.9.
+  // Print Finishing (§3.20), all default false. Format 3.11.
+  stretchRows: boolean;
+  alignBarlines: boolean;
+  fillPageHeight: boolean;
+  showVerseNumbers: boolean;
+  hidePartLabels: boolean;
+  keyTempoOneLine: boolean;
   showChords: boolean;          // false = chords not drawn and no chord band reserved; Score.chords is kept (default: true). Format 3.8.
 }
 // pageSize and showBarNumbers were introduced in format version 1.1 (§3.18) and are
@@ -1766,7 +1778,7 @@ Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]`
 
 **Pass 6 — Header renderer**
 
-**Print layout step (v44).** While printing with Custom layout on, `applyPrintLayout` (`src/renderer/print-layout.ts`) rewrites the finished `LayoutPlan` before any pass runs. Passes then differ only in three places: Pass 6 (no part labels, one-line key and tempo), Pass 9 (verse numbers) and Pass 10 (text kept inside the right margin).
+**Print finishing step (v45).** When any switch that moves things is on, `applyPrintFinishing` (`src/renderer/print-finishing.ts`) rewrites the finished `LayoutPlan` before any pass runs, on screen and in print alike. Passes then differ only in three places: the header pass (no part labels, one-line key and tempo), the lyric pass (verse numbers) and the annotation pass (text kept inside the right margin).
 
 Renders title, subtitle, the credit columns, the key block (two lines, left: line 1 `Do = G    4/4`, line 2 `♩ = 120  Moderato`, no `|` separators; `estimateHeaderHeight` reserves both), part labels, inline key change and meter change labels. Credits (v34): `creditColumns(score)` in `layout.ts` splits lyricist (left) and composer-then-arranger (right) into lines. `renderHeader` draws one `<text>` per line, composer and arranger lines at one font size, the arranger with no automatic prefix (format 3.8). The key block sits below the taller column. `estimateHeaderHeight` uses the same helper, so estimate and drawing can't drift. Inline change labels (v34) draw with each change's resolved style, and the key → meter gap is measured with that style. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.) — the score header always formats with `Score.tonicMode`, while `renderKeyChangeLabels` formats each inline key-change label with **that change's own** `tonicMode` (v24, `Score.measureProperties[i].keyChange.tonicMode` — moved off `Measure` in v30, see §4.3), so one key change's tonic mode never leaks into the header or into any other key change's own label.
 
@@ -1860,6 +1872,19 @@ These future passes (M6+) will be inserted after Pass 12 as needed.
 │ Bottom bar: ▶ ■ | tempo | [S][A][T][B] mute/solo  (v2)         │
 └─────────────────────────────────────────────────────────────────┘
 ```
+
+**Score settings panel (v45).** Zoom sits on top: it changes only the view. Below it, five sections, ordered from first needed to last:
+
+| Section | Holds | Starts |
+|---|---|---|
+| Score Info | title, subtitle, credits, footer | open |
+| Music | tonic mode, key, time signature, tempo | open |
+| Size & Spacing | font and lyric size, syllable gap, row / line / voice spacing, title–credits gap | closed |
+| Page & Rows | measures per row, page size, margins, voice label width, what to show (bar numbers, chords, all parts on the first system) | closed |
+| Print Finishing | the six switches of §3.20, with a line saying they are final touches, and Turn all on / off | closed |
+
+- A closed Print Finishing section shows how many switches are on (`3 on`), so a changed look can be traced.
+- Sections stay open or closed when the user selects a note and comes back.
 
 ### 5.2 Score Canvas — Interaction (M7.5)
 
@@ -2044,4 +2069,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.44 —*
+*— End of Specification v0.45 —*

@@ -173,6 +173,13 @@ const displaySettingsSchema = z.object({
   lyricSyllableMargin: z.number().default(1.5),            // added in v3.5
   showChords: z.boolean().default(true),                   // added in v3.8
   titleCreditGap: z.number().min(0).default(0),            // added in v3.9
+  // Print finishing, added in v3.11
+  stretchRows: z.boolean().default(false),
+  alignBarlines: z.boolean().default(false),
+  fillPageHeight: z.boolean().default(false),
+  showVerseNumbers: z.boolean().default(false),
+  hidePartLabels: z.boolean().default(false),
+  keyTempoOneLine: z.boolean().default(false),
 })
 
 export const scoreSchema = z.object({

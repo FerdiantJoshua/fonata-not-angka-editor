@@ -39,4 +39,4 @@ Right-clicking the canvas SHALL run the same hit test and open a context menu of
 
 #### Scenario: Break not allowed there
 - **WHEN** the user chooses "Force line break after this note" where a break is not allowed
-- **THEN** nothing changes and a toast gives the reason
+- **THEN** nothing changes and a toast gives the reason in plain words and what to do about it

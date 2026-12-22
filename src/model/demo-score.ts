@@ -2491,7 +2491,10 @@ export const DEMO_SCORE: Score = {
   measuresPerRow: 4,
   lineBreaks: [9,26,30],
   pageBreaks: [17],   // added for coverage
-  midBarBreaks: [],
+  midBarBreaks: [
+    { measureIndex: 32, eighthOffset: 4, kind: "line", barline: "double" },   // bar 33, after beat 2
+    { measureIndex: 35, eighthOffset: 4, kind: "page", barline: "none" },     // bar 36, after beat 2
+  ],
   slurs,
   annotations,
   voltas,

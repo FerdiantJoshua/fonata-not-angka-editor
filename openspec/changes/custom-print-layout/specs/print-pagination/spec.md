@@ -16,7 +16,7 @@ The page's content area is the page bounded by the score's top and bottom margin
 #### Scenario: A row that fits stays put
 
 - **WHEN** the next row's height keeps it within the current page's content bottom
-- **THEN** it follows the previous row directly with no added space, except when printing with Fill page height on (see `custom-print-layout`), which adds space between rows but never moves a row to another page
+- **THEN** it follows the previous row directly with no added space, except with Fill page height on (see `print-finishing`), which adds space between rows but never moves a row to another page
 
 #### Scenario: Rows are never sliced
 

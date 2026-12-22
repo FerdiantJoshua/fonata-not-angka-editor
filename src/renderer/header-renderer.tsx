@@ -34,7 +34,7 @@ const WATERMARK_LINE_HEIGHT = 1.2 // × watermark font size
 const WATERMARK_ASCENT = 0.8        // × watermark font size, top of the glyphs above the baseline
 
 // How far the footer's tallest item (the watermark) reaches above the page's content bottom.
-// The print layout keeps rows clear of it when it spreads them down the page.
+// Fill page height keeps rows clear of it when it spreads them down the page.
 export function footerOverhang(fontSize: number): number {
   const watermarkFontSize = fontSize * WATERMARK_FONT_SCALE
   const height = watermarkFontSize * ((WATERMARK_LINES.length - 1) * WATERMARK_LINE_HEIGHT + WATERMARK_ASCENT)
@@ -91,7 +91,7 @@ export function formatKeyLabel(ks: KeySignature, tonicMode: TonicMode): string {
 
 // ── renderHeader (page 0 only — full title block) ────────────────────────────
 
-export function renderHeader(score: Score, plan: LayoutPlan, keyTempoOneLine = false): React.ReactElement[] {
+export function renderHeader(score: Score, plan: LayoutPlan): React.ReactElement[] {
   const elements: React.ReactElement[] = []
   const ds = score.displaySettings
   const fs = ds.fontSize
@@ -184,6 +184,7 @@ export function renderHeader(score: Score, plan: LayoutPlan, keyTempoOneLine = f
   y += fs * ATTR_FONT_SCALE + KEY_TIME_BOTTOM_GAP
   const keyLabel = formatKeyLabel(score.keySignature, score.tonicMode)
   const tempo = `♩ = ${score.tempo.bpm}`
+  const { keyTempoOneLine } = score.displaySettings
   const timeSig = `${score.timeSignature.numerator}/${score.timeSignature.denominator}`
   elements.push(
     <text
@@ -200,7 +201,7 @@ export function renderHeader(score: Score, plan: LayoutPlan, keyTempoOneLine = f
       {keyTempoOneLine && score.tempo.label ? <tspan dx={TEMPO_LABEL_GAP}>{score.tempo.label}</tspan> : null}
     </text>
   )
-  if (keyTempoOneLine) return elements   // print layout: the tempo is on the key line
+  if (keyTempoOneLine) return elements   // the tempo is on the key line
 
   y += fs * HEADER_TEMPO_LINE_FONT_SCALE + HEADER_TEMPO_LINE_GAP
   elements.push(
