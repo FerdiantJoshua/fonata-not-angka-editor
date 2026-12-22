@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { dispatchKeyDown, handleGlobalKey, normalizeMacModifiers, describeClipboardCopy, type KeyContext } from "./useKeyboardHandler"
+import { dispatchKeyDown, handleGlobalKey, handleWindowKeyDown, normalizeMacModifiers, describeClipboardCopy, type KeyContext } from "./useKeyboardHandler"
 import { makeTestPart as makePart, makeTestScore } from "@/src/model/test-helpers"
 import type { Score, Part } from "@/src/model"
 import type { EditorState } from "@/src/store/useEditorStore"
@@ -1210,5 +1210,42 @@ describe("describeClipboardCopy — the toast names the clipboard and its conten
   it("lyrics only and chords only", () => {
     expect(describeClipboardCopy({ kind: "lyrics", entries: [{ text: "a", connector: "none" }, null] }, "Cut").title).toBe("Cut lyrics only")
     expect(describeClipboardCopy({ kind: "chords", entries: ["C", null, "G"] }, "Copied").description).toMatch(/^2 chords\./)
+  })
+})
+
+// ── Keys inside dialogs and menus ────────────────────────────────────────────
+describe("handleWindowKeyDown: overlays keep their keys", () => {
+  // Node environment: a target only needs closest().
+  const inOverlay = { tagName: "BUTTON", closest: () => ({}) }
+  const onPage = { tagName: "BUTTON", closest: () => null }
+
+  function press(key: string, target: object, mods: Parameters<typeof makeKey>[1] = {}) {
+    const e = { ...makeKey(key, mods), target, preventDefault: vi.fn() } as unknown as KeyboardEvent
+    const store = makeContext({
+      e,
+      editorState: makeEditorState({ mode: "input", cursorPosition: { partId: "p1", measureIndex: 0, noteIndex: 0 } }),
+      onSaveFile: vi.fn(),
+    })
+    handleWindowKeyDown(e, store)
+    return { e, store }
+  }
+
+  it.each([" ", "Enter", "1", "Delete", "Escape", "ArrowRight", "?"])("ignores %j and leaves its default action", (key) => {
+    const { e, store } = press(key, inOverlay)
+    expect(e.preventDefault).not.toHaveBeenCalled()
+    expect(store.setScore).not.toHaveBeenCalled()
+    expect(store.setEditorState).not.toHaveBeenCalled()
+    expect(store.setUiState).not.toHaveBeenCalled()
+  })
+
+  it("still handles score keys outside an overlay", () => {
+    expect(press(" ", onPage).e.preventDefault).toHaveBeenCalled()
+    expect(press("1", onPage).store.setScore).toHaveBeenCalled()
+  })
+
+  it("still saves from inside an overlay", () => {
+    const { e, store } = press("s", inOverlay, { ctrlKey: true })
+    expect(e.preventDefault).toHaveBeenCalled()
+    expect(store.onSaveFile).toHaveBeenCalled()
   })
 })

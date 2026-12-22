@@ -119,7 +119,7 @@ export function VoicePanel({
 
   if (isCollapsed) {
     return (
-      <div className="flex w-10 flex-col items-center border-r border-border bg-sidebar py-3">
+      <div className="flex w-10 flex-col items-center border-r border-border bg-sidebar py-3 screen-only">
         <Button
           variant="ghost"
           className="h-auto w-8 flex-col gap-1 px-0 py-1.5"

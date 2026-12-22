@@ -109,6 +109,20 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return false
 }
 
+// Radix dialogs, popovers, menus and select lists. Keys pressed inside one belong to it.
+const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+
+function isOverlayTarget(target: EventTarget | null): boolean {
+  const el = target as Element | null
+  // window and document have no closest().
+  return typeof el?.closest === "function" && el.closest(OVERLAY_SELECTOR) !== null
+}
+
+// Save and open stay live inside an overlay, so the browser's own dialogs never pop there.
+function isFileShortcut(e: KeyboardEvent): boolean {
+  return e.ctrlKey && !e.shiftKey && !e.altKey && ["s", "o"].includes(e.key.toLowerCase())
+}
+
 const DEGREE_KEYS: Record<string, 1 | 2 | 3 | 4 | 5 | 6 | 7> = {
   "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7,
 }
@@ -1358,6 +1372,15 @@ export function dispatchKeyDown(ctx: KeyContext): void {
   handleNoteEntryModeKey(ctx)
 }
 
+// The window listener's body. Exported for tests.
+export function handleWindowKeyDown(event: KeyboardEvent, store: StoreSlice): void {
+  if (isEditableTarget(event.target)) return
+  const e = IS_MAC ? normalizeMacModifiers(event) : event
+  // Leave the event untouched: preventDefault would stop Space/Enter pressing the focused control.
+  if (isOverlayTarget(e.target) && !isFileShortcut(e)) return
+  dispatchKeyDown({ e, ...store })
+}
+
 export function useKeyboardHandler(store: StoreSlice) {
   // The listener is registered once; it reads the latest store slice through a ref
   // instead of re-subscribing on every score/editorState change.
@@ -1366,8 +1389,7 @@ export function useKeyboardHandler(store: StoreSlice) {
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (isEditableTarget(e.target)) return
-      dispatchKeyDown({ e: IS_MAC ? normalizeMacModifiers(e) : e, ...storeRef.current })
+      handleWindowKeyDown(e, storeRef.current)
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)

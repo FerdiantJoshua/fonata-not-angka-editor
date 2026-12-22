@@ -162,7 +162,7 @@ export function SoftKeyboardButton({ mode }: { mode: EditorMode }) {
           aria-pressed={active}
           aria-label={active ? "Hide keyboard" : "Show keyboard"}
           className={cn(
-            "fixed bottom-4 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-border shadow-lg",
+            "screen-only fixed bottom-4 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-border shadow-lg",
             active ? "bg-primary text-primary-foreground" : "bg-card text-foreground",
           )}
         >

@@ -258,7 +258,7 @@
     display: none !important;
   }
 
-  /* Hide screen-only editing aids (e.g. line-break markers) in print */
+  /* Hide screen-only editing aids (line-break markers, collapsed panel rails, phone keyboard button) in print */
   .screen-only {
     display: none !important;
   }
