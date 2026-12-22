@@ -160,20 +160,9 @@ function renderDotNote(note: Note, noteLayout: NoteLayout): React.ReactElement {
   )
 }
 
-// Rows hold a contiguous range of measures, so binary search works.
-function noteRowIndex(plan: LayoutPlan, measureIndex: number): number {
-  const rows = flattenRows(plan)
-  let lo = 0, hi = rows.length - 1
-  while (lo <= hi) {
-    const mid = (lo + hi) >>> 1
-    const row = rows[mid]
-    const first = row.measures[0]?.measureIndex ?? -1
-    const last  = row.measures[row.measures.length - 1]?.measureIndex ?? -1
-    if (measureIndex < first)     hi = mid - 1
-    else if (measureIndex > last) lo = mid + 1
-    else                          return row.rowIndex
-  }
-  return -1
+// By note id, not bar index: a split bar sits in two rows.
+function noteRowIndex(plan: LayoutPlan, noteId: string): number {
+  return flattenRows(plan).find((row) => row.measures.some((measure) => noteId in measure.noteLayouts))?.rowIndex ?? -1
 }
 
 // Pushes into the page bucket(s) it belongs to (a split tie's two pieces can land on different pages).
@@ -190,8 +179,8 @@ function renderTieArc(
   rowPageMap: Map<number, number>,
   elementsByPage: React.ReactElement[][],
 ): void {
-  const fromRowIdx = noteRowIndex(plan, fromNoteLayout.measureIndex)
-  const toRowIdx   = noteRowIndex(plan, toNoteLayout.measureIndex)
+  const fromRowIdx = noteRowIndex(plan, fromNoteLayout.noteId)
+  const toRowIdx   = noteRowIndex(plan, toNoteLayout.noteId)
   const fromPage = rowPageMap.get(fromRowIdx) ?? 0
   const toPage = rowPageMap.get(toRowIdx) ?? 0
   const fromAnchorY = noteBelowAnchorY(fromNoteLayout, fromNote)

@@ -665,6 +665,31 @@ Added `tenuto` to `ArticulationMark` (`Shift+T`, toolbar button between staccato
 
 ---
 
+## custom-print-layout (2026-12-22)
+
+Change: `openspec/changes/custom-print-layout`. Spec v0.44. No file format change.
+
+- **A separate step after layout.** Options inside `computeLayout` would change row packing, so print would break rows differently from the canvas. A post-pass cannot.
+- **A main switch, off.** Verse numbers default on, but old scores must print as before.
+- **Print starts after the dialog unmounts.** An open Radix dialog locks body scrolling, which can cut the output to one page.
+- **The dialog stops key events.** The score's window shortcuts swallowed Space and Enter inside it. Other dialogs have the same gap.
+- **Fill page height stays above the footer.** The first printout ran the last row into the watermark, which reaches about 10px into the content area.
+- **Max gap 32px**, tuned on Mazmur 90 and the demo score.
+
+---
+
+## mid-bar-break (2026-12-22)
+
+Change: `openspec/changes/mid-bar-break`. Spec v0.43. File format 3.11.
+
+- **The bar stays whole.** The workaround (two short bars with `partialLength`) broke bar numbers, validation and MusicXML. So the break is stored as a position, and only the layout splits the bar.
+- **Position = whole eighths.** The user asked for quarter and eighth boundaries only. An integer also survives any change of tick unit.
+- **Ignored, not deleted.** A later edit can make a break illegal. Deleting it would lose intent silently, and undo would not be the only way back.
+- **Measure widths are split, not recomputed.** Both pieces reuse the slot positions of the whole bar.
+- **One per bar.** No real score needed two.
+
+---
+
 ## Framework note: Next.js → Vite (M1, 2026)
 
 The UI prototype scaffold used Next.js 16.2 to generate the baseline UI, but a pure client-side app doesn't need SSR — Vite was chosen for smaller bundle size and to avoid SSR concepts leaking into editor code. Migration was done early (M1) while the cost was still low.

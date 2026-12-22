@@ -47,6 +47,7 @@ export function makeTestScore(parts: Part[], overrides: Partial<Score> = {}): Sc
     measuresPerRow: 4,
     lineBreaks: [],
     pageBreaks: [],
+    midBarBreaks: [],
     slurs: [],
     annotations: [],
     voltas: [],

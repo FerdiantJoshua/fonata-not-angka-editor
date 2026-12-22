@@ -7,10 +7,11 @@
 // 4. assignBeams          beams per beat, computed AFTER collapse.
 //
 // Everything here is pure. Pitch is NOT resolved here (see pitch.ts and export.ts).
-import type { Duration, Note, Part, Score } from "@/src/model"
+import type { BarlineType, Duration, Note, Part, Score } from "@/src/model"
 import { DEFAULT_DIVISION } from "@/src/model"
 import {
   CHORD_TICKS_PER_QUARTER,
+  activeMidBarBreaks,
   durationTicks,
   expectedMeasureLength,
   gcd,
@@ -59,6 +60,16 @@ export interface ExportNote {
   tieStart: boolean
   tieStop: boolean
   beams: BeamMark[]
+}
+
+// Bar index → the position (in divisions) of a mid-bar barline that export must write there.
+export function middleBarlineOnsets(score: Score, divisions: number): Map<number, { onset: number; barline: BarlineType }> {
+  const onsets = new Map<number, { onset: number; barline: BarlineType }>()
+  for (const midBarBreak of activeMidBarBreaks(score)) {
+    if (midBarBreak.barline === "none") continue
+    onsets.set(midBarBreak.measureIndex, { onset: midBarBreak.eighthOffset * (divisions / 2), barline: midBarBreak.barline })
+  }
+  return onsets
 }
 
 export interface PartEvents {
@@ -228,12 +239,16 @@ export function buildPartEvents(score: Score, part: Part, divisions: number): Pa
     }
   }
 
+  const middleBarlines = middleBarlineOnsets(score, divisions)
+
   part.measures.forEach((measure, measureIndex) => {
     const notes = measure.notes
+    const barlineOnset = middleBarlines.get(measureIndex)?.onset
     const events: ExportNote[] = []
     let cursor = 0
 
-    if (notes.length === 0 || isWholeBarRest(notes)) {
+    // A whole-bar rest can't hold a barline inside it, so a bar with one stays as single rests.
+    if (notes.length === 0 || (barlineOnset === undefined && isWholeBarRest(notes))) {
       // A bar of rests (or an empty bar): one measure rest, as long as the bar's notes add up to.
       const stored = notes.reduce((sum, note) => sum + noteTicks(note, divisions), 0)
       const expected = expectedMeasureLength(score, measureIndex)
@@ -256,7 +271,12 @@ export function buildPartEvents(score: Score, part: Part, divisions: number): Pa
     while (index < notes.length) {
       const first = notes[index]
       let end = index + 1
-      while (end < notes.length && notes[end].type === "dot") end++
+      // A sustain that crosses a mid-bar barline is written as two tied notes.
+      let memberEnd = cursor + noteTicks(first, divisions)
+      while (end < notes.length && notes[end].type === "dot" && memberEnd !== barlineOnset) {
+        memberEnd += noteTicks(notes[end], divisions)
+        end++
+      }
       const members = notes.slice(index, end)
       index = end
 

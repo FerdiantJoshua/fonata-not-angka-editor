@@ -9,12 +9,15 @@ import { QuickGuideDialog } from "@/components/editor/quick-guide-dialog"
 import { NewScoreDialog } from "@/components/editor/new-score-dialog"
 import { KeyChangeDialog } from "@/components/editor/key-change-dialog"
 import { MusicXmlExportDialog } from "@/components/editor/musicxml-export-dialog"
+import { PrintDialog } from "@/components/editor/print-dialog"
+import { readPdfPrefs, samePdfPrefs, withPdfPrefs, type PdfPrefs } from "@/src/io/pdf-prefs"
 import { MusicXmlImportDialog } from "@/components/editor/musicxml-import-dialog"
 import { ConversionReportDialog } from "@/components/editor/conversion-report-dialog"
 import { ExtractDivisiDialog, type ExtractDivisiRequest } from "@/components/editor/extract-divisi-dialog"
 import { DivisiSplitHintDialog } from "@/components/editor/divisi-split-hint-dialog"
 import { TimeSignatureDialog } from "@/components/editor/time-signature-dialog"
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu"
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator,
+  ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from "@/components/ui/context-menu"
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -23,10 +26,10 @@ import { useEditorStore, useTemporalStore } from "@/src/store/useEditorStore"
 import { useKeyboardHandler } from "@/src/hooks/useKeyboardHandler"
 import { useLayoutPlan } from "@/src/hooks/useLayoutPlan"
 import { buildPartShownLookup } from "@/src/renderer/layout"
-import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration, BarlineType } from "@/src/model"
+import type { Part, Score, ScoreDisplaySettings, Accidental, ArticulationMark, AnnotationType, DynamicValue, TonicMode, Duration, BarlineType, MidBarBreak, MidBarBreakBarline } from "@/src/model"
 import { PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "@/src/model"
 import { makeId, partById, noteAtCursor, effectiveTimeSignatures, effectiveTonicMode, displayBarNumber, voiceLineCount, voiceLinePitch, noteStartChordTick,
-  detectDivisiSplitCandidates, suggestDivisiTarget, type DivisiSplitCandidate } from "@/src/model/accessors"
+  detectDivisiSplitCandidates, suggestDivisiTarget, eighthOffsetAfterNote, type DivisiSplitCandidate } from "@/src/model/accessors"
 import { SKIPPED_BARS_SHOWN, type DivisiExtractionResult } from "@/src/model/mutations"
 import {
   toggleSlurOnSelection, setSlurDirection, removeSlurById, resolveNoteSequence, addVerse, removeVerse, moveVerse,
@@ -46,6 +49,7 @@ import {
   setBarlineEnd, setMeasurePartialLength, enterMode, commitLyricDraft, deselectAll, findAnnotationAtSlot,
   moveChordCursor, dropChordsPastChangedLengths, MODE_REJECT_MESSAGE, addRehearsalMark,
   clampVoiceLine, setDivisiPitch, updateDivisiPitch, removeDivisiLine,
+  addMidBarBreak, removeMidBarBreak, setMidBarBreakBarline,
 } from "@/src/model/mutations"
 import type { HitRegion } from "@/src/renderer/hit-testing"
 import { Button } from "@/components/ui/button"
@@ -57,7 +61,7 @@ import { useLandingSeenFlag } from "@/src/hooks/useLandingSeenFlag"
 import { Toaster } from "@/components/ui/toaster"
 import { SoftKeyboardButton } from "@/components/editor/soft-keyboard-button"
 import { toast } from "@/hooks/use-toast"
-import { collapseRejectMessage } from "@/src/model"
+import { collapseRejectMessage, midBarBreakRejectMessage } from "@/src/model"
 import type { CursorPosition, EditorState } from "@/src/store/useEditorStore"
 import { parseNotangka, serializeNotangka, type ExportPrefs } from "@/src/io/notangka-file"
 import { storeRecentScore, type RecentScoreEntry } from "@/src/io/recent-scores"
@@ -74,6 +78,10 @@ type ReplaceAction =
   | { kind: "importMusicXml" }
   | { kind: "recent"; entry: RecentScoreEntry }
 
+const MID_BAR_BARLINE_OPTIONS: [MidBarBreakBarline, string][] = [
+  ["none", "None"], ["normal", "Normal"], ["double", "Double"], ["final", "Final"], ["heavy", "Heavy"], ["double-heavy", "Double heavy"],
+]
+
 export default function NotAngkaEditor() {
   const { score, editorState, uiState, exportPrefs, setScore, setEditorState, setUiState, setExportPrefs } = useEditorStore()
   const { undo, redo, canUndo, canRedo } = useTemporalStore()
@@ -89,12 +97,14 @@ export default function NotAngkaEditor() {
 
   // Pass 1 runs here (not in ScoreCanvas) so the canvas and keyboard navigation read the
   // same plan — row membership for Part.hideWhenEmpty only exists after row packing.
-  const { plan, isPrinting } = useLayoutPlan(score, uiState.viewMode)
+  // Memoized on the stored value: a new object each render would recompute the print layout.
+  const pdfPrefs = useMemo(() => readPdfPrefs(exportPrefs), [exportPrefs])
+  const { plan, isPrinting, printLayout } = useLayoutPlan(score, uiState.viewMode, pdfPrefs)
   const isPartShownAt = useMemo(() => buildPartShownLookup(plan), [plan])
 
   // Right-click context menu region (M7.5): stashed as (partId, measureIndex) identifiers,
   // not object references, and re-validated through accessors before any item mutates.
-  const [contextMenuTarget, setContextMenuTarget] = useState<{ partId: string; measureIndex: number } | null>(null)
+  const [contextMenuTarget, setContextMenuTarget] = useState<{ partId: string; measureIndex: number; noteId?: string } | null>(null)
 
   // File open/save (M8): hidden file input for Open, plus two confirmation dialogs
   // gating destructive actions (discard-unsaved, invalid-file-load-anyway).
@@ -132,6 +142,13 @@ export default function NotAngkaEditor() {
 
   // MusicXML export (spec §3.19). The dialog holds the choices; this runs the serializer.
   const [musicXmlDialogOpen, setMusicXmlDialogOpen] = useState(false)
+  const [printDialogOpen, setPrintDialogOpen] = useState(false)
+
+  // Print from the dialog: save the settings. The dialog calls window.print() once it is gone.
+  const handlePrint = (prefs: PdfPrefs) => {
+    if (!samePdfPrefs(pdfPrefs, prefs)) setExportPrefs(withPdfPrefs(exportPrefs, prefs))
+    setPrintDialogOpen(false)
+  }
   const handleExportMusicXml = (prefs: MusicXmlPrefs, includedPartIds: string[]) => {
     let xml: string
     let archive: Uint8Array | null
@@ -724,7 +741,7 @@ export default function NotAngkaEditor() {
   const handleCanvasHit: ScoreCanvasProps["onHit"] = (region, gesture) => {
     if (gesture.kind === "contextmenu") {
       if (region.kind === "note" || region.kind === "collapsedBlock") {
-        setContextMenuTarget({ partId: region.partId, measureIndex: region.measureIndex })
+        setContextMenuTarget({ partId: region.partId, measureIndex: region.measureIndex, noteId: region.kind === "note" ? region.noteId : undefined })
       } else {
         setContextMenuTarget(null)
       }
@@ -787,6 +804,9 @@ export default function NotAngkaEditor() {
         return
       case "pageBreak":
         setScore(togglePageBreak(score, region.measureIndex).score)
+        return
+      case "midBarBreak":
+        setScore(removeMidBarBreak(score, region.measureIndex).score)
         return
       case "deadSpace":
         applyModeResult(deselectAll(score, editorState))   // same as Escape
@@ -871,6 +891,33 @@ export default function NotAngkaEditor() {
   const handleContextPageBreak = () => withValidTarget((t) => {
     setScore(togglePageBreakAfterMeasure(score, t.measureIndex).score)
   })
+
+  // Mid-bar break items: offered on a note, rest or dot that isn't its bar's last one.
+  const midBarTarget = (() => {
+    if (!contextMenuTarget?.noteId || score.measureProperties[contextMenuTarget.measureIndex]?.collapsed) return null
+    const { partId, measureIndex, noteId } = contextMenuTarget
+    const notes = partById(score, partId)?.measures[measureIndex]?.notes ?? []
+    const note = notes.find((candidate) => candidate.id === noteId)
+    const offset = eighthOffsetAfterNote(score, partId, measureIndex, noteId)
+    if (!note || offset === null || notes.filter((candidate) => candidate.voice === note.voice).at(-1) === note) return null
+    const existing = score.midBarBreaks.find((midBarBreak) => midBarBreak.measureIndex === measureIndex)
+    return { measureIndex, offset, existing: existing?.eighthOffset === offset ? existing : undefined }
+  })()
+
+  const handleContextMidBarBreak = (kind: MidBarBreak["kind"]) => {
+    if (!midBarTarget) return
+    const { measureIndex, offset, existing } = midBarTarget
+    if (existing?.kind === kind) {
+      setScore(removeMidBarBreak(score, measureIndex).score)
+      return
+    }
+    const result = addMidBarBreak(score, measureIndex, offset, kind)
+    if (result.rejected) {
+      toast({ title: "Can't break here", description: midBarBreakRejectMessage(result.rejected, result.partName), variant: "destructive" })
+      return
+    }
+    setScore(result.score)
+  }
 
   // Second entry point to the same panel a barline click opens.
   const handleContextMeasureProperties = () => withValidTarget((t) => {
@@ -1293,7 +1340,7 @@ export default function NotAngkaEditor() {
         onNewFile={handleNewFileRequest}
         onOpenFile={handleOpenFileRequest}
         onSaveFile={handleSaveFile}
-        onExportPdf={() => window.print()}
+        onExportPdf={() => setPrintDialogOpen(true)}
         onExportMusicXml={() => setMusicXmlDialogOpen(true)}
         onImportMusicXml={handleImportMusicXmlRequest}
         onUndo={() => undo()}   /* zundo's undo/redo take an optional steps count — the click MouseEvent must not leak into it */
@@ -1366,6 +1413,7 @@ export default function NotAngkaEditor() {
               score={score}
               plan={plan}
               isPrinting={isPrinting}
+              printLayout={printLayout}
               displaySettings={score.displaySettings}
               zoom={uiState.zoom}
               viewMode={uiState.viewMode}
@@ -1401,6 +1449,31 @@ export default function NotAngkaEditor() {
                 ? "Remove page break"
                 : "Force page break after this bar"}
             </ContextMenuItem>
+            {midBarTarget && (
+              <>
+                <ContextMenuItem onSelect={() => handleContextMidBarBreak("line")}>
+                  {midBarTarget.existing?.kind === "line" ? "Remove line break after this note" : "Force line break after this note"}
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={() => handleContextMidBarBreak("page")}>
+                  {midBarTarget.existing?.kind === "page" ? "Remove page break after this note" : "Force page break after this note"}
+                </ContextMenuItem>
+                {midBarTarget.existing && (
+                  <ContextMenuSub>
+                    <ContextMenuSubTrigger>Barline at this break</ContextMenuSubTrigger>
+                    <ContextMenuSubContent>
+                      <ContextMenuRadioGroup
+                        value={midBarTarget.existing.barline}
+                        onValueChange={(value) => setScore(setMidBarBreakBarline(score, midBarTarget.measureIndex, value as MidBarBreakBarline).score)}
+                      >
+                        {MID_BAR_BARLINE_OPTIONS.map(([value, label]) => (
+                          <ContextMenuRadioItem key={value} value={value}>{label}</ContextMenuRadioItem>
+                        ))}
+                      </ContextMenuRadioGroup>
+                    </ContextMenuSubContent>
+                  </ContextMenuSub>
+                )}
+              </>
+            )}
             <ContextMenuSeparator />
             <ContextMenuItem disabled={!contextMenuTarget} onSelect={handleContextMeasureProperties}>
               Measure properties…
@@ -1477,6 +1550,12 @@ export default function NotAngkaEditor() {
         onOpenChange={(open) => setUiState({ newScoreDialogOpen: open })}
         onCreateScore={handleCreateScore}
         onImportMusicXml={() => { setUiState({ newScoreDialogOpen: false }); runReplaceAction({ kind: "importMusicXml" }) }}
+      />
+      <PrintDialog
+        open={printDialogOpen}
+        onOpenChange={setPrintDialogOpen}
+        savedPrefs={pdfPrefs}
+        onPrint={handlePrint}
       />
       <MusicXmlExportDialog
         open={musicXmlDialogOpen}

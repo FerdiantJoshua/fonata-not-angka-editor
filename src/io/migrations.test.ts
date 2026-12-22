@@ -57,7 +57,7 @@ function makeLegacyRawScore(partsMeasures: ReturnType<typeof makeLegacy1_4Measur
 
 describe("resolveMigrationChain", () => {
   it("refuses a version newer than CURRENT_VERSION", () => {
-    const result = resolveMigrationChain("3.11")
+    const result = resolveMigrationChain("3.12")
     expect(result).toEqual({ ok: false, reason: "newer-version" })
   })
 

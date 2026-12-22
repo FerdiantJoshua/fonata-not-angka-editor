@@ -203,6 +203,7 @@ export function renderAnnotations(
   plan: LayoutPlan,
   score: Score,
   editorState: Pick<EditorState, "mode" | "cursorPosition" | "selectedAnnotationId" | "annotationBand">,
+  keepTextInsideMargin = false,   // print layout: a text mark never passes the right margin
 ): React.ReactElement[][] {
   const elements: React.ReactElement[][] = plan.pages.map(() => [])
   const ds = score.displaySettings
@@ -210,11 +211,14 @@ export function renderAnnotations(
 
   // noteId → { NoteLayout, RowLayout }
   const noteMap = new Map<string, AnchorHit>()
-  // measureIndex → { MeasureLayout, RowLayout }
+  // measureIndex → { MeasureLayout, RowLayout }. A split bar: measureMap holds its head (left-aligned
+  // marks), measureEndMap its tail (right-aligned marks). Otherwise both hold the one entry.
   const measureMap = new Map<number, { ml: MeasureLayout; row: RowLayout }>()
+  const measureEndMap = new Map<number, { ml: MeasureLayout; row: RowLayout }>()
   for (const row of flattenRows(plan)) {
     for (const ml of row.measures) {
-      measureMap.set(ml.measureIndex, { ml, row })
+      if (ml.piece?.role !== "tail") measureMap.set(ml.measureIndex, { ml, row })
+      measureEndMap.set(ml.measureIndex, { ml, row })
       for (const id in ml.noteLayouts) {
         noteMap.set(id, { nl: ml.noteLayouts[id], row })
       }
@@ -228,7 +232,7 @@ export function renderAnnotations(
   // Left-aligned navigation marks (segno) anchor just inside the measure's left barline.
   function resolveAnchor(a: Annotation): { x: number; row: RowLayout } | null {
     if (a.type === "navigation") {
-      const mhit = measureMap.get(a.measureIndex)
+      const mhit = (isRightAlignedNavigation(a) ? measureEndMap : measureMap).get(a.measureIndex)
       if (!mhit) return null
       if (isRightAlignedNavigation(a)) return { x: mhit.ml.x + mhit.ml.width, row: mhit.row }
       return { x: mhit.ml.x + MEASURE_LEFT_PAD, row: mhit.row }
@@ -382,11 +386,17 @@ export function renderAnnotations(
     const annotationFontSize = fontSize * fontSizeMultiplier
     const bold = a.type === "dynamic" || isNavigation || (a.bold ?? false)
     const italic = isNavigation ? false : a.type === "dynamic" ? true : a.italic
-    const textAnchor = isRightAligned ? "end" : "start"
     const cueSegments = a.type === "modulationCue" ? parseCue(a.value) : null
     const drawCueSegments = cueSegments !== null && hasMarkedNumeral(cueSegments)
     const w = drawCueSegments ? cueWidth(cueSegments, annotationFontSize, bold, italic) : measureText(text, annotationFontSize, bold, italic)
-    const boxX = isRightAligned ? anchor.x - w : anchor.x
+    // Too wide for the space left: end at the margin instead. "end" anchoring lands it exactly,
+    // whatever the measured width.
+    const rightMargin = plan.canvasWidth - plan.marginsPx.right
+    const pulledIn = keepTextInsideMargin && a.type === "text" && anchor.x + w > rightMargin
+    const endAnchored = isRightAligned || pulledIn
+    const textX = pulledIn ? rightMargin : anchor.x
+    const textAnchor = endAnchored ? "end" : "start"
+    const boxX = endAnchored ? textX - w : textX
     const boxKey = `${anchor.row.rowIndex}:${a.partId ?? "__sys__"}`
     if (!pointBoxesByRowGroup.has(boxKey)) pointBoxesByRowGroup.set(boxKey, [])
     pointBoxesByRowGroup.get(boxKey)!.push({ level: stackIdx, left: boxX, right: boxX + w })
@@ -440,7 +450,7 @@ export function renderAnnotations(
     pageElements.push(
       <text
         key={`ann-${a.id}`}
-        x={anchor.x}
+        x={textX}
         y={stackedBaseline}
         textAnchor={textAnchor}
         dominantBaseline="auto"
@@ -544,9 +554,10 @@ export function renderAnnotations(
 
     function fractionAtRowStart(rowIndex: number): number {
       const row = rows.find((r) => r.rowIndex === rowIndex)
-      const firstMeasureIdx = row?.measures[0]?.measureIndex
-      if (firstMeasureIdx === undefined) return 0
-      const q = cumQuartersBeforeMeasure[firstMeasureIdx] ?? 0
+      const firstMeasure = row?.measures[0]
+      if (!firstMeasure) return 0
+      // A row that starts mid-bar starts that far into the bar.
+      const q = (cumQuartersBeforeMeasure[firstMeasure.measureIndex] ?? 0) + (firstMeasure.piece?.startTick ?? 0) / firstMeasure.division
       return Math.max(0, Math.min(1, (q - startQ) / totalSpanQ))
     }
 

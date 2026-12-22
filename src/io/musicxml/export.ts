@@ -20,7 +20,7 @@ import {
 } from "./pitch"
 import { partPrefsFor, type MusicXmlClef, type MusicXmlPrefs } from "./prefs"
 import {
-  applyTieTargets, assignPartBeams, buildPartEvents, partDivisions, type ExportNote, type PartEvents,
+  applyTieTargets, assignPartBeams, buildPartEvents, middleBarlineOnsets, partDivisions, type ExportNote, type PartEvents,
 } from "./rhythm"
 import {
   buildNotePositions, buildPartItems, collectCarrierPositions, placeTimeline, type NotePosition,
@@ -402,6 +402,8 @@ function buildPart(part: Part, partId: string, context: PartBuildContext): XmlNo
   const timeSignatures = effectiveTimeSignatures(score)
   const pickup = hasPickup(score)
 
+  const middleBarlines = middleBarlineOnsets(score, divisions)
+
   const measures = part.measures.map((_, measureIndex) => {
     const property = score.measureProperties[measureIndex]
     const keyName = context.keyNames[measureIndex]
@@ -434,9 +436,14 @@ function buildPart(part: Part, partId: string, context: PartBuildContext): XmlNo
       ])
       : null
 
+    const middle = middleBarlines.get(measureIndex)
+    const middleBarline = (onset: number): XmlNode[] => middle?.onset === onset
+      ? [el("barline", { location: "middle" }, [el("bar-style", {}, BAR_STYLE[middle.barline] ?? "regular")])]
+      : []
+
     const music = placeTimeline(
       partEvents.measures[measureIndex],
-      (event) => noteNodesFor(event, noteContext),
+      (event) => [...middleBarline(event.onset), ...noteNodesFor(event, noteContext)],
       items.get(measureIndex) ?? [],
     )
 

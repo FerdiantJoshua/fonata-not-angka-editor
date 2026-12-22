@@ -17,6 +17,7 @@ const EXTEND_DOT_DIAMETER = 1.2        // px — stroke width; with round caps a
 const EXTEND_DOT_GAP = 4.5             // px — dot centre to dot centre
 const EXTEND_EDGE_GAP = 3              // px — breathing room between a melisma line and the text/note it meets
 const CARET_WIDTH = 1
+const VERSE_NUMBER_GAP = 4                 // px between a printed verse number and the row's left edge
 
 // ── Cached canvas text measurement ──────────────────────────────────────────────
 const _measureCache = new Map<string, number>()
@@ -44,6 +45,42 @@ interface SlotEntry {
   id: string
   nl: NoteLayout
   row: RowLayout
+}
+
+// Print layout only: `1.` `2.` … left of a row, on each verse's baseline, for a part that shows
+// text in two or more verses there.
+export function renderVerseNumbers(plan: LayoutPlan, score: Score): React.ReactElement[][] {
+  const elements: React.ReactElement[][] = plan.pages.map(() => [])
+  const fontSize = resolveLyricFontSize(score.displaySettings)
+
+  for (const row of flattenRows(plan)) {
+    const noteIds = row.measures.flatMap((measure) => Object.keys(measure.noteLayouts))
+    for (const part of score.parts) {
+      const tops = row.partLyricTops[part.id]
+      if (!tops) continue
+      const sungVerses = part.lyricLines.flatMap((verse, verseIndex) =>
+        tops[verseIndex] !== undefined && noteIds.some((id) => !!verse.syllables[id]?.text) ? [verseIndex] : [])
+      if (sungVerses.length < 2) continue
+      for (const verseIndex of sungVerses) {
+        elements[row.pageIndex].push(
+          <text
+            key={`verse-r${row.rowIndex}-${part.id}-${verseIndex}`}
+            x={row.contentX - VERSE_NUMBER_GAP}
+            y={tops[verseIndex]}
+            textAnchor="end"
+            dominantBaseline="auto"
+            fontFamily={SCORE_FONT}
+            fontSize={fontSize}
+            fontWeight="bold"
+            fill={LYRIC_TEXT_FILL}
+          >
+            {`${part.lyricLines[verseIndex].verseNumber}.`}
+          </text>,
+        )
+      }
+    }
+  }
+  return elements
 }
 
 export function renderLyrics(

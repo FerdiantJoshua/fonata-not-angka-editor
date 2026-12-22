@@ -1,5 +1,5 @@
-import type { Score, Note, Part, Annotation, LyricLine, PartShownLookup, ChordSymbol } from "@/src/model"
-import { computeNoteTicks, computeDivision, expectedMeasureLength, hasPickup, measureCount, voiceLineCount, voiceLinePitch, chordSlotTicks, chordTicksPerLayoutTick, buildTieTargets } from "@/src/model/accessors"
+import type { Score, Note, Part, Annotation, LyricLine, PartShownLookup, ChordSymbol, MidBarBreak } from "@/src/model"
+import { computeNoteTicks, computeDivision, expectedMeasureLength, hasPickup, measureCount, voiceLineCount, voiceLinePitch, chordSlotTicks, chordTicksPerLayoutTick, buildTieTargets, activeMidBarBreaks } from "@/src/model/accessors"
 import { parseCue, cueHasDotsBelow } from "./cue-syntax"
 import { chordTextWidth } from "./chord-text"
 import {
@@ -43,6 +43,15 @@ export interface NoteLayout {
   overlineCount: number
 }
 
+// One half of a bar split by a mid-bar break: the head ends a row, the tail starts the next.
+// Ticks are bar-relative in the bar's layout division; startTick is included, endTick is not.
+export interface MeasurePiece {
+  role: "head" | "tail"
+  startTick: number
+  endTick: number
+  kind: MidBarBreak["kind"]
+}
+
 export interface MeasureLayout {
   measureIndex: number
   x: number        // absolute SVG x (left edge of measure)
@@ -50,6 +59,7 @@ export interface MeasureLayout {
   tickSlots: TickSlot[]
   noteLayouts: Record<string, NoteLayout>  // noteId → NoteLayout
   division: number
+  piece?: MeasurePiece   // absent = the whole bar
   // When set, stands in for `collapsedCount` consecutive rest-only measures; no TickSlots/noteLayouts.
   isCollapsedBlock?: boolean
   collapsedCount?: number
@@ -115,6 +125,8 @@ interface PrelimMeasure {
   division: number
   noteTickMap: Map<string, { tickOffset: number; voice: number; partId: string }>
   hasShownChord: boolean   // at least one chord is drawn in this measure (showChords on, chord before the content end)
+  shownChordTicks: number[]   // layout ticks of the drawn chords, so a split can tell which piece has one
+  piece?: MeasurePiece
   isCollapsedBlock?: boolean
   collapsedCount?: number
 }
@@ -311,6 +323,11 @@ export const HEADER_TEMPO_LINE_FONT_SCALE = 0.9
 export const HEADER_TEMPO_LINE_GAP = 4
 const HEADER_BOTTOM_GAP = 10             // px — gap before the first row
 
+// Height of the header's tempo line. The print layout takes it back when key and tempo share a line.
+export function headerTempoLineHeight(fontSize: number): number {
+  return fontSize * HEADER_TEMPO_LINE_FONT_SCALE + HEADER_TEMPO_LINE_GAP
+}
+
 export function creditLineStep(fontSize: number): number {
   return fontSize * HEADER_ATTRIBUTION_FONT_SCALE + HEADER_CREDIT_LINE_GAP
 }
@@ -342,7 +359,7 @@ function estimateHeaderHeight(score: Score): number {
   const creditLineCount = Math.max(left.length, right.length)
   if (creditLineCount > 0) h += score.displaySettings.titleCreditGap + fontSize * HEADER_ATTRIBUTION_FONT_SCALE + (creditLineCount - 1) * creditLineStep(fontSize)
   h += fontSize * HEADER_KEYLINE_FONT_SCALE + HEADER_KEYLINE_GAP
-  h += fontSize * HEADER_TEMPO_LINE_FONT_SCALE + HEADER_TEMPO_LINE_GAP
+  h += headerTempoLineHeight(fontSize)
   h += HEADER_BOTTOM_GAP
   return Math.ceil(h)
 }
@@ -551,6 +568,7 @@ function buildPrelimMeasures(
           division: DEFAULT_DIVISION,
           noteTickMap: new Map(),
           hasShownChord: false,
+          shownChordTicks: [],
           isCollapsedBlock: true,
           collapsedCount: count,
         })
@@ -672,6 +690,7 @@ function buildPrelimMeasures(
       division,
       noteTickMap,
       hasShownChord: chordWidthAtTick.size > 0,
+      shownChordTicks: [...chordWidthAtTick.keys()],
     })
   }
 
@@ -725,6 +744,39 @@ function computeInvalidMeasures(
   return invalid
 }
 
+// ── Phase 1c: split bars at mid-bar breaks ──────────────────────────────────
+
+// Each broken bar becomes a head and a tail. Tick offsets stay bar-relative, so beats, beams
+// and chords need no change. Only the tail's slot x restarts at the left pad.
+function splitAtMidBarBreaks(prelimMeasures: PrelimMeasure[], score: Score): PrelimMeasure[] {
+  const breakByMeasure = new Map(activeMidBarBreaks(score).map((midBarBreak) => [midBarBreak.measureIndex, midBarBreak]))
+  if (breakByMeasure.size === 0) return prelimMeasures
+
+  return prelimMeasures.flatMap((pm) => {
+    const midBarBreak = breakByMeasure.get(pm.measureIndex)
+    if (!midBarBreak || pm.isCollapsedBlock) return [pm]
+    const splitTick = midBarBreak.eighthOffset * (pm.division / 2)
+
+    const buildPiece = (role: MeasurePiece["role"], startTick: number, endTick: number): PrelimMeasure => {
+      const inPiece = (tick: number) => tick >= startTick && tick < endTick
+      const ownSlots = pm.tickSlots.filter((slot) => inPiece(slot.tickOffset))
+      const shift = ownSlots.length > 0 ? ownSlots[0].x - MEASURE_LEFT_PAD : 0
+      const tickSlots = ownSlots.map((slot) => ({ ...slot, x: slot.x - shift }))
+      const shownChordTicks = pm.shownChordTicks.filter(inPiece)
+      return {
+        ...pm,
+        width: MEASURE_LEFT_PAD + tickSlots.reduce((sum, slot) => sum + slot.width, 0) + MEASURE_RIGHT_PAD,
+        tickSlots,
+        noteTickMap: new Map([...pm.noteTickMap].filter(([, info]) => inPiece(info.tickOffset))),
+        shownChordTicks,
+        hasShownChord: shownChordTicks.length > 0,
+        piece: { role, startTick, endTick, kind: midBarBreak.kind },
+      }
+    }
+    return [buildPiece("head", 0, splitTick), buildPiece("tail", splitTick, Number.POSITIVE_INFINITY)]
+  })
+}
+
 // ── Phase 2: pack measures into rows ────────────────────────────────────────
 
 // A collapsed block is atomic, so a lineBreaks entry inside it maps to the group's first measure.
@@ -756,15 +808,17 @@ function packMeasuresIntoRows(
   for (let mi = 0; mi < prelimMeasures.length; mi++) {
     const pm = prelimMeasures[mi]
 
-    // Forced line break
-    if (pmHasForcedBreak(pm, lineBreakSet) && currentGroup.length > 0) {
+    // Forced line break. A tail always starts a row.
+    const startsRow = pm.piece?.role === "tail" || pmHasForcedBreak(pm, lineBreakSet)
+    if (startsRow && currentGroup.length > 0) {
       rowGroups.push({ measures: currentGroup })
       currentGroup = []
       currentGroupWidth = 0
     }
 
-    // (a) Hard cap before appending. Pickup bar 0 gets one extra slot.
-    const rowCap = measuresPerRow + (pickupBar && currentGroup[0]?.measureIndex === 0 ? 1 : 0)
+    // (a) Hard cap before appending. A leading tail or the pickup bar doesn't count toward it.
+    const hasFreeSlot = currentGroup[0]?.piece?.role === "tail" || (pickupBar && currentGroup[0]?.measureIndex === 0)
+    const rowCap = measuresPerRow + (hasFreeSlot ? 1 : 0)
     if (currentGroup.length === rowCap) {
       rowGroups.push({ measures: currentGroup })
       currentGroup = []
@@ -809,20 +863,18 @@ export function annotationAlignment(a: Annotation): "left" | "right" {
 // into the same lines where they fit (packAnnotationLanes).
 function computeLaneDepths(
   annotations: Annotation[],
-  groupMeasureIdxs: Set<number>,
+  isInRow: (annotation: Annotation) => boolean,
   noteOrderMap: Map<string, number>,
-  rowMinMeasure: number,
-  rowMaxMeasure: number,
+  rowRange: RowRange,
 ): { partLaneDepths: Record<string, number>; sysLaneDepth: number } {
-  const rowStart = noteOrderKey(rowMinMeasure, 0)
-  const rowEnd = noteOrderKey(rowMaxMeasure, ORDER_MEASURE_MULT - 1)
+  const { start: rowStart, end: rowEnd } = rowRange
 
   // Points: level = index among marks on the same slot, in annotation order (as the renderer).
   const pointsByGroup = new Map<string, LanePoint[]>()
   const slotCount = new Map<string, number>()
   for (const a of annotations) {
     if (a.endNoteId !== null || a.type === "rehearsal") continue
-    if (!groupMeasureIdxs.has(a.measureIndex)) continue
+    if (!isInRow(a)) continue
     const groupKey = a.partId ?? "__sys__"
     const slotKey = `${groupKey}:${a.measureIndex}:${a.noteId ?? ""}:${annotationAlignment(a)}`
     const level = slotCount.get(slotKey) ?? 0
@@ -862,9 +914,14 @@ function computeAnnotationBandMetrics(
   groupMeasureIdxs: Set<number>,
   fontSize: number,
   noteOrderMap: Map<string, number>,
-  rowMinMeasure: number,
-  rowMaxMeasure: number,
+  rowRange: RowRange,
 ): AnnotationBandMetrics {
+  // A point mark belongs to the row that holds its score position: for a split bar, one piece.
+  const isInRow = (a: Annotation): boolean => {
+    if (!groupMeasureIdxs.has(a.measureIndex)) return false
+    const order = pointAnnotationOrder(a, a.noteId ? noteOrderMap.get(a.noteId) : undefined)
+    return order >= rowRange.start && order <= rowRange.end
+  }
   const annFontSize = fontSize * ANNOTATION_FONT_SCALE
   const bandH = annFontSize + ANNOTATION_BAND_BOTTOM_GAP
   const ascent = annFontSize
@@ -876,7 +933,7 @@ function computeAnnotationBandMetrics(
     const groupCount = new Map<string, number>()
     for (const a of annotations) {
       if (a.endNoteId !== null) continue
-      if (!groupMeasureIdxs.has(a.measureIndex) || a.partId === null) continue
+      if (!isInRow(a) || a.partId === null) continue
       const key = `${a.partId}:${a.measureIndex}:${a.noteId ?? ""}:${annotationAlignment(a)}`
       groupCount.set(key, (groupCount.get(key) ?? 0) + 1)
     }
@@ -893,7 +950,7 @@ function computeAnnotationBandMetrics(
     for (const a of annotations) {
       if (a.endNoteId !== null) continue
       if (a.type === "rehearsal") continue   // own band at the top of the stack, never packed into the system band
-      if (!groupMeasureIdxs.has(a.measureIndex) || a.partId !== null) continue
+      if (!isInRow(a) || a.partId !== null) continue
       const key = `${a.measureIndex}:${a.noteId ?? ""}:${annotationAlignment(a)}`
       groupCount.set(key, (groupCount.get(key) ?? 0) + 1)
     }
@@ -902,13 +959,13 @@ function computeAnnotationBandMetrics(
     }
   }
 
-  const { partLaneDepths, sysLaneDepth } = computeLaneDepths(annotations, groupMeasureIdxs, noteOrderMap, rowMinMeasure, rowMaxMeasure)
+  const { partLaneDepths, sysLaneDepth } = computeLaneDepths(annotations, isInRow, noteOrderMap, rowRange)
 
   // Low dots hang below the baseline: grow the band. Same parseCue as the renderer.
   const partCueExtra: Record<string, number> = {}
   let sysCueExtra = 0
   for (const a of annotations) {
-    if (a.type !== "modulationCue" || !groupMeasureIdxs.has(a.measureIndex)) continue
+    if (a.type !== "modulationCue" || !isInRow(a)) continue
     if (!cueHasDotsBelow(parseCue(a.value))) continue
     if (a.partId === null) sysCueExtra = CUE_LOW_DOT_EXTENT
     else partCueExtra[a.partId] = CUE_LOW_DOT_EXTENT
@@ -945,6 +1002,7 @@ function computeAnnotationBandMetrics(
 function groupHasChangeLabel(score: Score, group: RowGroup): boolean {
   // A collapsed block's measureIndex = its first measure. That measure's key/meter change labels the block.
   for (const pm of group.measures) {
+    if (pm.piece?.role === "tail") continue   // the label draws over the head
     const mp = score.measureProperties[pm.measureIndex]
     if (mp?.keyChange || mp?.timeSignatureChange) return true
   }
@@ -1018,19 +1076,45 @@ function resolvePartAnnotationBandH(
 
 // ── Per-row part sets (hideWhenEmpty) ───────────────────────────────────────
 
+// A row's span in score order (noteOrderKey scale), both ends included.
+interface RowRange {
+  start: number
+  end: number
+}
+
+function rowRangeOf(group: RowGroup): RowRange {
+  const first = group.measures[0]
+  const last = group.measures[group.measures.length - 1]
+  const lastMeasureIndex = last.measureIndex + (last.isCollapsedBlock ? (last.collapsedCount ?? 1) - 1 : 0)
+  return {
+    start: noteOrderKey(first.measureIndex, first.piece?.startTick ?? 0),
+    end: last.piece?.role === "head"
+      ? noteOrderKey(last.measureIndex, last.piece.endTick) - 1
+      : noteOrderKey(lastMeasureIndex, ORDER_MEASURE_MULT - 1),
+  }
+}
+
 // Empty in a row = only rests (or rest dots) in all voices, and no annotation/span/slur anchored in or crossing the row.
 function isPartEmptyInRange(
   score: Score,
   part: Part,
-  minMeasure: number,
-  maxMeasure: number,
+  rowRange: RowRange,
   noteOrderMap: Map<string, number>,
 ): boolean {
+  const { start: rowStart, end: rowEnd } = rowRange
+  const minMeasure = Math.floor(rowStart / ORDER_MEASURE_MULT)
+  const maxMeasure = Math.floor(rowEnd / ORDER_MEASURE_MULT)
   for (let measureIndex = minMeasure; measureIndex <= maxMeasure; measureIndex++) {
     const measure = part.measures[measureIndex]
     if (!measure) continue
     const lastNonDotType = new Map<number, Note["type"]>()
     for (const note of measure.notes) {
+      // The other piece of a split bar doesn't count, but its notes still set what a dot extends.
+      const order = noteOrderMap.get(note.id)
+      if (order !== undefined && (order < rowStart || order > rowEnd)) {
+        if (note.type !== "dot") lastNonDotType.set(note.voice, note.type)
+        continue
+      }
       if (note.type === "note") return false
       if (note.type === "dot") {
         // A dot with no earlier note in its voice in this measure is treated as content (conservative).
@@ -1041,8 +1125,6 @@ function isPartEmptyInRange(
     }
   }
 
-  const rowStart = noteOrderKey(minMeasure, 0)
-  const rowEnd = noteOrderKey(maxMeasure, ORDER_MEASURE_MULT - 1)
   const overlapsRow = (startNoteId: string | null, endNoteId: string | null): boolean => {
     if (startNoteId === null || endNoteId === null) return false
     const startOrder = noteOrderMap.get(startNoteId)
@@ -1054,7 +1136,8 @@ function isPartEmptyInRange(
   for (const annotation of score.annotations) {
     if (annotation.partId !== part.id) continue
     if (annotation.endNoteId === null) {
-      if (annotation.measureIndex >= minMeasure && annotation.measureIndex <= maxMeasure) return false
+      const order = pointAnnotationOrder(annotation, annotation.noteId ? noteOrderMap.get(annotation.noteId) : undefined)
+      if (order >= rowStart && order <= rowEnd) return false
     } else if (overlapsRow(annotation.noteId, annotation.endNoteId)) {
       return false
     }
@@ -1071,13 +1154,12 @@ function computeRowPartSet(
   score: Score,
   visibleParts: Part[],
   rowIndex: number,
-  minMeasure: number,
-  maxMeasure: number,
+  rowRange: RowRange,
   noteOrderMap: Map<string, number>,
 ): Part[] {
   if (rowIndex === 0 && score.displaySettings.showAllPartsOnFirstSystem) return visibleParts
   const shown = visibleParts.filter(
-    (part) => !part.hideWhenEmpty || !isPartEmptyInRange(score, part, minMeasure, maxMeasure, noteOrderMap)
+    (part) => !part.hideWhenEmpty || !isPartEmptyInRange(score, part, rowRange, noteOrderMap)
   )
   return shown.length > 0 ? shown : visibleParts.slice(0, 1)
 }
@@ -1090,7 +1172,11 @@ export function buildPartShownLookup(plan: LayoutPlan): PartShownLookup {
     const shown = new Set(row.partOrder)
     for (const measure of row.measures) {
       const span = measure.isCollapsedBlock ? (measure.collapsedCount ?? 1) : 1
-      for (let offset = 0; offset < span; offset++) shownByMeasure.set(measure.measureIndex + offset, shown)
+      // A split bar sits in two rows: a part is shown when either row shows it.
+      for (let offset = 0; offset < span; offset++) {
+        const index = measure.measureIndex + offset
+        shownByMeasure.set(index, new Set([...(shownByMeasure.get(index) ?? []), ...shown]))
+      }
     }
   }
   return (partId, measureIndex) => {
@@ -1134,11 +1220,9 @@ function collectBelowArcSpans(score: Score): BelowArcSpan[] {
 function partsWithBelowArcs(
   spans: BelowArcSpan[],
   noteOrderMap: Map<string, number>,
-  minMeasure: number,
-  maxMeasure: number,
+  rowRange: RowRange,
 ): Set<string> {
-  const rowStart = noteOrderKey(minMeasure, 0)
-  const rowEnd = noteOrderKey(maxMeasure, ORDER_MEASURE_MULT - 1)
+  const { start: rowStart, end: rowEnd } = rowRange
   const result = new Set<string>()
   for (const span of spans) {
     const startOrder = noteOrderMap.get(span.startNoteId)
@@ -1161,9 +1245,15 @@ function belowArcH(notes: Note[], linePitch: number): number {
   return maxH + BELOW_ARC_DIP_H + BELOW_ARC_LYRIC_GAP
 }
 
-// Every note of `part` inside the row's non-collapsed measures.
+// The notes of `part` drawn in one non-collapsed measure entry: for a split bar, one piece's notes.
+function pieceNotes(pm: PrelimMeasure, part: Part): Note[] {
+  if (pm.isCollapsedBlock) return []
+  const notes = part.measures[pm.measureIndex]?.notes ?? []
+  return pm.piece ? notes.filter((note) => pm.noteTickMap.has(note.id)) : notes
+}
+
 function rowPartNotes(group: RowGroup, part: Part): Note[] {
-  return group.measures.flatMap((pm) => (pm.isCollapsedBlock ? [] : (part.measures[pm.measureIndex]?.notes ?? [])))
+  return group.measures.flatMap((pm) => pieceNotes(pm, part))
 }
 
 function computePartHeightBudgets(
@@ -1191,15 +1281,10 @@ function computePartHeightBudgets(
     let belowH = (fontSize - numeralCapH(fontSize)) + NOTE_BOTTOM_CLEARANCE
     const linePitch = divisiLinePitch(rowPartNotes(group, part), fontSize)
     let stackHalfH = 0  // tallest split note's half-stack above the baseline
-    for (const pm of group.measures) {
-      if (pm.isCollapsedBlock) continue  // no note content renders inside a collapsed block
-      const m = part.measures[pm.measureIndex]
-      if (!m) continue
-      for (const note of m.notes) {
-        stackHalfH = Math.max(stackHalfH, ((voiceLineCount(note) - 1) / 2) * linePitch)
-        aboveH = Math.max(aboveH, noteAboveBaselineH(note, fontSize, linePitch))
-        belowH = Math.max(belowH, noteBelowBaselineH(note, fontSize, linePitch))
-      }
+    for (const note of rowPartNotes(group, part)) {
+      stackHalfH = Math.max(stackHalfH, ((voiceLineCount(note) - 1) / 2) * linePitch)
+      aboveH = Math.max(aboveH, noteAboveBaselineH(note, fontSize, linePitch))
+      belowH = Math.max(belowH, noteBelowBaselineH(note, fontSize, linePitch))
     }
     if (belowArcParts.has(part.id)) belowH = Math.max(belowH, belowArcH(rowPartNotes(group, part), linePitch))
     // Reserved before the first-part logic below, so the band stack is pushed up past the arc too.
@@ -1307,14 +1392,9 @@ function computeRowPositions(
     const contentBottom = partBaselines[part.id] + maxBelow[part.id]
     let lyricBandH = 0
     const verseHasContentInRow = (lyricLine: LyricLine): boolean =>
-      group.measures.some((pm) => {
-        if (pm.isCollapsedBlock) return false
-        const m = part.measures[pm.measureIndex]
-        if (!m) return false
-        return m.notes.some((note) => {
-          const syl = lyricLine.syllables[note.id]
-          return syl != null && (syl.text !== "" || !!syl.connector)
-        })
+      rowPartNotes(group, part).some((note) => {
+        const syl = lyricLine.syllables[note.id]
+        return syl != null && (syl.text !== "" || !!syl.connector)
       })
     // hideEmptyVerses: each verse is reserved only if it has content in this row.
     // Off (or falsy): all-or-nothing — reserve every verse as soon as any one of them
@@ -1435,6 +1515,7 @@ function buildMeasureLayout(
     tickSlots: pm.tickSlots,
     noteLayouts,
     division: pm.division,
+    ...(pm.piece ? { piece: pm.piece } : {}),
   }
 }
 
@@ -1470,7 +1551,8 @@ export function computeLayout(
 
   const prelimMeasures = buildPrelimMeasures(score, visibleParts, numMeasures, measureText)
   const invalidMeasures = computeInvalidMeasures(score, visibleParts, prelimMeasures)
-  const rowGroups = packMeasuresIntoRows(prelimMeasures, score.lineBreaks, score.pageBreaks, score.measuresPerRow, maxRowWidth, hasPickup(score))
+  const pieces = splitAtMidBarBreaks(prelimMeasures, score)
+  const rowGroups = packMeasuresIntoRows(pieces, score.lineBreaks, score.pageBreaks, score.measuresPerRow, maxRowWidth, hasPickup(score))
 
   // Whole-score noteId → order key, needed before Phase 4's pixel geometry exists.
   const noteOrderMap = new Map<string, number>()
@@ -1500,31 +1582,30 @@ export function computeLayout(
     const group = rowGroups[ri]
     const contentX = marginsPx.left + labelColWidth
     const groupMeasureIdxs = new Set(group.measures.map((pm) => pm.measureIndex))
-    const groupFirstMeasureIndex = group.measures[0]?.measureIndex
-    const lastPm = group.measures[group.measures.length - 1]
-    const rowMinMeasure = groupFirstMeasureIndex ?? 0
-    const rowMaxMeasure = lastPm ? lastPm.measureIndex + (lastPm.isCollapsedBlock ? (lastPm.collapsedCount ?? 1) - 1 : 0) : rowMinMeasure
+    const firstPm = group.measures[0]
+    const rowRange = rowRangeOf(group)
 
     const annMetrics = computeAnnotationBandMetrics(
       score.annotations,
       groupMeasureIdxs,
       displaySettings.fontSize,
       noteOrderMap,
-      rowMinMeasure,
-      rowMaxMeasure,
+      rowRange,
     )
+    // Marks anchored to a bar's start (rehearsal) draw over its head, never its tail.
+    const startingMeasureIdxs = new Set(group.measures.filter((pm) => pm.piece?.role !== "tail").map((pm) => pm.measureIndex))
     const bands: TopBandHeights = {
-      rehearsalBandH: computeRehearsalBandH(score, groupMeasureIdxs, displaySettings.fontSize),
+      rehearsalBandH: computeRehearsalBandH(score, startingMeasureIdxs, displaySettings.fontSize),
       labelBandH: computeLabelBandH(score, group, displaySettings.fontSize),
       voltaBandH: computeVoltaBandH(score, group, displaySettings.fontSize),
       chordBandH: computeChordBandH(group, displaySettings.fontSize),
     }
     // Hiding is vertical only: packing and widths above used every visible part; from here on
     // this row's own part set drives positions and the first-part anchors.
-    const rowParts = computeRowPartSet(score, visibleParts, ri, rowMinMeasure, rowMaxMeasure, noteOrderMap)
+    const rowParts = computeRowPartSet(score, visibleParts, ri, rowRange, noteOrderMap)
     const rowPartOrder = rowParts.map((p) => p.id)
-    const belowArcParts = partsWithBelowArcs(belowArcSpans, noteOrderMap, rowMinMeasure, rowMaxMeasure)
-    const aboveArcParts = partsWithBelowArcs(aboveSlurSpans, noteOrderMap, rowMinMeasure, rowMaxMeasure)
+    const belowArcParts = partsWithBelowArcs(belowArcSpans, noteOrderMap, rowRange)
+    const aboveArcParts = partsWithBelowArcs(aboveSlurSpans, noteOrderMap, rowRange)
     const heights = computePartHeightBudgets(group, rowParts, rowPartOrder, annMetrics, bands, displaySettings, belowArcParts, aboveArcParts)
 
     // computeRowPositions is additive in rowY, so a y=0 trial call gives the row's true
@@ -1534,7 +1615,10 @@ export function computeLayout(
 
     if (viewMode !== "pageless") {
       const atPageTop = Math.abs(rowY - pageContentTop(pageIndex)) < 0.01
-      const forcedBreak = groupFirstMeasureIndex !== undefined && forcedPageBreakSet.has(groupFirstMeasureIndex)
+      // A tail takes its page break from the mid-bar break; the bar's own page break applies to the head.
+      const forcedBreak = firstPm.piece?.role === "tail"
+        ? firstPm.piece.kind === "page"
+        : forcedPageBreakSet.has(firstPm.measureIndex)
       // Skip the overflow check at a page's content top — an oversize row gets placed once
       // and allowed to overflow, never bounced to another page.
       if (!atPageTop && (forcedBreak || rowY + thisRowH > pageContentBottom(pageIndex))) {

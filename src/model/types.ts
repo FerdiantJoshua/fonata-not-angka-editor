@@ -24,6 +24,16 @@ export interface KeySignature {
 // v1 implements "do" and "la". Others reserved.
 export type TonicMode = "do" | "la" | "sol" | "mi" | "re" | "fa" | "ti"
 
+// A line or page break inside a bar (v3.11). The bar stays whole; only its drawing is split.
+export type MidBarBreakBarline = BarlineType | "none"
+
+export interface MidBarBreak {
+  measureIndex: number
+  eighthOffset: number   // whole eighth notes from the bar's start, >= 1
+  kind: "line" | "page"
+  barline: MidBarBreakBarline   // drawn at the break
+}
+
 export interface Score {
   id: string
   version: string
@@ -43,6 +53,7 @@ export interface Score {
   measuresPerRow: number
   lineBreaks: number[]
   pageBreaks: number[]   // sorted measure indices (0-based) where a page break is forced before that measure — mirrors lineBreaks; implies a row break too
+  midBarBreaks: MidBarBreak[]   // sorted by measureIndex, at most one per bar; v3.11
   slurs: Slur[]
   annotations: Annotation[]
   voltas: Volta[]

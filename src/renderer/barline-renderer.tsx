@@ -3,7 +3,7 @@ import { BAR_NUMBER_BOX_WIDTH, BAR_NUMBER_BOX_HEIGHT_EXTRA, SCORE_FONT } from "@
 import { displayBarNumber } from "@/src/model/accessors"
 import type { LayoutPlan, MeasureLayout, RowLayout } from "./layout"
 import { flattenRows } from "./layout"
-import { lineBreakHitValue, pageBreakHitValue, barlineHitValue } from "./hit-testing"
+import { lineBreakHitValue, pageBreakHitValue, barlineHitValue, midBarBreakHitValue } from "./hit-testing"
 import { resolveBoundaryGlyph, type BoundaryLeft, type BoundaryRight, type BoundaryPosition, type GlyphPart } from "./barline-glyphs"
 
 // ── Module constants ─────────────────────────────────────────────────────────
@@ -23,6 +23,10 @@ const COLLAPSED_COUNT_FONT_SCALE = 1
 const LINE_BREAK_MARKER_FONT_SCALE = 0.9    // ↵ glyph size relative to score fontSize
 const LINE_BREAK_MARKER_Y_SCALE = 0.75      // marker vertical position, fraction of fontSize below row top
 const BARLINE_HIT_CORRIDOR_WIDTH = 6        // px — matches SLUR_HIT_CORRIDOR_WIDTH; a barline is a 1px line
+const MID_BAR_LINE_GLYPH = "¦↵"
+const MID_BAR_PAGE_GLYPH = "¦⤓"
+const MID_BAR_IGNORED_COLOR = "#f59e0b"     // a stored break a later edit made impossible
+const MID_BAR_SHARED_SPOT_SHIFT = 2         // fontSize multiples left, when a forced-break marker is already there
 
 function rowTop(row: RowLayout): number {
   return row.barlineTop
@@ -79,7 +83,9 @@ function drawBarNumberBox(
   key: string,
 ): React.ReactElement[] {
   const ds = score.displaySettings
-  const barNum = displayBarNumber(score, firstMeasure.measureIndex)
+  const number = displayBarNumber(score, firstMeasure.measureIndex)
+  // A row that starts mid-bar shows that bar's number in brackets.
+  const barNum = firstMeasure.piece?.role === "tail" ? `(${number})` : number
   const boxX = row.contentX - BAR_NUMBER_BOX_WIDTH
   const boxY = row.barNumberBoxTop
   const boxW = BAR_NUMBER_BOX_WIDTH - BAR_NUM_BOX_INNER_SHRINK
@@ -185,6 +191,7 @@ function drawBreakMarkers(
 
   for (const row of flattenRows(plan)) {
     for (const measure of row.measures) {
+      if (measure.piece?.role === "head") continue   // "after bar N" sits at the bar's real end
       const count = measure.isCollapsedBlock ? (measure.collapsedCount ?? 1) : 1
       let matchedStored = -1
       for (let i = 0; i < count; i++) {
@@ -209,6 +216,42 @@ function drawBreakMarkers(
         </text>
       )
     }
+  }
+}
+
+// Screen-only. An effective break: at the head's right edge. An ignored one: at the bar's right
+// edge, in the warning colour. Either is clickable to remove.
+function drawMidBarBreakMarkers(
+  plan: LayoutPlan,
+  score: Score,
+  elementsByPage: React.ReactElement[][],
+): void {
+  const ds = score.displaySettings
+  const rows = flattenRows(plan)
+  for (const midBarBreak of score.midBarBreaks) {
+    const index = midBarBreak.measureIndex
+    const entries = rows.flatMap((row) => row.measures
+      .filter((m) => m.measureIndex <= index && index <= lastUnderlyingIndex(m))
+      .map((measure) => ({ row, measure })))
+    if (entries.length === 0) continue
+    const head = entries.find(({ measure }) => measure.piece?.role === "head")
+    const { row, measure } = head ?? entries[0]
+    const sharesSpot = !head && (score.lineBreaks.includes(index + 1) || score.pageBreaks.includes(index + 1))
+    elementsByPage[row.pageIndex].push(
+      <text
+        key={`midbarbreak-m${index}`}
+        className="screen-only"
+        x={measure.x + measure.width - 2 - (sharesSpot ? ds.fontSize * MID_BAR_SHARED_SPOT_SHIFT : 0)}
+        y={row.y + ds.fontSize * LINE_BREAK_MARKER_Y_SCALE}
+        textAnchor="end"
+        fontSize={ds.fontSize * LINE_BREAK_MARKER_FONT_SCALE}
+        fill={head ? "#6b7280" : MID_BAR_IGNORED_COLOR}
+        data-hit={midBarBreakHitValue(index)}
+        style={{ cursor: "pointer" }}
+      >
+        {midBarBreak.kind === "page" ? MID_BAR_PAGE_GLYPH : MID_BAR_LINE_GLYPH}
+      </text>
+    )
   }
 }
 
@@ -281,18 +324,29 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
       const leftProperty = leftIndex !== null ? score.measureProperties[leftIndex] : undefined
       const rightProperty = rightIndex !== null ? score.measureProperties[rightIndex] : undefined
 
-      const left: BoundaryLeft | null = leftProperty
-        ? { barlineEnd: leftProperty.barlineEnd, repeatEnd: leftProperty.repeatEnd }
+      // A split bar: the head's right edge takes the break's barline, not the bar's own. The bar's
+      // barline, repeat end and count stay on the tail. A repeat start stays on the head.
+      const endsMidBar = b > 0 && measures[b - 1].piece?.role === "head"
+      const startsMidBar = b < measures.length && measures[b].piece?.role === "tail"
+      const breakBarline = endsMidBar
+        ? score.midBarBreaks.find((midBarBreak) => midBarBreak.measureIndex === leftIndex)?.barline ?? "none"
         : null
-      const right: BoundaryRight | null = rightProperty ? { repeatStart: rightProperty.repeatStart } : null
 
-      const glyph = resolveBoundaryGlyph(left, right, position, row.rowIndex === 0)
+      const left: BoundaryLeft | null = leftProperty
+        ? breakBarline !== null
+          ? { barlineEnd: breakBarline === "none" ? "normal" : breakBarline, repeatEnd: false }
+          : { barlineEnd: leftProperty.barlineEnd, repeatEnd: leftProperty.repeatEnd }
+        : null
+      const right: BoundaryRight | null = rightProperty && !startsMidBar ? { repeatStart: rightProperty.repeatStart } : null
+
+      const glyph = breakBarline === "none" ? [] : resolveBoundaryGlyph(left, right, position, row.rowIndex === 0)
       const boundaryKey = `bnd-r${row.rowIndex}-b${b}`
       pageElements.push(...drawGlyphParts(glyph, x, y1, y2, boundaryKey))
 
       // Hit corridor for every boundary except rowStart — reproduces the pre-v31 behavior
       // where only trailing edges were clickable and the row-opening line had none.
-      if (position !== "rowStart" && leftIndex !== null) {
+      // A mid-bar barline has none either: the bar's barline menu belongs to the bar's real end.
+      if (position !== "rowStart" && leftIndex !== null && !endsMidBar) {
         pageElements.push(
           <rect
             key={`${boundaryKey}-hit`}
@@ -309,7 +363,7 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
 
       // repeatEnd's count is drawn wherever its close mark actually renders — never at
       // rowStart, since a boundary split by a row break already drew it at the prior row's end.
-      if (position !== "rowStart" && leftProperty?.repeatEnd && leftProperty.repetitionCount !== null) {
+      if (position !== "rowStart" && !endsMidBar && leftProperty?.repeatEnd && leftProperty.repetitionCount !== null) {
         pageElements.push(drawRepetitionCountLabel(row, x, leftProperty.repetitionCount, ds, `${boundaryKey}-count`))
       }
     }
@@ -329,6 +383,7 @@ export function renderBarlines(plan: LayoutPlan, score: Score): React.ReactEleme
   // doesn't write to lineBreaks — but a user can still set both on the same measure, so the
   // page-break marker is offset one line lower to avoid overlapping the line-break marker.
   drawBreakMarkers(plan, new Set(score.pageBreaks), ds, "⤓", "pagebreak", pageBreakHitValue, elements, LINE_BREAK_MARKER_Y_SCALE + LINE_BREAK_MARKER_FONT_SCALE)
+  drawMidBarBreakMarkers(plan, score, elements)
 
   return elements
 }

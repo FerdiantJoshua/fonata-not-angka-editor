@@ -300,7 +300,7 @@ describe("parseNotangka — chords, rehearsal marks, tuplet sizes (v3.8)", () =>
     expect(result.score.chords).toEqual(score.chords)
     expect(result.score.annotations).toEqual(score.annotations)
     expect(result.score.displaySettings.showChords).toBe(false)
-    expect(result.score.version).toBe("3.10")
+    expect(result.score.version).toBe("3.11")
   })
 
   it.each([
@@ -351,6 +351,6 @@ describe("exportPrefs.musicxml in the envelope", () => {
   it("the envelope version stays the current format version", () => {
     const envelope = JSON.parse(serializeNotangka(makeScore(), { musicxml }))
     expect(envelope.version).toBe(CURRENT_VERSION)
-    expect(envelope.version).toBe("3.10")
+    expect(envelope.version).toBe("3.11")
   })
 })

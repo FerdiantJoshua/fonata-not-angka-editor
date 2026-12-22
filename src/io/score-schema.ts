@@ -96,6 +96,15 @@ const chordSymbolSchema = z.object({
   text: z.string().min(1),
 })
 
+// v3.11. Cross-item rules (bar range, one per bar): see superRefine. A position past the bar's end
+// is allowed, because a later meter edit can cause it. Layout ignores such a break.
+const midBarBreakSchema = z.object({
+  measureIndex: z.number().int().nonnegative(),
+  eighthOffset: z.number().int().min(1),
+  kind: z.enum(["line", "page"]),
+  barline: z.enum(["none", "normal", "double", "final", "heavy", "double-heavy"]),
+})
+
 const syllableSchema = z.object({
   text: z.string(),
   connector: z.enum(["hyphen", "extend", "none"]),
@@ -186,6 +195,8 @@ export const scoreSchema = z.object({
   lineBreaks: z.array(z.number()),
   // Added in v1.2 — .default([]) is the defaulting mechanism for scores saved at 1.1 or earlier.
   pageBreaks: z.array(z.number()).default([]),
+  // Added in v3.11 — .default([]) fills files saved at 3.10 or earlier.
+  midBarBreaks: z.array(midBarBreakSchema).default([]),
   slurs: z.array(slurSchema),
   annotations: z.array(annotationSchema),
   voltas: z.array(voltaSchema),
@@ -235,6 +246,26 @@ export const scoreSchema = z.object({
         })
       }
     }
+  })
+
+  // Mid-bar breaks (v3.11): inside the score, one per bar.
+  const brokenMeasures = new Set<number>()
+  score.midBarBreaks.forEach((midBarBreak, i) => {
+    if (midBarBreak.measureIndex >= score.measureProperties.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["midBarBreaks", i],
+        message: `mid-bar break is at measure index ${midBarBreak.measureIndex}, past the last measure of a score with ${score.measureProperties.length} measures`,
+      })
+    }
+    if (brokenMeasures.has(midBarBreak.measureIndex)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["midBarBreaks", i],
+        message: `measure index ${midBarBreak.measureIndex} has more than one mid-bar break`,
+      })
+    }
+    brokenMeasures.add(midBarBreak.measureIndex)
   })
 
   // Chords (v3.8): inside the score, one per (measureIndex, tickOffset).

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest"
 import { readFileSync, readdirSync } from "node:fs"
 import { resolve } from "node:path"
 import { XMLParser } from "fast-xml-parser"
-import { DEMO_SCORE, type Annotation, type Score } from "@/src/model"
+import { DEMO_SCORE, type Annotation, type Duration, type Note, type Score } from "@/src/model"
 import { expectedMeasureLength, noteTicks } from "@/src/model/accessors"
 import { parseNotangka } from "@/src/io/notangka-file"
 import { serializeMusicXml } from "./export"
@@ -290,6 +290,42 @@ describe("barlines, repeats, voltas, breaks", () => {
       expect(measureOf(doc, partIndex, 1).print["@_new-system"]).toBe("yes")
       expect(measureOf(doc, partIndex, 2).print["@_new-page"]).toBe("yes")
     }
+  })
+})
+
+describe("mid-bar breaks", () => {
+  const bar = () => [note(5), note(5), note(3), note(1)]
+  const exportBroken = (barline: "none" | "normal" | "double", parts: Note[][][] = [[bar()]], eighthOffset = 6) =>
+    serializeMusicXml(makeScore({
+      parts, overrides: { midBarBreaks: [{ measureIndex: 0, eighthOffset, kind: "page", barline }] },
+    }), DEFAULT_PREFS)
+  const middles = (xml: string) => xml.match(/<barline location="middle">\s*<bar-style>[a-z-]+<\/bar-style>/g) ?? []
+
+  it("writes the barline at the break in every part, and no print mark", () => {
+    const xml = exportBroken("double", [[bar()], [bar()]])
+    expect(middles(xml)).toHaveLength(2)
+    expect(xml).toContain("light-light")
+    expect(xml).not.toContain("<print")
+    const beforeBarline = xml.slice(0, xml.indexOf('location="middle"'))
+    expect(beforeBarline.match(/<note>/g)).toHaveLength(3)
+  })
+  it("writes Normal as regular and writes nothing for None", () => {
+    expect(middles(exportBroken("normal"))[0]).toContain("regular")
+    expect(middles(exportBroken("none"))).toEqual([])
+  })
+  it("writes a sustain that crosses the barline as two tied notes", () => {
+    const xml = exportBroken("double", [[[note(5), sustain(), sustain(), sustain()]]])
+    expect(xml.match(/<note>/g)).toHaveLength(2)
+    expect(xml).toContain('<tie type="start"')
+    expect(xml).toContain('<tie type="stop"')
+  })
+  it("keeps a bar of rests as single rests around the barline", () => {
+    const xml = exportBroken("double", [[[rest(), rest(), rest(), rest()]]])
+    expect(middles(xml)).toHaveLength(1)
+    expect(xml.match(/<rest/g)).toHaveLength(4)
+  })
+  it("writes nothing for a break that is no longer allowed", () => {
+    expect(middles(exportBroken("double", [[[note(5, "half" as Duration), note(5, "half" as Duration)]]]))).toEqual([])
   })
 })
 

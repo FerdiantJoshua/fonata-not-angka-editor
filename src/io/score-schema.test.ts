@@ -33,6 +33,25 @@ describe("scoreSchema — barlineEnd / repeat fields", () => {
   })
 })
 
+describe("scoreSchema — midBarBreaks (3.11)", () => {
+  const midBarBreak = { measureIndex: 0, eighthOffset: 6, kind: "page", barline: "double" }
+  const parse = (midBarBreaks: unknown) => scoreSchema.safeParse({ ...validScore(), midBarBreaks })
+
+  it("fills a 3.10 score with no breaks", () => {
+    const { midBarBreaks: _omitted, ...older } = validScore()
+    expect(scoreSchema.parse(older).midBarBreaks).toEqual([])
+  })
+  it("round-trips a break", () => {
+    expect(parse([midBarBreak]).data?.midBarBreaks).toEqual([midBarBreak])
+  })
+  it("rejects two breaks in one bar", () => {
+    expect(parse([midBarBreak, { ...midBarBreak, eighthOffset: 2 }]).success).toBe(false)
+  })
+  it("rejects a bar past the end", () => {
+    expect(parse([{ ...midBarBreak, measureIndex: 99 }]).success).toBe(false)
+  })
+})
+
 describe("scoreSchema — voltas", () => {
   it("rejects an inverted range", () => {
     const score = validScore()

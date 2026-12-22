@@ -85,6 +85,7 @@ export function createNewScore(previousScore: Score, settings: NewScoreSettings)
     measuresPerRow: settings.measuresPerRow,
     lineBreaks: [],
     pageBreaks: [],
+    midBarBreaks: [],
     slurs: [],
     annotations: [],
     voltas: [],

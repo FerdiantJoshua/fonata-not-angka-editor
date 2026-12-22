@@ -31,6 +31,16 @@ const WATERMARK_URL = "fonata.justquarter.com"
 const WATERMARK_LINES = ["Made with Fonata · editor not angka", `(${(WATERMARK_URL ? [WATERMARK_URL] : [])})`]
 const WATERMARK_LINE_HEIGHT = 1.2 // × watermark font size
 
+const WATERMARK_ASCENT = 0.8        // × watermark font size, top of the glyphs above the baseline
+
+// How far the footer's tallest item (the watermark) reaches above the page's content bottom.
+// The print layout keeps rows clear of it when it spreads them down the page.
+export function footerOverhang(fontSize: number): number {
+  const watermarkFontSize = fontSize * WATERMARK_FONT_SCALE
+  const height = watermarkFontSize * ((WATERMARK_LINES.length - 1) * WATERMARK_LINE_HEIGHT + WATERMARK_ASCENT)
+  return Math.max(0, height - FOOTER_Y_OFFSET)
+}
+
 // ── renderPartLabels ─────────────────────────────────────────────────────────
 
 export function renderPartLabels(plan: LayoutPlan, score: Score): React.ReactElement[][] {
@@ -81,7 +91,7 @@ export function formatKeyLabel(ks: KeySignature, tonicMode: TonicMode): string {
 
 // ── renderHeader (page 0 only — full title block) ────────────────────────────
 
-export function renderHeader(score: Score, plan: LayoutPlan): React.ReactElement[] {
+export function renderHeader(score: Score, plan: LayoutPlan, keyTempoOneLine = false): React.ReactElement[] {
   const elements: React.ReactElement[] = []
   const ds = score.displaySettings
   const fs = ds.fontSize
@@ -173,6 +183,7 @@ export function renderHeader(score: Score, plan: LayoutPlan): React.ReactElement
   // Key + meter (line 1) and tempo (line 2), left. No "|" — in a numeral score it reads as a barline.
   y += fs * ATTR_FONT_SCALE + KEY_TIME_BOTTOM_GAP
   const keyLabel = formatKeyLabel(score.keySignature, score.tonicMode)
+  const tempo = `♩ = ${score.tempo.bpm}`
   const timeSig = `${score.timeSignature.numerator}/${score.timeSignature.denominator}`
   elements.push(
     <text
@@ -185,8 +196,11 @@ export function renderHeader(score: Score, plan: LayoutPlan): React.ReactElement
     >
       {keyLabel}
       <tspan dx={KEY_METER_GAP}>{timeSig}</tspan>
+      {keyTempoOneLine ? <tspan dx={KEY_METER_GAP}>{tempo}</tspan> : null}
+      {keyTempoOneLine && score.tempo.label ? <tspan dx={TEMPO_LABEL_GAP}>{score.tempo.label}</tspan> : null}
     </text>
   )
+  if (keyTempoOneLine) return elements   // print layout: the tempo is on the key line
 
   y += fs * HEADER_TEMPO_LINE_FONT_SCALE + HEADER_TEMPO_LINE_GAP
   elements.push(
@@ -198,7 +212,7 @@ export function renderHeader(score: Score, plan: LayoutPlan): React.ReactElement
       fontSize={fs * ATTR_FONT_SCALE}
       fill="#1a1a1a"
     >
-      {`♩ = ${score.tempo.bpm}`}
+      {tempo}
       {score.tempo.label ? <tspan dx={TEMPO_LABEL_GAP}>{score.tempo.label}</tspan> : null}
     </text>
   )
@@ -331,7 +345,7 @@ export function renderKeyChangeLabels(plan: LayoutPlan, score: Score): React.Rea
     const pageElements = elements[row.pageIndex]
     for (const measure of row.measures) {
       const measureProperty = score.measureProperties[measure.measureIndex]
-      if (!measureProperty) continue
+      if (!measureProperty || measure.piece?.role === "tail") continue   // a split bar's label sits on its head
 
       let keyLabelText: string | null = null
       if (measureProperty.keyChange) {

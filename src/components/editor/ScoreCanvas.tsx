@@ -10,16 +10,18 @@ import { renderHeader, renderFooter, renderRunningHead, renderKeyChangeLabels, r
 import { renderCursor } from "@/src/renderer/cursor-renderer"
 import { renderSlurs } from "@/src/renderer/slur-renderer"
 import { renderVoltas } from "@/src/renderer/volta-renderer"
-import { renderLyrics } from "@/src/renderer/lyric-renderer"
+import { renderLyrics, renderVerseNumbers } from "@/src/renderer/lyric-renderer"
 import { renderAnnotations } from "@/src/renderer/annotation-renderer"
 import { renderChords } from "@/src/renderer/chord-renderer"
 import { hitTest, parseDataHit, resolveAnnotationDropTarget, DATA_HIT_ATTR, type HitRegion } from "@/src/renderer/hit-testing"
 import type { EditorState } from "@/src/store/useEditorStore"
+import type { PdfPrefs } from "@/src/io/pdf-prefs"
 
 export interface ScoreCanvasProps {
   score: Score
   plan: LayoutPlan   // computed by useLayoutPlan in App — the canvas never runs Pass 1 itself
   isPrinting: boolean   // printing forces page view and 1:1 zoom
+  printLayout?: PdfPrefs | null   // set only while printing with Custom layout on
   displaySettings: ScoreDisplaySettings
   zoom: number
   viewMode: ViewMode
@@ -55,6 +57,7 @@ export function ScoreCanvas({
   score,
   plan,
   isPrinting,
+  printLayout,
   zoom,
   viewMode,
   editorState,
@@ -100,8 +103,8 @@ export function ScoreCanvas({
   )
 
   const headerElements = useMemo(
-    () => renderHeader(score, plan),
-    [score, plan],
+    () => renderHeader(score, plan, printLayout?.keyTempoOneLine),
+    [score, plan, printLayout],
   )
 
   const footerElementsByPage = useMemo(
@@ -120,8 +123,13 @@ export function ScoreCanvas({
   )
 
   const partLabelElements = useMemo(
-    () => renderPartLabels(plan, score),
-    [plan, score],
+    () => (printLayout?.hidePartLabels ? [] : renderPartLabels(plan, score)),
+    [plan, score, printLayout],
+  )
+
+  const verseNumberElements = useMemo(
+    () => (printLayout?.verseNumbers ? renderVerseNumbers(plan, score) : []),
+    [plan, score, printLayout],
   )
 
   const cursorElements = useMemo(
@@ -145,8 +153,8 @@ export function ScoreCanvas({
   )
 
   const annotationElements = useMemo(
-    () => renderAnnotations(plan, score, editorState),
-    [plan, score, editorState.mode, editorState.cursorPosition, editorState.selectedAnnotationId, editorState.annotationBand],
+    () => renderAnnotations(plan, score, editorState, !!printLayout),
+    [plan, score, printLayout, editorState.mode, editorState.cursorPosition, editorState.selectedAnnotationId, editorState.annotationBand],
   )
 
   const chordElements = useMemo(
@@ -346,7 +354,7 @@ export function ScoreCanvas({
             <g id="overlines">{overlineElements[page.pageIndex]}</g>
             <g id="articulations">{articulationElements[page.pageIndex]}</g>
             <g id="footer">{footerElementsByPage[page.pageIndex]}</g>
-            <g id="lyrics">{lyricElements[page.pageIndex]}</g>
+            <g id="lyrics">{lyricElements[page.pageIndex]}{verseNumberElements[page.pageIndex]}</g>
             <g id="annotations">{annotationElements[page.pageIndex]}</g>
             <g id="chords">{chordElements[page.pageIndex]}</g>
             <g id="cursor" className="score-cursor-overlay">{cursorElements[page.pageIndex]}</g>

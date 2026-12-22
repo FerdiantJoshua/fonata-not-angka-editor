@@ -38,6 +38,7 @@ src/model/                              data layer
   index.ts                              re-export barrel — always import from here
   clipboard.ts                          stateful clipboard singleton (only stateful model file, at root on purpose)
   accessors/                            read-only helpers — import path @/src/model/accessors
+    mid-bar-breaks.ts  resolveMidBarBreak (is a break at this position usable, and why not), activeMidBarBreaks, eighthOffsetAfterNote
     access.ts    partById, measureAtCursor, noteAtCursor, effectiveTonicMode, effectiveTimeSignatures, annotationsAtSlot
     ticks.ts     tick math: durationTicks, noteTicks (tuplet-aware), computeNoteTicks
     id.ts        makeId() — the only id generator
@@ -63,6 +64,7 @@ src/model/                              data layer
                      notes (normalizeSelectionForClipboard, buildClipboardPayload, pasteAtCursor, cutSelection),
                      lyrics (copySyllables, pasteSyllables), annotations (copyAnnotations, pasteAnnotations,
                      annotationIdsInRun), chords (copyChords, pasteChords)
+    mid-bar-breaks.ts  add/remove a mid-bar break, set its barline
     measure-ops.ts   insert/delete/duplicate measure, toggleLineBreak, collapse/expandMeasures
     tuplets.ts       toggleTupletOnSelection (apply/un-tuplet), locateTupletGroupRange
     new-score.ts     createNewScore — pure New Score builder, extracted from App.tsx for testability
@@ -94,7 +96,10 @@ src/io/                                 bytes ↔ Score pipeline, shared by file
     types.ts         shapes shared by the above
   migrations.ts      resolveMigrationChain/applyMigrationChain (matched by MAJOR version) + the 1.4 → 2.0 migration (lifts Measure's five score-wide fields into Score.measureProperties) + the 2.0 → 3.0 migration (coerces retired repeatOpen/repeatClose barlineEnd values, defaults voltas)
 
+src/io/pdf-prefs.ts                    exportPrefs.pdf: read/with/same, per-field fallback
+
 src/renderer/                           12-pass pure SVG renderer, see CLAUDE.md §Rendering below
+  print-layout.ts       applyPrintLayout — Custom layout, after Pass 1, printing only. shiftRowY must list every y field of RowLayout/NoteLayout
   cue-syntax.ts         parseCue(value) — modulationCue mark syntax (5/ 5\ 5. .5), pure; used by layout (low-dot band) and Pass 11
   layout.ts             Pass 1 — computeLayout, TickSlot/NoteLayout/LayoutPlan, computeInvalidMeasures
   note-renderer.tsx      Pass 2 — numerals, octave dots, accidentals, dots
@@ -137,6 +142,7 @@ components/editor/toolbar.tsx, top-bar.tsx, voice-panel.tsx, properties-panel.ts
                    keyboard-shortcuts-modal.tsx, new-score-dialog.tsx,
                    key-change-dialog.tsx, time-signature-dialog.tsx,
                    quick-guide-dialog.tsx (new, task-first help; reuses Kbd/KeyCombos from keyboard-shortcuts-modal),
+                   print-dialog.tsx (Print / Export PDF: Custom layout switch + 6 toggles; prints after it unmounts),
                    musicxml-export-dialog.tsx (File → Export MusicXML: base octave, per-part include/shift/clef)
 components/ui/                          ~50 shadcn files, used by the above
 hooks/use-mobile.ts, use-toast.ts       used by components/ui/sidebar.tsx, toaster.tsx
@@ -151,14 +157,14 @@ components/editor/score-canvas.tsx replaced by src/components/editor/ScoreCanvas
 components/theme-provider.tsx      was only used by deleted app/layout.tsx
 ```
 
-Other docs: `fonata-spec-v42.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
+Other docs: `fonata-spec-v44.md` (source of truth), `decision-history.md` (why), `openspec/` (change management).
 
 ## Working Principles
 
 1. **Spec is source of truth.** No feature without a spec entry — add an open question first if it's missing, discuss, then build.
 2. **Code beats archived specs on naming/shape gaps.** If implementation and an archived capability spec disagree on a field name/shape, code wins. Flag the gap here rather than propagating the stale name into new delta specs.
 3. **ScoreCanvas is a pure SVG renderer.** Props in, SVG out — no internal score state.
-4. **WYSIWYG.** Canvas renders identically in print mode.
+4. **WYSIWYG.** Canvas renders identically in print mode. One exception, opt-in: **Custom layout** in the print dialog (spec §3.20) — same bars per row and page, drawn differently.
 5. **Model import rule:** only import from `@/src/model`, `@/src/model/accessors`, `@/src/model/mutations`, `@/src/model/clipboard`. Never reach into individual files below those barrels (e.g. `@/src/model/types` directly). Exception: `useEditorStore.ts` imports `@/src/model/demo-score` directly (grandfathered).
 6. **Full variable names.** `noteLayout` not `nl`, `fontSize` not `fs`. Exceptions: `r` (radius), `i`/`j`/`k` (loop indices).
 
@@ -172,6 +178,8 @@ Other docs: `fonata-spec-v42.md` (source of truth), `decision-history.md` (why),
 - `DEFAULT_DIVISION = 120` (2³×3×5). Tick duration = `4 × division / denominator(duration)`.
 - `Measure = { notes: Note[] }` — nothing else. `barlineEnd`, `timeSignatureChange`, `keyChange`, `collapsed`, `collapseGroupSize`, `repeatStart`, `repeatEnd`, `repetitionCount` live once per measure index in `Score.measureProperties: MeasureProperty[]`, not per part — `measureProperties.length` is the authoritative measure count. There is no `Measure.index`; a measure's index is its position in `Part.measures`.
 - `BarlineType = "normal" | "double" | "final" | "heavy" | "double-heavy"` — no `repeatOpen`/`repeatClose` (v31). A repeat mark is `repeatStart`/`repeatEnd` (booleans, not a barline value): `repeatStart` opens at that measure's **left** edge, `repeatEnd` closes at its **right** edge. `repeatEnd` supersedes `barlineEnd` at render time without discarding the stored value.
+- `Score.midBarBreaks: { measureIndex, eighthOffset, kind: "line" | "page", barline: BarlineType | "none" }[]` (format v3.11) — a break inside a bar; the bar stays whole. Max one per bar, `eighthOffset` in whole eighths. A break that stops being legal is ignored, not deleted: always read through `activeMidBarBreaks()`. Anything that shifts measure indices must shift these too.
+- A `MeasureLayout` may be half a bar (`piece: { role: "head" | "tail", startTick, endTick }`). In renderer and layout code, don't assume one layout per measure index.
 - `Part.hideWhenEmpty: boolean` — plain boolean (absent = false). A flagged part is omitted from any row where it is empty (rests/rest-dots only, no annotation/slur/span in or through the row). Layout is per row: `RowLayout.partOrder` is that row's part set; `LayoutPlan.partOrder` is all visible parts. Hiding is vertical only (widths/row packing use every visible part). `ScoreDisplaySettings.showAllPartsOnFirstSystem` exempts row 0.
 - `KeyChange.italic?` / `.bold?` and `MeasureProperty.timeSignatureChange.italic?` / `.bold?` — optional label style, absent = default (key: italic; meter: italic + bold). Read through `resolveChangeLabelStyle()`. Never part of the effective meter: `effectiveTimeSignatures` builds `{ numerator, denominator }` only (format v3.6).
 - `Score.lyricist` / `composer` / `arranger` may hold `\n` (multi-line credits). `creditColumns(score)` in `layout.ts` is the one line model; header height and drawing both read it.
@@ -187,6 +195,7 @@ Other docs: `fonata-spec-v42.md` (source of truth), `decision-history.md` (why),
 - `Score.arranger` is drawn as typed: no automatic `Arr. ` prefix, same font size as the composer (v3.8, no migration).
 - `Score.composerLabel` is gone (v3.10): composer is drawn as typed too. Older files get the label prepended to `composer` with a space on load (`foldLegacyComposerLabel` in `io/migrations.ts`).
 - `exportPrefs.musicxml` = `{ baseOctave: 1–7, format: "mxl" | "musicxml" (default "mxl"), parts: { [partId]: { octaveShift: −2…2, clef: "treble" | "treble-8vb" | "bass" } } }`. Lives in the envelope's untyped `exportPrefs`, so no format bump. Read only through `readMusicXmlPrefs` (bad field → default). Autosaved under `not-angka-export-prefs-v1`, cleared by New Score, replaced by Open / File → Recent restore. Include is per export, never saved.
+- `exportPrefs.pdf` = `{ customLayout (default false), stretchRows, alignBarlines, verseNumbers, hidePartLabels, keyTempoOneLine, fillPageHeight (all default true) }`. No format bump. Read only through `readPdfPrefs`. The layout it turns on exists only while printing.
 - `Score.voltas: Volta[]` — 1st/2nd-ending brackets as score-level spans (`{ id, startIndex, endIndex, text }`), same pattern as `slurs`/`annotations`, never per-measure flags. Ranges never overlap.
 
 ## Out of Scope for v1

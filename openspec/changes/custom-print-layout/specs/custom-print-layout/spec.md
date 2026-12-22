@@ -158,7 +158,7 @@ With this toggle on, each page's leftover height SHALL be shared equally between
 #### Scenario: Nearly full page
 
 - **WHEN** a page has eight rows and some height left over within the maximum gap
-- **THEN** the last row ends at the bottom of the page's content area and the gaps are equal
+- **THEN** the last row ends at the bottom of the page's content area, just clear of the footer, and the gaps are equal
 
 #### Scenario: Page with few rows
 

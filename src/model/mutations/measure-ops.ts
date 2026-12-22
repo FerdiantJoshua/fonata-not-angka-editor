@@ -1,4 +1,4 @@
-import type { Score, Measure, MeasureProperty, Slur, Annotation, Volta, BarlineType, ChordSymbol } from "../types"
+import type { Score, Measure, MeasureProperty, Slur, Annotation, Volta, BarlineType, ChordSymbol, MidBarBreak } from "../types"
 import { createMeasure, createMeasureProperty } from "../accessors/factory"
 import { makeId } from "../accessors/id"
 import { remapNoteIds } from "../accessors/note-factory"
@@ -24,8 +24,9 @@ function shiftVoltasForInsert(voltas: Volta[], insertAt: number): Volta[] {
 function shiftMeasureIndicesForInsert(
   score: Score,
   insertAt: number,
-): { lineBreaks: number[]; pageBreaks: number[]; annotations: Annotation[]; voltas: Volta[]; chords: ChordSymbol[] } {
+): { lineBreaks: number[]; pageBreaks: number[]; annotations: Annotation[]; voltas: Volta[]; chords: ChordSymbol[]; midBarBreaks: MidBarBreak[] } {
   return {
+    midBarBreaks: score.midBarBreaks.map((b) => (b.measureIndex >= insertAt ? { ...b, measureIndex: b.measureIndex + 1 } : b)),
     lineBreaks: score.lineBreaks.map((i) => (i >= insertAt ? i + 1 : i)),
     pageBreaks: score.pageBreaks.map((i) => (i >= insertAt ? i + 1 : i)),
     annotations: score.annotations.map((a) =>
@@ -68,6 +69,7 @@ export function insertMeasureAfterCursor(score: Score, cursor: CursorPosition): 
       measureProperties: newMeasureProperties,
       lineBreaks: shifted.lineBreaks,
       pageBreaks: shifted.pageBreaks,
+      midBarBreaks: shifted.midBarBreaks,
       annotations: shifted.annotations,
       voltas: shifted.voltas,
       chords: shifted.chords,
@@ -96,8 +98,11 @@ function shiftVoltasForDelete(voltas: Volta[], deletedIndex: number): Volta[] {
 function shiftMeasureIndicesForDelete(
   score: Score,
   deletedIndex: number,
-): { lineBreaks: number[]; pageBreaks: number[]; voltas: Volta[] } {
+): { lineBreaks: number[]; pageBreaks: number[]; voltas: Volta[]; midBarBreaks: MidBarBreak[] } {
   return {
+    midBarBreaks: score.midBarBreaks
+      .filter((b) => b.measureIndex !== deletedIndex)
+      .map((b) => (b.measureIndex > deletedIndex ? { ...b, measureIndex: b.measureIndex - 1 } : b)),
     lineBreaks: score.lineBreaks
       .filter((i) => i !== deletedIndex)
       .map((i) => (i > deletedIndex ? i - 1 : i)),
@@ -203,6 +208,7 @@ export function deleteMeasureAtCursor(score: Score, cursor: CursorPosition): Mut
     annotations: shiftAnnotationsForDelete(score, measureIndex, deletedIdSet),
     lineBreaks: shifted.lineBreaks,
     pageBreaks: shifted.pageBreaks,
+    midBarBreaks: shifted.midBarBreaks,
     voltas: shifted.voltas,
     chords: shiftChordsForMeasureDelete(score.chords, measureIndex),
   }
@@ -321,6 +327,7 @@ export function duplicateMeasure(score: Score, measureIndex: number): MutationRe
       measureProperties: newMeasureProperties,
       lineBreaks: shifted.lineBreaks,
       pageBreaks: shifted.pageBreaks,
+      midBarBreaks: shifted.midBarBreaks,
       annotations: [...shifted.annotations, ...newAnnotations],
       slurs: [...score.slurs, ...newSlurs],
       voltas: shifted.voltas,
@@ -453,6 +460,10 @@ export function collapseMeasures(
     if (volta.startIndex <= endIndex && startIndex <= volta.endIndex) {
       return { score, rejected: "structural-event-in-range" }
     }
+  }
+  // A block can't be split, so a mid-bar break inside it would be lost.
+  if (score.midBarBreaks.some((b) => b.measureIndex >= startIndex && b.measureIndex <= endIndex)) {
+    return { score, rejected: "structural-event-in-range" }
   }
 
   for (const part of score.parts) {

@@ -1,6 +1,9 @@
-import type { Score, Part } from "../types"
+import type { Score, Part, Measure, Note } from "../types"
 import { PART_NAME_DEFAULTS, PART_COLOR_MAP, PART_COLOR_FALLBACK } from "../constants"
 import { createMeasure } from "../accessors/factory"
+import { makeRest, greedyFill } from "../accessors/note-factory"
+import { noteTicks } from "../accessors/ticks"
+import { EIGHTH_TICKS } from "../accessors/mid-bar-breaks"
 import { makeId } from "../accessors/id"
 import { expectedMeasureLength, measureCount } from "../accessors/access"
 import type { CursorPosition, EditorState } from "../../store/useEditorStore"
@@ -27,6 +30,23 @@ export function addPart(score: Score): { score: Score; newPartId: string } {
   return insertPartAt(score, score.parts.length, { name, color })
 }
 
+// A rest over a mid-bar break would switch the break off for every part, so cut it there.
+function splitRestsAt(measure: Measure, breakTick: number): Measure {
+  const notes: Note[] = []
+  let tick = 0
+  for (const rest of measure.notes) {
+    const end = tick + noteTicks(rest)
+    if (tick < breakTick && end > breakTick) {
+      const fill = (ticks: number) => greedyFill(ticks, (duration) => makeRest(duration))
+      notes.push(...fill(breakTick - tick), ...fill(end - breakTick))
+    } else {
+      notes.push(rest)
+    }
+    tick = end
+  }
+  return { notes }
+}
+
 // Settings a new part can take from a template (Extract divisi copies them from the source).
 export type PartTemplate = Pick<Part, "name" | "color"> &
   Partial<Pick<Part, "visible" | "hideEmptyVerses" | "hideWhenEmpty">>
@@ -35,9 +55,11 @@ export type PartTemplate = Pick<Part, "name" | "color"> &
 // addPart is this at the end, so the two never drift apart.
 export function insertPartAt(score: Score, index: number, template: PartTemplate): { score: Score; newPartId: string } {
   const id = makeId()
-  const measures = Array.from({ length: measureCount(score) }, (_, i) =>
-    createMeasure(expectedMeasureLength(score, i))
-  )
+  const measures = Array.from({ length: measureCount(score) }, (_, i) => {
+    const measure = createMeasure(expectedMeasureLength(score, i))
+    const midBarBreak = score.midBarBreaks.find((b) => b.measureIndex === i)
+    return midBarBreak ? splitRestsAt(measure, midBarBreak.eighthOffset * EIGHTH_TICKS) : measure
+  })
   const newPart: Part = {
     id,
     name: template.name,

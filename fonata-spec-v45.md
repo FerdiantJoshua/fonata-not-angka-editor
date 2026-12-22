@@ -1,8 +1,8 @@
 # Fonata — Product Specification
 
-**Version:** 0.42  
+**Version:** 0.44  
 **Status:** Draft — under review  
-**Last updated:** 2026-12-03
+**Last updated:** 2026-12-22
 
 ---
 
@@ -59,7 +59,7 @@ The target output quality is based on scores produced with Parnumation + Microso
 
 1. **Not angka first.** The mental model is always numbers (1–7), never staff positions. Staff notation is never shown to the user.
 2. **Keyboard-first.** Every note-entry action has a keyboard shortcut. Mouse is optional, never required for note entry.
-3. **What you see is what you print.** The canvas is a live preview of the exact PDF output.
+3. **What you see is what you print.** The canvas is a live preview of the PDF output. The one exception is the opt-in **Custom layout** chosen at print time (§3.20): same bars per row and page, drawn differently.
 4. **Automatic layout.** The app handles line breaks, measure spacing, voice alignment, and overline grouping. The user never places anything manually except where they explicitly want to override.
 5. **Interoperable.** MusicXML is the interchange format. All data round-trips cleanly to/from MusicXML — no proprietary extensions needed for core music data.
 6. **No account required.** Works offline. Auto-saves to localStorage. Files saved to disk.
@@ -156,6 +156,7 @@ A slur connects a sequence of two or more notes, indicating legato (smooth, conn
 | Repetition count | `3x` (or any count) drawn above a `repeatEnd` mark, stating how many times the passage plays. `null` = the conventional two passes, no label. Independent of any volta — a plain repeat can be `3x` with no bracket at all. |
 | Repeat start + end at a shared boundary | Renders as one combined back-to-back mark (`:‖:`), not two overlapping glyphs. Split by a row break into a closing mark ending one row and an opening mark starting the next. |
 | Pickup bar (anacrusis) | A short first bar numbered **0**, balanced by a short closing bar. Each bar carries its own expected length: `Score.measureProperties[i].partialLength` (§4.3).<br>**Set it:** measure properties panel → "Partial bar" switch + beat count. Matching the first and last bar is the user's job.<br>**What happens:** that bar's rests are resized in every part, so the bar stays valid. Rests are added/dropped at the bar's **end**; bar 0 works from its **start** (pickup notes sit at its end). A note, dot or tuplet in the way rejects the change with a toast.<br>**Pickup = bar 0 has a non-null `partialLength`.** Two side effects: numbering starts at 0 (§3.12); bar 0 doesn't count toward `measuresPerRow` (4 per row → row 0 holds bars 0–4, next row starts at bar 5). A partial length on any other bar only changes what that bar is validated against.<br>**Beats** count from the bar's **end**, so beaming and beat-crossing line up with the bar it leads into. A note never runs past its own bar's end.<br>**Overline:** a lone note in a beam group (e.g. an eighth at a pickup's edge) still draws one.<br>**Bar still flagged?** `Ctrl+Alt+Shift+Delete` / `Insert` (§3.8) remove/insert a note or rest. |
+| Mid-bar break | A line or page break **inside** a bar, so a phrase can start a new row mid-bar. The bar stays one bar. See §3.13. |
 | Volta (1st/2nd ending) | A bracket over one or more measures, open at the top, hooked downward at both ends, with editable text (`1.`, `2.`, `1., 3.`, etc.) above it. `Score.voltas: Volta[]` — a score-level span, like slurs and annotations, not a per-measure flag (§4.3). Voltas never overlap. A range crossing a row/page break splits into one bracket segment per row, text on the first segment only. |
 | Time signature | Fraction (e.g. `4/4`, `3/4`, `6/8`) at score start; repeated inline when a time change occurs (e.g. a single `5/4` measure within a `4/4` score, as in the Bagimu Negeri reference). Mid-score changes are set via a dialog (`Ctrl+Shift+K` at a measure — see §3.11) that writes `Score.measureProperties[i].timeSignatureChange` (v30 — was `Measure.timeSignatureChange`), mirroring the key-change dialog. The layout engine's beat-boundary and overline-grouping math honors the *effective* time signature at each measure (the meter in force after walking every `timeSignatureChange` up to that point), not just the score-level default — so a mid-score meter change regroups overlines correctly. Existing note content that no longer sums to the new meter is flagged (orange border, §3.14) but stays fully editable; the app never auto-reflows or re-bars it. |
 | Key / tonal center | `<mode> = <tonic>` style in the score header, e.g. `Do = C` (major) or `La = A` (natural minor). The header's mode prefix reflects `Score.tonicMode`. Inline key changes written as `(Do=E)`, `(La=C#)`, etc. above the measure — each inline change carries **its own** tonic mode (`Score.measureProperties[i].keyChange: { key, tonicMode } | null`, v30 — was `Measure.keyChange`), independent of `Score.tonicMode` and of any other key change in the score (select-mode-editing-and-layout-fixes, spec v24): a "La = A" change at bar 20 labels that bar `(La=A)` without relabeling the header or any other key change's own label. `effectiveTonicMode(score, measureIndex)` (§4.3) resolves the mode in effect at a given measure by walking key changes forward from measure 0, falling back to `Score.tonicMode` before the first change — this is what seeds the key-change dialog's tonic-mode selector. See §4.3 `TonicMode`/`KeyChange`. |
@@ -695,6 +696,7 @@ Annotations float above the voice row, anchored to a specific note slot. M5 ship
 - Displayed in a small **bordered box** at the left of each system row.
 - The first row is always labeled; later rows show their starting measure number.
 - Numbering is 1-based, or **0-based with a pickup**: `displayBarNumber(score, i)` = `i` with a pickup, else `i + 1`. Row 0 then shows `0`.
+- A row that starts with the second part of a bar (mid-bar break, §3.13) shows that bar's number in brackets, e.g. `(8)`.
 - Same rule in the measure properties panel, the volta range inputs, and the key-change and time-signature dialogs.
 - A pickup bar 0 doesn't count toward `measuresPerRow` (§2.4).
 - Stored indices (line breaks, voltas, annotations) are unaffected.
@@ -719,6 +721,26 @@ The layout engine arranges measures into rows automatically. User sets a **maxim
 
 The measure context menu offers "Force page break after this bar," mirroring the manual line-break affordance above — same head-of-collapsed-block redirection, same toggle behavior. Stored in `Score.pageBreaks: number[]` (§4.3), same storage convention as `Score.lineBreaks` (a sorted array of measure indices) but a **separate, independent array** — toggling a page break never writes to `Score.lineBreaks`. A page break forces a row break on its own, by definition (a page is a stronger break than a row): the layout engine's row-packing pass treats `Score.pageBreaks` as forcing a row boundary the same way it treats `Score.lineBreaks`, without the two arrays needing to be kept in sync. Because they're independent, a bar can carry a line break, a page break, or (redundantly, if the user sets both) either or both — the row-break effect is identical in every case. Shown as a small `⤓` marker one line below the `↵` marker when both happen to fall on the same bar, so neither is obscured; clicking it removes the break the same way. See §3.20 for the pagination behavior this drives.
 - **Block-aware targeting (select-mode-editing-and-layout-fixes, spec v24):** a collapsed multi-rest block (§3.15) is atomic — it can only ever break **before** its own start, never mid-group. If the bar *N* being targeted (or the naive stored index *N+1*) falls inside a collapsed group, the toggle redirects to that group's **first** measure instead of storing an interior index — "this block starts a new row." The `↵` marker then renders at the bar immediately *before* the block's start (the block's own left/start edge), consistent with the "break before bar N+1" semantics everywhere else — not at the block's right edge, which was the pre-v24 behavior and disagreed with both the marker's own "after bar N" framing and reflow (a later expand of the block could break mid-former-block). There is no "break after block" gesture — only break-before is offered.
+
+#### Mid-bar break (format 3.11)
+
+A break **inside** a bar. The bar stays one bar in the data: bar numbers, validation, playback order and export do not change.
+
+- **Where:** after a whole number of eighths from the bar's start, so quarter and eighth boundaries only.
+- **Add:** right-click a note → **Force line break after this note** or **Force page break after this note**. No keyboard shortcut.
+- **One per bar.** Asking for the other kind at the same position switches it and keeps the barline. A different position is rejected.
+- **Rejected**, with a toast "Can't break here" and the reason:
+  - the bar is in a collapsed multi-rest
+  - the position is at the bar's start or end
+  - the position is inside a tuplet
+  - the position is not on a quarter or eighth boundary
+  - a note in any part (hidden parts too) runs across the position
+- **Barline at the break:** none (default), normal, double, final, heavy or double heavy. Chosen in the right-click submenu **Barline at this break**. It is drawn at the end of the first row.
+- **Rows:** the second part always starts a row. It does not count toward the measures per row when it leads that row.
+- **Marker:** `¦↵` (line) or `¦⤓` (page) at the break, screen only. Clicking it removes the break.
+- **Ignored, not deleted:** if later edits make the position illegal, the bar draws whole and an orange marker sits at its right edge. Undoing the edit brings the break back.
+- **Measure edits:** breaks move with their bar on insert and delete, and are copied on duplicate. Collapsing a range that holds a break is rejected.
+- **New part:** its rests are cut at existing breaks, so it never blocks one.
 
 #### Measures per row
 
@@ -793,6 +815,7 @@ The target's rests are re-divided to fit. Leftover rest time is rewritten as pla
 - Visual: a thick horizontal bar spanning the collapsed measures in every visible part's band, with the measure count above the top part's band; normal barlines remain at both edges of the block.
 - The cursor treats a collapsed block as a single navigation stop; any content-changing key pressed while on the block first expands it (its own undo step), then applies the edit normally.
 - MusicXML export: individual rest measures are written normally (or using `<measure-rest/>`).
+- A range holding a mid-bar break (§3.13) cannot be collapsed; it is rejected like any other structural event.
 - **v30:** `collapsed` and `collapseGroupSize` moved from `Measure` (duplicated per part) to `Score.measureProperties` (§4.3) — one value per measure index, shared by every part. Collapsing writes a single `measureProperties` entry per measure and touches no `Part`; per-part collapse was never actually reachable (Mode A's aligned barlines make it geometrically impossible) and the data model no longer permits it to be expressed at all.
 
 ### 3.16 Audio Playback (v2)
@@ -856,7 +879,7 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 >   format: "notangka";        // identifies the file as belonging to this application
 >   version: string;           // .notangka format version at time of save, "MAJOR.MINOR"
 >   score: Score;              // the complete score
->   exportPrefs: Record<string, unknown>;  // reserved for output-target preferences not part of the score itself (today: `exportPrefs.musicxml`, the MusicXML export settings — see §3.19); written on every save, defaulted to {} when absent on read
+>   exportPrefs: Record<string, unknown>;  // reserved for output-target preferences not part of the score itself (`exportPrefs.musicxml`, the MusicXML export settings, §3.19; `exportPrefs.pdf`, the print settings, §3.20); written on every save, defaulted to {} when absent on read
 >   savedAt: string;           // ISO 8601 timestamp of when the file was written
 > }
 > ```
@@ -896,7 +919,7 @@ Following the draw.io model: **autosave to localStorage + explicit save to local
 - **MAJOR** bump: breaking schema change (a field is removed, renamed, or has an incompatible type change). Old files require a migration function.
 - **MINOR** bump: additive change only (new optional field added). Old files load without a migration — the new fields take their documented defaults on read.
 - Every score written by the app — to a file or to browser storage — carries `CURRENT_VERSION` as its `version`, so an edited score is never mistaken for an older one on the next load.
-- Initial version: `"1.0"`. Current version: `"3.10"`: removes `Score.composerLabel`; on load an older file's label is prepended to `composer` with a space (`foldLegacyComposerLabel`, no chain step since same MAJOR). Earlier: 3.9 added `ScoreDisplaySettings.titleCreditGap` (additive, older files read `0`).
+- Initial version: `"1.0"`. Current version: `"3.11"`: adds `Score.midBarBreaks` (line or page breaks inside a bar, §3.20); additive, no migration, older files read `[]`. Before that, `"3.10"`: removes `Score.composerLabel`; on load an older file's label is prepended to `composer` with a space (`foldLegacyComposerLabel`, no chain step since same MAJOR). Earlier: 3.9 added `ScoreDisplaySettings.titleCreditGap` (additive, older files read `0`).
 - `"3.8"` added, all optional, with no migration:
   - `Score.chords` (the chord line). Older files read `[]`.
   - `ScoreDisplaySettings.showChords`. Older files read `true`.
@@ -953,6 +976,9 @@ Run: File → Export MusicXML → pick settings → Export. Downloads `<title>.m
 - **Pitch:** the tonic letter of the key in force sits in the base octave plus the part's shift. Degrees count up from it, octave dots add or remove octaves. Tonic mode (Do / La) never changes pitch.
 - **Accidentals:** each note's `<alter>` is computed alone (key signature ± its own mark). A separate pass prints `<accidental>` where a staff reader needs it, using Western bar rules.
 - **Dots and ties:** single-dot-max collapse, tied chains, leading-dot continuation across the barline (§4.4.1). Tie targets come from the same function the editor draws ties with.
+- **Mid-bar breaks (§3.13):**
+  - No `<print>` is written for the break itself.
+  - A break with a barline writes `<barline location="middle">` at that position. A sustain that would cross it is written as tied notes, and a whole-bar rest is not collapsed.
 - **Beams** are computed from the exported notes (§4.4). **Slurs** → `<slur>` with numbers and `placement`, no Bézier values.
 - **Everything else** (barlines, repeats, voltas, pickup bar, line/page breaks, dynamics, hairpins, tempo, navigation, text, modulation cues, rehearsal marks, chords, lyrics, credits): see the §4.4 table.
 - **Not written:** part colours, `hideWhenEmpty`, display settings other than page size, the heavy opening barline, the "Created with Fonata" watermark, multi-rest collapse state, any custom namespace. Every note is `<voice>1</voice>`.
@@ -1002,6 +1028,7 @@ Rules (details: the §4.4 table and §4.4.1):
 - File → Export → PDF renders the score to a print-ready PDF.
 - **PDF filename:** while printing, `document.title` is replaced by the trimmed score title (fallback `Fonata`) so the browser suggests `<title>.pdf`; it is restored on `afterprint` (`usePrintDocumentTitle`). Not verified in Safari.
 - **v1:** Browser Print API with a print-specific CSS stylesheet. The score SVG renders identically in print mode — same layout engine, same visual output, differing only in what surrounding interface chrome is shown. Interface chrome (top bar, toolbar, side panels), editing affordances (cursor, selection highlight, active-part indicator) and any open dialog/popover/toast are suppressed in print; hidden parts stay hidden.
+- **Print dialog (v44).** **Print / Export PDF** (File menu and the top bar's Export PDF) opens a dialog. **Print** opens the browser's print flow; **Cancel** changes nothing. The browser's own shortcut (`Ctrl+P`) skips the dialog and uses the saved settings. See **Custom layout** below.
 - **Architecture note:** The rendering layer is kept **decoupled from the print mechanism** from the start — the SVG renderer produces a self-contained SVG document that can be passed to any output pipeline. This makes it straightforward to add a PDF library (jsPDF, PDFKit) or a server-side Puppeteer pipeline in v2 without restructuring the renderer.
 - Page settings (v1): page size (A4/Letter/A3), margins, font size, measures per row override, bar numbers on/off.
 - **All page settings persist in the score** (`Score.displaySettings`, §4.3) — not in `UserViewState` — so a saved `.notangka` file reproduces the same printed output on any machine.
@@ -1010,7 +1037,7 @@ Rules (details: the §4.4 table and §4.4.1):
   *This supersedes the v27 design, which placed the five controls in a dedicated print-settings dialog reached from the PDF export action. That dialog was never built. After pagination landed, page size determines where every page break falls **while editing**, so these settings govern what the document is on screen, not merely how it prints; housing them behind the print action would misrepresent them, and would create a second surface writing score fields that the properties panel already writes.*
 
   Because these settings no longer have a dedicated entry point of their own, Score Settings must be reachable deliberately and not only by clicking the score header (§5). The top bar's settings control opens the score settings panel.
-- **Invoking print.** Print is reachable both from File → Export → PDF and from a direct action in the toolbar. Both invoke `window.print()` through the same handler, with no intermediate settings step — the settings are already applied to the visible score.
+- **Invoking print.** Both entry points open the same print dialog. Page settings are not in it: they are already applied to the visible score.
 - **The editor's control ends at the print dialog (accepted v1 limitation).** Scale factor, paper selection, and browser-injected headers and footers belong to the user's print dialog, not to the application. At a scale other than 100%, or on a paper/`pageSize` mismatch, a page box exceeds its sheet and fragments — visibly and uniformly from the first page, not silently and progressively on later ones (see *Structural, not geometric* below). Removing this dependence would require generating the PDF directly instead of delegating to the print pipeline, which is out of scope for v1 and is the v2 upgrade path the architecture note above preserves.
 - **The application shell must release its screen layout for print.** On screen the editor is a viewport-filling shell: the outer container is one viewport tall and the row holding the canvas clips its overflow so that only the canvas scrolls. In print this is fatal — a viewport-height document is one page tall, and every page after the first is discarded before the print pipeline sees it. Under print styles, therefore, no ancestor of the canvas may retain a fixed or viewport-relative height, clip overflow, or size the canvas by flex distribution; flex ancestors become block containers, since flex containers fragment unreliably across page boundaries. The printable document's height must equal the total height of all pages.
 - `showBarNumbers` is a layout-engine input, not a CSS toggle: turning it off reclaims the bar-number gutter width for measure content rather than leaving an empty gap, identically on screen and in print (§4.5).
@@ -1021,7 +1048,29 @@ Rules (details: the §4.4 table and §4.4.1):
 
 **Manual page breaks.** The user can force a page break before a chosen measure independently of automatic pagination, mirroring the existing manual line-break affordance (§3.13). Forced page breaks are stored in `Score.pageBreaks: number[]` (§4.3) and persist with the score. A forced page break also forces a row break — the measure it precedes always begins a new system row as well as a new page.
 
+**Mid-bar page breaks.** A mid-bar break of kind "page" (§3.13) also starts a new page, with the second part of the bar.
+
 **Page furniture.** Each page carries: the full title block (title, subtitle, composer, lyricist, arranger, key/meter/tempo line) on the first page only; a running head (a shorter heading identifying the score) on every page after the first; the footer text at the bottom of every page; and a page number on every page.
+
+#### Custom layout (v44)
+
+A second layout used **only while printing**. The canvas never shows it. Off by default, so an old score prints as before.
+
+- **Same rows and pages as the canvas.** It moves and widens what is already placed. No bar changes row, no row changes page.
+- **Settings:** a main switch **Custom layout**, then six toggles, all on by default and disabled while the switch is off. Saved with the score in `exportPrefs.pdf` (§3.18). A missing or bad value takes its default. No format version change.
+
+| Toggle | What it does |
+|---|---|
+| Stretch rows to the page width | Widens a row to the right margin, sharing the extra between note slots in proportion. The score's last row keeps its width, unless it is in a lined-up group. A row is never narrowed. |
+| Line up barlines | Neighbouring rows with the same number of columns share column widths. A column is a bar, a piece of a bar (mid-bar break) or a collapsed block. A group too wide for the page is not lined up. |
+| Verse numbers | A part showing text in two or more verses in a row gets `1.` `2.` … left of the row, bold, at lyric size. |
+| Hide part labels | No part labels. With Verse numbers off and Stretch on, the rows take the label space. |
+| Key and tempo on one line | `Do = D  4/4  ♩ = 72  <tempo text>`. The rows on page 1 move up by the freed line. |
+| Fill page height | Shares each page's leftover height between its rows, up to 32px per gap, staying clear of the footer. The last page never gets a larger gap than the page before. A one-row page is unchanged. |
+
+- **A group of lined-up rows ends** after a row closed by anything but a normal barline or none (a mid-bar break's barline counts), after a repeat end, and before a repeat start, key change or meter change.
+- **With Custom layout on,** a text annotation that would pass the right margin ends at the margin instead.
+- **Not handled:** verse numbers typed into a syllable print twice. Turn Verse numbers off for such a score.
 
 **Page and pageless view modes.** The editor offers two on-screen presentations:
 
@@ -1107,6 +1156,7 @@ interface Score {
   measuresPerRow: number;            // default auto-layout target (default: 4)
   lineBreaks: number[];              // sorted measure indices where a forced line break occurs before that measure
   pageBreaks: number[];              // sorted measure indices where a forced page break occurs before that measure (§3.20) — mirrors lineBreaks; implies a row break too
+  midBarBreaks: MidBarBreak[];       // breaks inside a bar (§3.20), sorted by measureIndex, at most one per bar (v3.11)
   slurs: Slur[];                     // all slur spans across all parts
   annotations: Annotation[];         // dynamics, text labels, key changes, modulation cues
   voltas: Volta[];                   // 1st/2nd-ending brackets (v31) — see Volta below
@@ -1225,6 +1275,14 @@ interface MeasureProperty {
 // A 1st/2nd-ending bracket (v31). Score-level span, like Slur/Annotation — not a
 // per-measure flag, since adjacent voltas (|1.--|2.--|) can't be distinguished by
 // contiguity alone. Ranges are inclusive and never overlap.
+// A line or page break inside a bar (v3.11). The bar stays whole; only its drawing is split.
+interface MidBarBreak {
+  measureIndex: number;
+  eighthOffset: number;              // whole eighth notes from the bar's start, >= 1
+  kind: "line" | "page";
+  barline: BarlineType | "none";     // drawn at the break; "none" is not a BarlineType
+}
+
 interface Volta {
   id: string;
   startIndex: number;                // inclusive measure index
@@ -1551,6 +1609,8 @@ Computes per-measure **dynamic division**, assigns each note a `tickOffset`, che
 
 **Page-structured plan (print-pagination, v27).** `LayoutPlan` presents the score as an ordered `pages: PageLayout[]`, each owning the ordered `rows: RowLayout[]` placed on it — rows are never exposed as a single flat list independent of pages. Each `PageLayout` carries its `pageIndex`, its `y`/`height` extent in the score's absolute coordinate space, and its rows. **Pageless presentation is exactly one page** whose extent is the full height of the score's content, rather than a separate mode or a branch in any render pass — every consumer of the plan reads the same structure in both view modes.
 
+**Mid-bar pieces (format 3.11).** A bar with a usable mid-bar break becomes two measure layouts, a head and a tail, each with a tick range (`MeasureLayout.piece`). The split happens after slot widths are known and before rows are packed. Anything that reads "the notes in this row" uses the row's tick range, not just its bar range.
+
 Page placement is one insertion point in the row-packing loop: `pageContentTop(p) = p × pageHeight + marginTop + (p === 0 ? headerHeight : runningHeadHeight)`, `pageContentBottom(p) = (p + 1) × pageHeight − marginBottom`. A row whose bottom would exceed the current page's `pageContentBottom` starts at the next page's `pageContentTop` instead — unless the row is already sitting at a page's content top, in which case it is left alone and allowed to overflow (the oversize-row guard: a row taller than one page's content area is placed once and never re-tested, so a jumbo row can't bounce between pages forever). `Score.pageBreaks` (§4.3) is folded into the same forced-row-break set as `Score.lineBreaks` before packing, so a forced page break is also a forced row break. `canvasHeight = pageCount × pageHeight` in page view; in pageless view it is the row content height plus the bottom margin, since there is exactly one page.
 
 `displaySettings.margins` (§4.3) is millimetres; the layout engine is the single conversion point (96dpi) — `plan.marginsPx` is the converted value every render pass and hit-test reads, rather than each consumer re-deriving it from the stored mm value.
@@ -1706,6 +1766,8 @@ Draws barline `<line>` elements spanning from `row.partTops[firstVisiblePartId]`
 
 **Pass 6 — Header renderer**
 
+**Print layout step (v44).** While printing with Custom layout on, `applyPrintLayout` (`src/renderer/print-layout.ts`) rewrites the finished `LayoutPlan` before any pass runs. Passes then differ only in three places: Pass 6 (no part labels, one-line key and tempo), Pass 9 (verse numbers) and Pass 10 (text kept inside the right margin).
+
 Renders title, subtitle, the credit columns, the key block (two lines, left: line 1 `Do = G    4/4`, line 2 `♩ = 120  Moderato`, no `|` separators; `estimateHeaderHeight` reserves both), part labels, inline key change and meter change labels. Credits (v34): `creditColumns(score)` in `layout.ts` splits lyricist (left) and composer-then-arranger (right) into lines. `renderHeader` draws one `<text>` per line, composer and arranger lines at one font size, the arranger with no automatic prefix (format 3.8). The key block sits below the taller column. `estimateHeaderHeight` uses the same helper, so estimate and drawing can't drift. Inline change labels (v34) draw with each change's resolved style, and the key → meter gap is measured with that style. `formatKeyLabel(keySignature, tonicMode)` produces modality-aware strings (`Do = C`, `La = A`, etc.) — the score header always formats with `Score.tonicMode`, while `renderKeyChangeLabels` formats each inline key-change label with **that change's own** `tonicMode` (v24, `Score.measureProperties[i].keyChange.tonicMode` — moved off `Measure` in v30, see §4.3), so one key change's tonic mode never leaks into the header or into any other key change's own label.
 
 **Page furniture (print-pagination, v27).** The full title block (`renderHeader`) draws on page 0 only. Pages after the first instead draw a **running head** — a short one-line heading distinct from the full title block. `renderFooter` takes a page index rather than `canvasHeight` and draws the footer text plus a page number at the bottom of every page's own band, not only the last page's. `renderKeyChangeLabels` and `renderPartLabels` bucket their output by the page each row belongs to.
@@ -1821,6 +1883,8 @@ All gestures below resolve through the hit-testing pipeline (§4.5) and dispatch
 - **Click on a barline** (a ~6px invisible corridor around the line): selects **the measure to its left** (`editorState.selectedMeasureIndex`) and opens `panelMode: "measure"` — bar number, navigation mark, line/page-break toggles — without moving the cursor, entering input mode, or changing selection. A collapsed block's closing barline resolves to its last underlying measure. Also reachable via **Measure properties…** in the context menu (below).
 - **Click on dead space** (page margins, the gap between rows, anywhere not covered by the above): **M7.5-fix:** deselects — clears `cursorPosition`, `selection`/`selectionAnchor`, `selectedAnnotationId`, `selectedSlurId`, and `selectedMeasureIndex`, leaves the mode unchanged (committing any lyric draft), and sets the right panel to an explicit empty ("Nothing Selected") state (`panelMode: "none"`). Previously a no-op.
 - **Right-click:** opens a context menu (Radix `ContextMenu`) with items resolved against the hit region under the cursor: **Insert measure after**, **Delete measure**, **Duplicate measure**, **Collapse to multi-rest** / **Expand multi-rest**, **Force line break after this bar** / **Remove line break**, **Force page break after this bar** / **Remove page break**, and (last) **Measure properties…**, opening the same panel a barline click opens — each disabled when not applicable to the region (e.g. collapse only offered over a rest-only measure column or an existing block), reusing the same M7 mutations and toast-reject paths as their keyboard equivalents (§3.8, §3.13, §3.15). **M7.5-fix:** **Collapse to multi-rest** honors an active multi-measure range selection that contains the right-clicked measure, collapsing the whole range in one action (§3.15) rather than only the single clicked measure.
+- **Right-click on a note (mid-bar break):** adds **Force line break after this note** and **Force page break after this note** (**Remove …** when that break exists), plus the **Barline at this break** submenu. Hidden after the bar's last note and in a collapsed block.
+- **Click on a `¦↵` / `¦⤓` marker:** removes the mid-bar break (one undo step), without moving the cursor.
 
 ### 5.3 Keyboard Shortcut Reference
 
@@ -1980,4 +2044,4 @@ All resolved. This section is now a decision log — the outcome of each questio
 
 ---
 
-*— End of Specification v0.42 —*
+*— End of Specification v0.44 —*

@@ -413,6 +413,7 @@ export function buildScoreFromMusicXml(
     measureProperties,
     lineBreaks: [],
     pageBreaks: [],
+    midBarBreaks: [],
     slurs,
     annotations: directions.annotations as Annotation[],
     voltas: barlines.voltas,

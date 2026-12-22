@@ -64,6 +64,7 @@ const taskTables: TaskTable[] = [
       { task: "Insert a bar", steps: [["Ctrl", "Enter"]], mouse: "Right-click → Insert measure after" },
       { task: "Delete a bar", steps: [["Ctrl", "Backspace"]], mouse: "Right-click → Delete measure" },
       { task: "Start a new line", steps: [["Ctrl", "Shift", "Enter"]], mouse: "Right-click → Force line break" },
+      { task: "New line inside a bar", steps: [], mouse: "Right-click a note → Force line break after this note" },
       { task: "Change key", steps: [["Ctrl", "K"]] },
       { task: "Change time signature", steps: [["Ctrl", "Shift", "K"]] },
       { task: "Add repeats", steps: [["B"]], mouse: "Click a barline → Toggle repeat on right panel" },
@@ -82,7 +83,7 @@ const taskTables: TaskTable[] = [
     title: "File",
     rows: [
       { task: "Save", steps: [["Ctrl", "S"]] },
-      { task: "Print or PDF", steps: [], mouse: "Export PDF (top right)" },
+      { task: "Print or PDF", steps: [], mouse: "Export PDF (top right); Custom layout there restyles the printout" },
       { task: "From not balok", steps: [], mouse: "File → Import MusicXML…" },
       { task: "To not balok", steps: [], mouse: "File → Export MusicXML" },
       { task: "Undo", steps: [["Ctrl", "Z"]] },

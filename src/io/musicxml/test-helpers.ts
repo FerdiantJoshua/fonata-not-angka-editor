@@ -70,7 +70,7 @@ export function makeScore(fixture: ScoreFixture): Score {
     keySignature: { type: null, value: 0 }, tonicMode: "do",
     timeSignature: { numerator: 4, denominator: 4 }, tempo: { bpm: 90, label: null },
     parts: fixture.parts.map((measures, index) => makePart(`p${index + 1}`, measures)),
-    measureProperties, layoutMode: "onePerRow", measuresPerRow: 4, lineBreaks: [], pageBreaks: [],
+    measureProperties, layoutMode: "onePerRow", measuresPerRow: 4, lineBreaks: [], pageBreaks: [], midBarBreaks: [],
     slurs: [], annotations: [], voltas: [], chords: [],
     displaySettings: { ...DEFAULT_DISPLAY_SETTINGS },
     createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",

@@ -17,6 +17,7 @@ export type HitRegion =
   | { kind: "lyric"; partId: string; verseIndex: number; noteId: string }
   | { kind: "lineBreak"; measureIndex: number }
   | { kind: "pageBreak"; measureIndex: number }
+  | { kind: "midBarBreak"; measureIndex: number }
   | { kind: "barline"; measureIndex: number }
   | { kind: "volta"; voltaId: string }
   | { kind: "chord"; measureIndex: number; tickOffset: number }   // tickOffset in the chord tick unit
@@ -41,6 +42,10 @@ export function lineBreakHitValue(measureIndex: number): string {
 }
 export function pageBreakHitValue(measureIndex: number): string {
   return `pagebreak:${measureIndex}`
+}
+// measureIndex is the broken bar itself.
+export function midBarBreakHitValue(measureIndex: number): string {
+  return `midbarbreak:${measureIndex}`
 }
 // measureIndex is always the measure to the barline's LEFT.
 export function barlineHitValue(measureIndex: number): string {
@@ -80,6 +85,11 @@ export function parseDataHit(value: string): HitRegion | null {
       const measureIndex = Number(rest)
       if (Number.isNaN(measureIndex)) return null
       return { kind: "lineBreak", measureIndex }
+    }
+    case "midbarbreak": {
+      const measureIndex = Number(rest)
+      if (Number.isNaN(measureIndex)) return null
+      return { kind: "midBarBreak", measureIndex }
     }
     case "pagebreak": {
       const measureIndex = Number(rest)

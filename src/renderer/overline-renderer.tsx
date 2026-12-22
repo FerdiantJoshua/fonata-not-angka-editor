@@ -212,7 +212,7 @@ export function renderOverlines(data: MeasureOverlineData[], pageCount: number):
 
       for (let gi = 0; gi < groups.length; gi++) {
         const group = groups[gi]
-        const key = `ol-m${md.measureIndex}-p${partData.partId}-g${gi}`
+        const key = `ol-r${md.rowIndex}-m${md.measureIndex}-p${partData.partId}-g${gi}`
         pageElements.push(...renderGroup(group, key, articulationAnchors))
       }
 
@@ -220,7 +220,7 @@ export function renderOverlines(data: MeasureOverlineData[], pageCount: number):
       for (let gi = 0; gi < groups.length; gi++) {
         const group = groups[gi]
         if (group[0]?.tuplet !== null) {
-          const key = `brk-m${md.measureIndex}-p${partData.partId}-g${gi}`
+          const key = `brk-r${md.rowIndex}-m${md.measureIndex}-p${partData.partId}-g${gi}`
           pageElements.push(...renderTupletBracket(group, key, articulationAnchors))
         }
       }

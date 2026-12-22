@@ -1,6 +1,6 @@
 import type { Duration, PageSize, ScoreDisplaySettings } from "./types"
 
-export const CURRENT_VERSION = "3.10"
+export const CURRENT_VERSION = "3.11"
 
 // Page dimensions at 96dpi.
 export const PAGE_PIXEL_SIZES: Record<PageSize, { width: number; height: number }> = {
@@ -115,6 +115,19 @@ export function collapseRejectMessage(reason: string, blockingMark?: { value: st
     return `Can't collapse across rehearsal mark "${blockingMark.value}" (bar ${blockingMark.barNumber}). Collapse each side separately.`
   }
   return COLLAPSE_REJECT_MESSAGE[reason] ?? "These measures can't be collapsed."
+}
+
+// Toast text for a refused mid-bar break.
+const MID_BAR_BREAK_REJECT_MESSAGE: Record<string, string> = {
+  "not-on-eighth": "A break needs a quarter or eighth boundary.",
+  "at-bar-edge": "A break must fall inside the bar.",
+  "inside-tuplet": "A break can't sit inside a tuplet.",
+  "already-has-break": "This bar already has a break. Remove it first.",
+  collapsed: "A multi-rest can't be split.",
+}
+export function midBarBreakRejectMessage(reason: string, partName?: string): string {
+  if (reason === "note-crosses") return `A note in ${partName} runs across that point.`
+  return MID_BAR_BREAK_REJECT_MESSAGE[reason] ?? "A break can't go there."
 }
 
 // setAnacrusis reject toasts. "note-in-trimmed-region" is a lead-in; the mutation appends details.
